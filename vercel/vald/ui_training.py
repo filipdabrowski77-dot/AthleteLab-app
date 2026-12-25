@@ -8,25 +8,31 @@ dane przez vald.training / vald.exlib / vald.library.
 """
 from __future__ import annotations
 
+import copy
 import re
 
 import pandas as pd
 import streamlit as st
 
+from .dyktando import TYLKO_DZIEN as _TR_DZIEN
 from .library import get_athletes_summary
 from .profiles import list_profile_names
 from .training import (
     copy_plan_to_athlete,
     current_week as current_week_of,
+    dopasuj_wiersze,
     ensure_sessions,
     find_plan_by_token,
     get_all_plans,
     get_plans,
     is_current,
     item_weeks,
+    litera_treningu as _tr_litera_treningu,
+    nazwa_dnia as _tr_nazwa_dnia,
     plan_end,
     upsert_plan,
     week_params,
+    zapamietaj_nazwe,
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -35,9 +41,6 @@ from .training import (
 # kafelki planów (nazwa + zakres dat, aktualny podświetlony) → klik →
 # kafelki treningów A/B/C → klik → dialog treningu (ćwiczenia + wyniki).
 # ─────────────────────────────────────────────────────────────────────────────
-
-_TR_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-
 
 def _bazowa_dawka(nazwa: str) -> dict:
     """Bazowa dawka przy dodaniu ćwiczenia z Bazy (Filip 2026-08-30):
@@ -54,18 +57,6 @@ def _bazowa_dawka(nazwa: str) -> dict:
     if cat in ("plyometrics", "plyometria"):
         return {"sets_n": "2", "reps": "5"}
     return {}
-
-
-def _tr_letter(i: int) -> str:
-    return _TR_LETTERS[i] if i < len(_TR_LETTERS) else str(i + 1)
-
-
-def _tr_litera_treningu(s: dict, i: int) -> str:
-    """Tytuł z jedną literą jest literą treningu — sam „B" w planie
-    pokazywał się jako „A · B" (2026-09-30)."""
-    t = (s.get("title") or "").strip().upper()
-    m = re.fullmatch(r"(?:TRENING\s+)?([A-Z])", t)
-    return m.group(1) if m else _tr_letter(i)
 
 
 @st.dialog("Edytuj plan")
@@ -137,6 +128,11 @@ def _tr_dyktando_dialog() -> None:
     from . import dyktando as dk
     from . import exlib as _ex
     ss = st.session_state
+    # treść pola znika z sesji razem z oknem, więc „Zamknij” kasowało cały podyktowany
+    # tekst; szkic czeka do utworzenia planu (2026-12-24)
+    for pole in ("dykt_tekst", "dykt_claude_wpis"):
+        if pole not in ss and ss.get(f"{pole}_szkic"):
+            ss[pole] = ss[f"{pole}_szkic"]
     # Claude w apce (Filip 2026-09-29): mówię do telefonu, Claude oddaje blok
     # planu, który wchodzi niżej jak zwykłe dyktando. Tylko z kluczem API.
     from . import claude_plan as _cp
@@ -154,6 +150,7 @@ def _tr_dyktando_dialog() -> None:
                                          "w rozmowie. Potem poprawki: „1b na rpe 7”, "
                                          "„dopisz dzień B”."),
                             label_visibility="collapsed")
+        ss["dykt_claude_wpis_szkic"] = wpis
         _k1, _k2 = st.columns([3, 1])
         if _k1.button("Ułóż z Claude", type="primary", use_container_width=True,
                       key="dykt_claude_go") and (wpis or "").strip():
@@ -172,10 +169,12 @@ def _tr_dyktando_dialog() -> None:
             if blok:
                 ss["dykt_tekst"] = blok
             ss.pop("dykt_claude_wpis", None)
+            ss.pop("dykt_claude_wpis_szkic", None)
             st.rerun()
         if rozm and _k2.button("Od nowa", use_container_width=True, key="dykt_claude_reset"):
             ss["dykt_claude"] = []
-            ss.pop("dykt_tekst", None)
+            for k in ("dykt_tekst", "dykt_tekst_szkic", "dykt_wybory"):
+                ss.pop(k, None)
             st.rerun()
         st.divider()
     elif ss.get("dykt_pokaz_klucz", True):
@@ -184,6 +183,7 @@ def _tr_dyktando_dialog() -> None:
                    "rozpiskę poniżej.")
     tekst = st.text_area("Dyktando", height=240, key="dykt_tekst",
                          placeholder=_DYKT_WZOR, label_visibility="collapsed")
+    ss["dykt_tekst_szkic"] = tekst
     with st.expander("Wzór"):
         st.code(_DYKT_WZOR, language=None)
         st.caption("Kolejne `|` z dawką to kolejne tygodnie (W1, W2, …). "
@@ -209,36 +209,63 @@ def _tr_dyktando_dialog() -> None:
         dk.rozstrzygnij(t["items"], nazwy, al)
         niepewne += [it for it in t["items"] if it["pewnosc"] < 0.999]
     p_ = dane["plan"]
+    _kto = dk.osoba(p_["athlete"])
+    _istn = dk.istniejacy_plan(_kto, p_["name"])
+    _tyg = int((_istn or p_).get("weeks") or 4)
     _tr_n = len(dane["treningi"])
     _poz = sum(len(t["items"]) for t in dane["treningi"])
-    st.markdown(f"**{p_['athlete'] or '(brak zawodnika)'}** · "
+    st.markdown(f"**{_kto or '(brak zawodnika)'}** · "
                 f"{p_['name'] or '(brak nazwy planu)'} · "
-                f"{p_['weeks'] or 4} tyg. · "
+                f"{_tyg} tyg. · "
                 f"{_tr_n} {_odmiana(_tr_n, 'trening', 'treningi', 'treningów')} · "
                 f"{_poz} {_odmiana(_poz, 'pozycja', 'pozycje', 'pozycji')}")
-    _istn = dk.istniejacy_plan(p_["athlete"], p_["name"])
+    _info = []
+    if _kto != p_["athlete"]:
+        _info.append(f"„{p_['athlete']}” zapiszę jako „{_kto}” — ta osoba już jest w apce.")
     if _istn is not None:
-        _tyt = {(s.get("title") or "").strip().lower() for s in _istn.get("sessions") or []}
-        _nowe = [t["title"] for t in dane["treningi"] if (t["title"] or "").strip().lower() not in _tyt]
-        _pod = [t["title"] for t in dane["treningi"] if (t["title"] or "").strip().lower() in _tyt]
-        st.info("Ten plan już istnieje — dopiszę do niego"
-                + (f" nowe treningi: {', '.join(_nowe)}" if _nowe else "")
-                + (f"; podmienię rozpiskę: {', '.join(_pod)}" if _pod else "")
-                + ". Link zawodnika zostaje ten sam.")
+        _tyt = {dk.klucz_dnia(s.get("title"), i) for i, s in enumerate(_istn.get("sessions") or [])}
+        _pod = [t["title"] for t in dane["treningi"] if t["title"] and dk.klucz_dnia(t["title"]) in _tyt]
+        _nowe = [t["title"] or "kolejny dzień" for t in dane["treningi"] if t["title"] not in _pod]
+        _info.append("Ten plan już istnieje — dopiszę do niego"
+                     + (f" nowe treningi: {', '.join(_nowe)}" if _nowe else "")
+                     + (f"; podmienię rozpiskę: {', '.join(_pod)}" if _pod else "")
+                     + ". Link zawodnika zostaje ten sam.")
+        if dane["tygodnie"] not in (0, _tyg) or p_["start"] not in ("", _istn.get("start_date")):
+            from .shell import _d
+            _info.append(f"Data i liczba tygodni zostają z planu: {_d(_istn.get('start_date'))}, {_tyg} tyg.")
+    if _info:
+        st.info(" ".join(_info))
+    _dawki = dk.dawki_do_sprawdzenia(dane)
+    if _dawki:
+        st.warning("Sprawdź te dawki, mogły wejść źle:\n" + "\n".join(f"- {d}" for d in _dawki))
+    # wybór trzyma się nazwy: z numerem linii w kluczu wracał do podpowiedzi po dopisaniu
+    # czegokolwiek wyżej. Ta sama nazwa w dwóch liniach to jedno pytanie (2026-12-24)
+    pytania = {}
     for it in niepewne:
-        kand = [n for n, _ in it["kandydaci"]]
-        opcje = kand + [n for n in nazwy if n not in kand] + [_DYKT_NOWE]
+        pytania.setdefault(it["tekst"].lower(), []).append(it)
+    wybory = ss.setdefault("dykt_wybory", {})
+    for nazwa, poz in pytania.items():
+        kand = [n for n, _ in poz[0]["kandydaci"]]
+        # „(high)” z dyktanda ma każda nazwa na liście, nie tylko trzy pierwsze
+        nawias = dk.intensywnosc(nazwa)[1]
+        reszta = [f"{dk.intensywnosc(n)[0]} {nawias}" for n in nazwy] if nawias else nazwy
+        opcje = list(dict.fromkeys(kand + reszta)) + [_DYKT_NOWE]
         # bez kandydatów domyślny wybór to „nowe ćwiczenie”, nie pierwsze
-        # alfabetycznie z Bazy (kliknięte bez patrzenia szło do planu i do
-        # aliasów); klucz z treści — dopisana linia wyżej nie przesuwa wyboru
-        it["_wybor"] = st.selectbox(
-            f"„{it['tekst']}” — potwierdź (linia {it['linia']})", opcje,
-            index=(0 if kand else len(opcje) - 1),
-            key=f"dykt_w_{abs(hash(it['tekst'].lower())) % 10**8}_{it['linia']}")
+        # alfabetycznie z Bazy (kliknięte bez patrzenia szło do planu i do aliasów)
+        domyslny = 0 if kand else len(opcje) - 1
+        wybor = st.selectbox(
+            f"„{poz[0]['tekst']}” — potwierdź (linia {', '.join(str(it['linia']) for it in poz)})", opcje,
+            index=opcje.index(wybory[nazwa]) if wybory.get(nazwa) in opcje else domyslny,
+            key=f"dykt_w_{abs(hash(nazwa)) % 10**8}")
+        wybory[nazwa] = wybor if wybor != opcje[domyslny] else ""
+        for it in poz:
+            it["_wybor"] = wybor
     with st.expander("Raport dopasowań", expanded=not niepewne):
         st.code(dk.raport(dane), language=None)
+    # nowe pytanie = nowy przycisk: kliknięcie sprzed pokazania pytania (dopisana linia i od
+    # razu „Utwórz plan”) zapisywało podpowiedź, której nikt nie widział (2026-12-24)
     if st.button("Utwórz plan", type="primary", use_container_width=True,
-                 key="dykt_utworz"):
+                 key=f"dykt_utworz{len(wybory) or ''}"):
         for it in niepewne:
             if it.get("_wybor") == _DYKT_NOWE:
                 it["nowe"] = True
@@ -253,7 +280,8 @@ def _tr_dyktando_dialog() -> None:
             return
         from .shell import touch_recent
         touch_recent(plan["id"])
-        ss.pop("dykt_claude", None)
+        for k in ("dykt_claude", "dykt_claude_wpis_szkic", "dykt_tekst_szkic", "dykt_wybory"):
+            ss.pop(k, None)
         ss["tr_open_plan"] = plan["id"]
         ss["app_mode"] = "training"
         st.rerun()
@@ -282,12 +310,14 @@ def _tr_copy_plan_dialog(plan_id: str) -> None:
         st.info("Plan nie istnieje.")
         return
     from . import store as _st
+    from .profiles import load_profiles, podpiete
+    from .shell import dymek
     # VALD = zawodnicy Filipa: w cudzej przestrzeni ich nazwisk nie podpowiadam
     vald = set() if _st.workspace() else {a["name"] for a in get_athletes_summary()}
-    names = sorted(vald
-                   | set(list_profile_names())
-                   | {p.get("athlete", "") for p in get_all_plans()}
-                   - {""})
+    names = sorted((vald
+                    | set(list_profile_names())
+                    | {p.get("athlete", "") for p in get_all_plans()})
+                   - {""} - set(podpiete(load_profiles())))
     target = st.selectbox("Zawodnik docelowy", options=names,
                           key=f"trcp_ath_{plan_id}")
     start = st.date_input("Start planu u zawodnika",
@@ -296,7 +326,8 @@ def _tr_copy_plan_dialog(plan_id: str) -> None:
     if st.button("Kopiuj", type="primary", use_container_width=True,
                  key=f"trcp_go_{plan_id}"):
         newp = copy_plan_to_athlete(plan, target, start)
-        st.toast(f"Skopiowano „{newp['name']}” → {target}", icon="✅")
+        # ekran się nie zmienia, więc ten napis to jedyny znak, że kopia jest
+        dymek(f"Skopiowano „{newp['name']}” → {target}", icon="✅", duration="long")
         st.rerun()
 
 
@@ -305,8 +336,9 @@ def _pp_reset(plan_id: str, sid: str) -> None:
     (draft po zamknieciu X bez zapisu jest odrzucany, jak w kazdym edytorze)."""
     # pp_ = wartosc widgetu komponentu — trwa po zamknieciu dialogu i bez
     # popa wracalaby jako "nowy" seq (draft wskrzeszony po reopen)
-    for pre in ("ppw_", "ppui_", "pp_pdfc_", "ppseq_", "pp_"):
+    for pre in ("ppw_", "ppui_", "pp_pdfc_", "ppseq_", "ppzap_", "pp_"):
         st.session_state.pop(f"{pre}{plan_id}_{sid}", None)
+    st.session_state["pp_dirty"] = False
 
 
 def _tr_workout_body(plan_id: str, sid: str) -> None:
@@ -333,7 +365,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
     #    widok treningu (Filip 2026-09-01: „użyj kodu jak jest, podłącz
     #    tylko zapis, Bazę i datę") ────────────────────────────────────
     from views.plan_panel import plan_panel
-    from vald import exlib as _exl_pp
+    from vald import exlib as _exl_pp, wyglad
 
     _ppk = f"ppw_{key}"
 
@@ -353,8 +385,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
             _exs = [
                 {**dict(it),
                  "tempo": it.get("tempo", ""),
-                 "film": _yt_pp.get(
-                     (it.get("exercise") or "").strip().lower(), ""),
+                 "film": _exl_pp.film(_yt_pp, it.get("exercise")),
                  "_zr": [j, it.get("exercise", "")]}
                 for j, it in enumerate(ses.get("items") or [])]
             # sekcja jest UZUPELNIANA do minimum, nie tylko wypelniana gdy
@@ -372,9 +403,17 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                     _exs += [{"section": _sec, "slot": "", "exercise": "",
                               "note": "", "tempo": "", "film": "",
                               "weeks": {}} for _ in range(_brak)]
+            # wiersze z dawką bez nazwy nie weszły do planu przy zapisie — wracają
+            # na swoje miejsce, także po powrocie z Bazy (2026-12-24: ostrzeżenie
+            # kazało dopisać nazwę, a wiersza już nie było)
+            _bez = st.session_state.pop("ppbez", None) or {}
+            if _bez.get("k") == key:
+                for _i, (_po, _e) in enumerate(_bez["w"]):
+                    _exs.insert(_po + _i, _e)
+                    st.session_state["pp_dirty"] = True
             st.session_state[_ppk] = {
                 "id": sid,
-                "name": ses.get("title", "") or f"Trening {_tr_letter(idx)}",
+                "name": _tr_nazwa_dnia(ses, idx),
                 "date": ses.get("plan_date", ""),   # data rozpiski ≠ done_date (wykonanie)
                 "weeks": int(plan.get("weeks") or weeks_n),
                 "exercises": _exs,
@@ -384,26 +423,31 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
 
     def _pp_items() -> list:
         from vald.training import normalize_slots
-        items = [{k: v for k, v in e.items() if k not in ("film", "_zr")}
+        items = [{k: v for k, v in e.items() if k != "film" and not k.startswith("_")}
                  for e in _wk.get("exercises", [])
                  if (e.get("exercise") or "").strip()]
         normalize_slots(items)
         return items
 
-    def _pp_bez_nazwy() -> int:
-        """Wiersze z dawka/uwaga/tempem, ale bez nazwy cwiczenia — przy
-        zapisie przepadaja, wiec ostrzegam zamiast po cichu je gubic."""
-        n = 0
+    _EXEC_F = ("load", "sets_done", "session_note", "sets", "wpisana_nazwa")
+
+    def _pp_bez_nazwy() -> list:
+        """Wiersze z dawka/uwaga/tempem, ale bez nazwy cwiczenia: (ile nazwanych
+        stoi przed nim, wiersz). Do planu nie wchodza, wiec ostrzegam zamiast
+        po cichu je gubic. Bez wykonania — wyniki zostaja przy zapisanym planie."""
+        out, nazwane = [], 0
         for e in _wk.get("exercises", []):
             if (e.get("exercise") or "").strip():
-                continue
-            if (e.get("note") or "").strip() or (e.get("tempo") or "").strip() \
+                nazwane += 1
+            elif (e.get("note") or "").strip() or (e.get("tempo") or "").strip() \
                     or any((v or {}).get(f) for v in (e.get("weeks") or {}).values()
                            for f in ("sets_n", "reps", "intent")):
-                n += 1
-        return n
-
-    _EXEC_F = ("load", "sets_done", "session_note", "sets", "wpisana_nazwa")
+                # _zr zostaje: gdy nazwa wróci, wyniki wracają z archiwum
+                out.append((nazwane, {
+                    **e,
+                    "weeks": {k: {f: x for f, x in (v or {}).items() if f not in _EXEC_F}
+                              for k, v in (e.get("weeks") or {}).items()}}))
+        return out
 
     def _pp_shift(d: dict, ops: list) -> dict:
         """Ta sama mapa przesuniec tygodni (insert/remove z edytora) dla
@@ -428,87 +472,85 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
             d = out
         return d
 
-    def _pp_save(ops=None) -> None:
+    # pola wiersza edytowane w siatce; reszta pozycji planu (np. „strony”) należy do ćwiczenia
+    _PP_POLA = ("section", "slot", "exercise", "note", "tempo", "weeks")
+
+    def _pp_filmy() -> None:
+        """Do Bazy ida tylko linki wklejone recznie w tej edycji. Zapis calej
+        listy przywracal stary film, gdy to samo cwiczenie stalo w dwoch wierszach."""
+        def _n(x) -> str:
+            return (x or "").strip().lower()
+        wiersze = [e for e in _wk.get("exercises", []) if _n(e.get("exercise"))]
+        nowe = [e for e in wiersze if e.get("_film")]
+        if not nowe:
+            return
+        znane = {_n(x.get("name")) for x in _exl_pp.exercises()}
+        uzywane = {_n(e["exercise"]) for e in wiersze} | {
+            _n(it.get("exercise")) for p_ in get_all_plans() for s_ in (p_.get("sessions") or [])
+            if s_.get("id") != sid for it in (s_.get("items") or [])}
         _exl_pp.sync_from_plan(
-            [(e.get("exercise", ""), e.get("film", ""))
-             for e in _wk.get("exercises", [])])
-        ops = list(ops or [])
-        old_items = list(sessions[idx].get("items") or []) \
+            [(e["exercise"], e.get("film", "")) for e in nowe],
+            {e["_wpis"]: e["exercise"] for e in nowe
+             if e.get("_wpis") and _n(e["_wpis"]) not in uzywane})
+        for e in nowe:
+            e["_film"], e["_wpis"] = False, "" if _n(e["exercise"]) in znane else e["exercise"]
+
+    def _pp_save() -> int:
+        """Zapis do planu; zwraca, ile wierszy czeka na nazwe cwiczenia."""
+        _pp_filmy()
+        ops = list(_wk.pop("weekOps", None) or [])
+        stare = list(sessions[idx].get("items") or []) \
             if idx < len(sessions) else []
+        archiwum = [x for x in (w.get("removed_items") or []) if isinstance(x, dict)]
         items = _pp_items()
         # ten sam filtr co w _pp_items — kolejnosc zgodna z items
-        zrodla = [e.get("_zr") for e in _wk.get("exercises", [])
-                  if (e.get("exercise") or "").strip()]
-        # wykonanie zawodnika (load/sets_done/session_note) nie moze zginac
-        # przy edycji rozpiski — wiersz z planu wiaze sie z pozycja, z ktorej
-        # powstal (_zr; zmiana nazwy go nie odcina), nowy wiersz tylko po
-        # nazwie. Bez dopasowania po pozycji: usuniecie wiersza + zmiana nazwy
-        # innego dawaly przemianowanemu cwiczeniu cudze wykonanie (recenzja F6)
-        used: set = set()
-        for pos in sorted(range(len(items)), key=lambda p: not zrodla[p]):
-            it = items[pos]
-            j_old, szukana = None, it.get("exercise", "")
-            if zrodla[pos]:
-                j0, szukana = zrodla[pos]
-                if isinstance(j0, int) and 0 <= j0 < len(old_items) \
-                        and j0 not in used \
-                        and old_items[j0].get("exercise", "") == szukana:
-                    j_old = j0
-            if j_old is None:     # nowy wiersz / plan zmieniony w tle: po nazwie
-                j_old = next((j for j, o in enumerate(old_items)
-                              if j not in used
-                              and o.get("exercise", "") == szukana), None)
-            if j_old is None:
-                continue
-            used.add(j_old)
-            ow = _pp_shift(dict(old_items[j_old].get("weeks") or {}), ops)
+        wiersze = [e for e in _wk.get("exercises", []) if (e.get("exercise") or "").strip()]
+        nazwy = {(it["exercise"] or "").strip().lower() for it in items}
+        # wykonanie zawodnika (load/sets_done/session_note) nie moze zginac przy
+        # edycji rozpiski ani trafic pod inne cwiczenie
+        czyje = dopasuj_wiersze(wiersze, stare, archiwum)
+        for pos, o in enumerate(czyje):
+            it = items[pos] = {**{k: v for k, v in (czyje[pos] or {}).items() if k not in _PP_POLA},
+                               **{k: v for k, v in items[pos].items() if k in _PP_POLA}}
+            if o is not None and (o.get("exercise") or "").strip().lower() not in nazwy:
+                zapamietaj_nazwe(it, o.get("exercise") or "")
+            ow = _pp_shift(dict((o or {}).get("weeks") or {}), ops)
             # wykonanie ZAWSZE ze swiezego planu, nie ze stanu edytora z chwili
             # otwarcia — zawodnik mogl w tym czasie odklikac kolejne serie
             # i zapis cofal 3 serie do 1 (audyt 2026-09-24). Panel nie edytuje
             # wykonania (setDose w index.html przenosi je bez zmian).
-            for wk_k, nw in (it.get("weeks") or {}).items():
-                if not isinstance(nw, dict):
-                    continue
-                pw = ow.get(wk_k) if isinstance(ow.get(wk_k), dict) else {}
-                for f in _EXEC_F:
-                    if pw.get(f):
-                        nw[f] = pw[f]
-                    else:
-                        nw.pop(f, None)
+            it["weeks"] = {k: {f: x for f, x in v.items() if f not in _EXEC_F}
+                           if isinstance(v, dict) else v for k, v in (it.get("weeks") or {}).items()}
             for wk_k, pw in ow.items():
-                if not isinstance(pw, dict):
-                    continue
-                if it.setdefault("weeks", {}).get(wk_k) is None:
-                    if any(pw.get(f) for f in _EXEC_F):
-                        it["weeks"][wk_k] = {
-                            **{f: pw[f] for f in _EXEC_F if pw.get(f)},
-                            "sets_n": "", "reps": "", "intent": "", "rest": ""}
-        dropped = [o for j, o in enumerate(old_items) if j not in used
+                wyk = {f: pw[f] for f in _EXEC_F if pw.get(f)} if isinstance(pw, dict) else {}
+                if wyk:
+                    it["weeks"][wk_k] = {
+                        **(it["weeks"].get(wk_k)
+                           or {"sets_n": "", "reps": "", "intent": "", "rest": ""}), **wyk}
+        dropped = [o for o in stare if not any(o is c for c in czyje)
                    and any(any((pw or {}).get(f) for f in _EXEC_F)
                            for pw in (o.get("weeks") or {}).values()
                            if isinstance(pw, dict))]
-        # archiwum w numeracji po zmianie tygodni — inaczej „(usunięte)”
-        # lądowało w cudzych tygodniach (weryfikacja V4-03)
-        if ops:
-            dropped = [{**o, "weeks": _pp_shift(dict(o.get("weeks") or {}), ops)}
-                       for o in dropped]
         nowa = dict(w)
+        tytul = (_wk.get("name") or "").strip()
         nowa.update({"id": sid,
-                     "title": (_wk.get("name") or "").strip(),
+                     # „Day A” pokazane z automatu to nie jest tytul trenera
+                     "title": w.get("title", "") if tytul == _tr_nazwa_dnia(w, idx) else tytul,
                      "items": items,
                      "plan_date": _wk.get("date", "")})
-        if dropped:      # usuniete cwiczenia z wynikami zawodnika → archiwum
-            nowa["removed_items"] = list(nowa.get("removed_items") or []) + dropped
+        # usuniete cwiczenia z wynikami zawodnika → archiwum, w numeracji po zmianie
+        # tygodni — inaczej „(usunięte)” lądowało w cudzych tygodniach (V4-03)
+        nowa["removed_items"] = [
+            {**o, "weeks": _pp_shift(dict(o.get("weeks") or {}), ops)}
+            for o in archiwum if not any(o is c for c in czyje)] + [
+            {**o, "weeks": _pp_shift(dict(o.get("weeks") or {}), ops)} for o in dropped]
+        if not nowa["removed_items"]:
+            nowa.pop("removed_items")
         # started_weeks razem z done_weeks — bez tego po usunieciu tygodnia
         # „w toku" zostawalo na starym numerze (tydzien, ktorego nikt nie zaczal)
-        for _k in ("done_weeks", "started_weeks"):
+        for _k in ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks"):
             if ops and nowa.get(_k):
                 nowa[_k] = _pp_shift(nowa[_k], ops)
-        if ops and w.get("removed_items"):
-            stare_arch = w.get("removed_items") or []
-            nowa["removed_items"] = [
-                {**o, "weeks": _pp_shift(dict(o.get("weeks") or {}), ops)}
-                for o in stare_arch] + list(nowa.get("removed_items") or [])[len(stare_arch):]
         sessions[idx] = nowa
         if ops:          # tygodnie planu sa wspolne — przesun tez inne treningi
             for j, s_ in enumerate(sessions):
@@ -517,7 +559,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                 for it in (s_.get("items") or []) + (s_.get("removed_items") or []):
                     if isinstance(it.get("weeks"), dict):
                         it["weeks"] = _pp_shift(it["weeks"], ops)
-                for _k in ("done_weeks", "started_weeks"):
+                for _k in ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks"):
                     if s_.get(_k):
                         s_[_k] = _pp_shift(s_[_k], ops)
         plan["weeks"] = int(_wk.get("weeks") or plan.get("weeks", 4))
@@ -527,10 +569,20 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
             _tr_touch(plan["id"])
         except Exception:
             pass
-        st.session_state.pop(_ppk, None)   # swiezy load (filmy z Bazy)
+        # wiersze zostaja na swoich miejscach, takze puste miedzy nimi: ktos juz moze
+        # pisac dalej, a przestawiony wiersz dostawalby cudzy wpis (2026-12-24)
+        _yt_pp = _exl_pp.url_map()
+        for j, (e, it) in enumerate(zip(wiersze, items)):
+            e.update({**copy.deepcopy(it), "film": _exl_pp.film(_yt_pp, it["exercise"]),
+                      "_zr": [j, it["exercise"]]})
+        _wk["name"] = _tr_nazwa_dnia(nowa, idx)
+        return len(_pp_bez_nazwy())
 
-    def _pp_library(sec_key: str, ops=None) -> None:
-        _pp_save(ops)
+    def _pp_library(sec_key: str) -> None:
+        # wiersze bez nazwy czekaja na powrot z Bazy, reszta wczyta sie z planu
+        st.session_state["ppbez"] = {"k": key, "w": _pp_bez_nazwy()}
+        _pp_save()
+        st.session_state.pop(_ppk, None)
         # plan właśnie zapisany — bez tego powrót z Bazy pytał „Zapisać
         # zmiany?", choć wszystko już siedziało w bazie (audyt 2026-09-05)
         st.session_state["pp_dirty"] = False
@@ -543,7 +595,10 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
         """Plan z BIEZACYM stanem edytora (bez zapisu) — PDF i Excel
         pokazuja to, co widac w siatce, nie ostatnio zapisana wersje."""
         pod = dict(plan)
-        ses = [dict(x) for x in sessions]
+        ops = _wk.get("weekOps") or []      # dodany / usuniety tydzien dotyczy tez innych dni
+        ses = [{**x, "items": [{**it, "weeks": _pp_shift(it["weeks"], ops)}
+                               if ops and isinstance(it.get("weeks"), dict) else it
+                               for it in (x.get("items") or [])]} for x in sessions]
         ses[idx] = {**dict(w), "id": sid,
                     "title": (_wk.get("name") or "").strip(),
                     "items": _pp_items(), "plan_date": _wk.get("date", "")}
@@ -578,7 +633,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
     st.markdown(
         "<style>div[data-testid='stDialog'] div[role='dialog']"
         "{max-width:96vw!important;width:96vw!important;"
-        "background:#fbfbf9}</style>",
+        "background:var(--aph-page)}</style>",
         unsafe_allow_html=True)
 
     _ath_pp = plan.get("athlete", "")
@@ -595,16 +650,20 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
     #    miedzy rerunami, wiec akcje tylko dla nowego seq (inaczej petla).
     _val = st.session_state.get(f"pp_{key}")
     _ack = _val.get("seq") if isinstance(_val, dict) else None
-    if isinstance(_val, dict) and "dirty" in _val:
-        st.session_state["pp_dirty"] = bool(_val.get("dirty"))
+    if isinstance(_val, dict) and "dirty" in _val \
+            and _val.get("seq") != st.session_state.get(_seqk):
+        # wiersz z dawką bez nazwy nie wszedł do planu — wciąż jest co stracić
+        st.session_state["pp_dirty"] = bool(_val.get("dirty") or _pp_bez_nazwy())
 
     # „Zapisz i wróć" z paska nad edytorem — zapis żyje w tym domknięciu,
     # więc pasek tylko podnosi flagę, a wykonanie jest tutaj
     if st.session_state.pop("pp_zapisz_i_wyjdz", False):
-        _pp_save()
+        from .shell import dymek
+        _bez = _pp_save()
         st.session_state["pp_dirty"] = False
         st.session_state.pop("tr_open_workout", None)
-        st.toast("Zapisano", icon="✅")
+        dymek("Zapisano" + (f". Pominięto {_bez} {_odmiana(_bez, 'wiersz', 'wiersze', 'wierszy')}"
+                            " bez nazwy ćwiczenia." if _bez else ""), icon="✅")
         st.rerun()
     if isinstance(_val, dict) and _val.get("seq") != st.session_state.get(_seqk):
         st.session_state[_seqk] = _val.get("seq")
@@ -613,16 +672,22 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
         if isinstance(_val.get("workout"), dict):
             _wk.clear()
             _wk.update(_val["workout"])
+        if _val.get("weekOps"):    # ramka otwarta przed aktualizacja apki wysyla je osobno
+            _wk["weekOps"] = list(_val["weekOps"])
         _act = _val.get("action")
-        if _act == "save":
-            _bez = _pp_bez_nazwy()
-            _pp_save(_val.get("weekOps"))
-            _wk = _pp_cache()      # swiezy stan (filmy z Bazy) w tym samym przebiegu
-            st.session_state["pp_dirty"] = False
+        # prosba o zapis jedzie z kazda wiadomoscia, az na nia odpowiem: klik zaraz po
+        # „Zapisz” potrafi zastapic tamta wiadomosc, zanim ten przebieg ja zobaczy
+        _zap = _val.get("zapis") or ({"id": _ack} if _act == "save" else {})
+        if _zap and _zap.get("id") != st.session_state.get(f"ppzap_{key}"):
+            st.session_state[f"ppzap_{key}"] = _zap.get("id")
+            _wk["weekOps"] = list(_zap.get("ops") or []) + list(_wk.get("weekOps") or [])
+            _bez = _pp_save()
+            st.session_state["pp_dirty"] = bool(_bez)
             st.toast("Plan zapisany", icon="✅")
-            if _bez:
-                st.warning(f"Pominięto {_bez} wiersz(e) bez nazwy ćwiczenia — wpisz nazwę i zapisz ponownie.")
-        elif _act == "usun_trening":
+            if _bez:               # toast: komunikat nad edytorem był poza ekranem
+                st.toast(f"{_bez} {_odmiana(_bez, 'wiersz czeka', 'wiersze czekają', 'wierszy czeka')}"
+                         " na nazwę ćwiczenia — wpisz ją i zapisz ponownie.", icon="⚠️", duration="long")
+        if _act == "usun_trening":
             # dodanie treningu było dotąd nieodwracalne (Filip 2026-09-05)
             _p = next((x for x in get_all_plans() if x["id"] == plan_id), None)
             if _p is not None:
@@ -631,12 +696,12 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                 upsert_plan(_p)
                 st.session_state.pop("tr_open_workout", None)
                 st.session_state["pp_dirty"] = False
-                st.toast("Trening usunięty", icon="🗑")
+                from .shell import dymek
+                dymek("Trening usunięty", icon="🗑")
                 st.rerun()
 
         elif _act == "library":
-            _pp_library(_val.get("section") or "Main",
-                        _val.get("weekOps"))              # st.rerun() → Baza
+            _pp_library(_val.get("section") or "Main")    # st.rerun() → Baza
 
     w_pdf = ui.get("view") == "podglad" and ui.get("pvMode") == "pdf"
     pdf_uri, pdf_bytes, pdf_err = "", b"", ""
@@ -651,6 +716,18 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
     _sug = [{"name": e.get("name", ""), "url": e.get("url", "") or "",
              "cat": e.get("cat", "") or ""}
             for e in _exl_pp.exercises() if (e.get("name") or "").strip()]
+    # przekręcenia i synonimy utrwalone przy dyktowaniu („rumuński martwy
+    # ciąg” → Barbell RDL) szukają w polu nazwy tak samo jak nazwa z Bazy
+    try:
+        from .dyktando import aliasy as _aliasy_pp
+        _al_pp: dict = {}
+        for _a, _n in _aliasy_pp().items():
+            _al_pp.setdefault(_n.lower(), []).append(_a)
+        for _s in _sug:
+            if _s["name"].lower() in _al_pp:
+                _s["alias"] = _al_pp[_s["name"].lower()]
+    except Exception:
+        pass                      # bez aliasów podpowiedzi działają jak dotąd
     # tygodnie z wynikami w CAŁYM planie: usunięcie tygodnia przesuwa wszystkie
     # treningi, a pytanie widziało tylko otwarty (weryfikacja V4-01)
     from .training import stan_serii as _st_pp
@@ -660,8 +737,8 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                       and any(isinstance(x, dict) and (_st_pp(x) or x.get("kg") or x.get("reps"))
                               for x in (v_.get("sets_done") or []))})
     plan_panel({"athlete": _ath_pp, "name": plan.get("name", ""), "wyniki": _wyn_pp},
-               _wk, key=f"pp_{key}", pdf_png=pdf_uri, pdf_err=pdf_err,
-               ack=_ack, ui=ui, exlist=_sug,
+               _wk, tryb=wyglad.tryb(), key=f"pp_{key}", pdf_png=pdf_uri, pdf_err=pdf_err,
+               ack=_ack, ui=ui, exlist=_sug, dirty=bool(st.session_state.get("pp_dirty")),
                miejsce={"plan": plan_id, "sid": sid})   # wpis w historii (Wstecz)
 
     if w_pdf and pdf_bytes:
@@ -1019,7 +1096,7 @@ def _render_plan_workout_body(plan: dict, sub: str,
             i = sessions.index(s)
             _t = (s.get("title") or "").strip()
             _l = _tr_litera_treningu(s, i)
-            _sam = re.fullmatch(r"(?:trening\s+)?[a-z]", _t, re.I)   # „B”, „Trening B”
+            _sam = _TR_DZIEN.fullmatch(_t.upper())   # „B”, „Trening B”, „Dzień B”
             lbl = _l + (f" · {_t}" if _t and not _sam and not prowadzony else "")
             _d = _trk_data(s, wk) if trener else ""
             # z datą sama litera — „B · Nogi i plecy · 24.09” wychodziło
@@ -1037,7 +1114,8 @@ def _render_plan_workout_body(plan: dict, sub: str,
     plyo = [it for it in items if it.get("section") == "Plyo & Power"]
     mains = [it for it in items
              if it.get("section") not in ("Prep", "Plyo & Power")]
-    yt = __import__("vald.exlib", fromlist=["url_map"]).url_map()
+    _exl = __import__("vald.exlib", fromlist=["url_map"])
+    yt = _exl.url_map()
 
     def _dose_txt(it):
         from html import escape as _esc
@@ -1057,7 +1135,7 @@ def _render_plan_workout_body(plan: dict, sub: str,
     def _name_html(it):
         from html import escape as _esc
         n = it.get("exercise", "")
-        u = yt.get(n.strip().lower())
+        u = _exl.film(yt, n)
         return (f"<a href='{_esc(u)}' target='_blank'>{_esc(n)}</a>"
                 if u else _esc(n))
 
@@ -1072,9 +1150,7 @@ def _render_plan_workout_body(plan: dict, sub: str,
 
     if prowadzony:
         # nagłówek jak w podglądzie Mobile app: trening, zawodnik · plan, status
-        _lit = _tr_litera_treningu(w, sessions.index(w))
-        _tyt = (w.get("title") or "").strip()
-        _tyt = f"Trening {_lit}" if (not _tyt or _tyt.upper() == _lit) else _tyt
+        _tyt = _tr_nazwa_dnia(w, sessions.index(w))
         st.markdown(
             f"<div class='pvhead'><div><div class='pvtitle'>{_html_esc(_tyt)}</div>"
             f"<div class='pvsub'>{_html_esc(plan.get('athlete', '')) + ' · ' if trener else ''}"
@@ -1220,7 +1296,8 @@ def _render_plan_workout_body(plan: dict, sub: str,
             w["done_date"] = _dnow
             w.setdefault("done_weeks", {})[str(wk)] = _dnow
         upsert_plan(plan)
-        st.toast("Zapisano trening", icon="✅")
+        from .shell import dymek
+        dymek("Zapisano trening", icon="✅")
         st.rerun()
 
 
@@ -1241,6 +1318,12 @@ _TRK_STANY = ("ok", "skip", "")
 _TRK_ELEMENT_LISTY = re.compile(r"^\d+(?:\s*[+\-–]\s*\d+)?$")
 # „2 x 5", „1x 6-10", „1 x ISO…" → (liczba serii, powtórzenia albo nic)
 _TRK_N_X_R = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:\s*-\s*\d+)?)?", re.I)
+# „+” oddziela SERIE tylko wtedy, gdy za nim nie stoi goła liczba: „3 x 20+20 kroków”,
+# „1 x 6+6+6”, „2×8+8 @ rpe 7”, „2 x 8+8 sec” to powtórzenia na stronę w JEDNEJ serii.
+# Pomiar na planach 2026-12-24: 61 wystąpień takich dawek dostawało o wiersz za dużo
+# (X band walk „3 x 20+20 kroków” → 4 wiersze). „+ 2 x 5” i „+ 1 seria ISO” dalej dzielą.
+_TRK_PLUS_SERII = re.compile(
+    r"\+(?!\s*\d+(?:\s*-\s*\d+)?(?!\s*(?:-\s*\d+\s*)?[x×]|\s*seri|\s*set\b|\s*amrap|\d))", re.I)
 
 _TRK_CSS = """<style>
         /* podopieczni jako kafelki, trzy obok siebie (Filip 2026-09-29):
@@ -1291,7 +1374,7 @@ def _trk_powt_czlonu(c) -> str:
     """Powtórzenia z „2 x 5" do jednego stuknięcia ✓ — tylko sama liczba;
     zakres, „ISO", sekundy („1 x 30 sek") → puste pole."""
     r = c.group(2) or ""
-    if re.match(r"(sek|sec|s\b|min|m\b|/)", c.string[c.end():].lstrip().lower()):
+    if re.match(r"(sek|sec|s\b|min|m\b|/|\+)", c.string[c.end():].lstrip().lower()):
         return ""
     return r if r.isdigit() else ""
 
@@ -1313,21 +1396,25 @@ def _trk_serie_plan(it: dict, wk: int) -> tuple:
     lista = len(czesci) >= 2 and all(_TRK_ELEMENT_LISTY.match(c) for c in czesci)
     # top set w jednej komórce: „1 x 4 @ rpe 8 + 2 x 6-7" → serie po kolei;
     # gdy któryś człon nie ma „N x R" (np. „4 opuszczania"), zostaje jak dotąd
-    if "+" in reps and not lista:
+    if _TRK_PLUS_SERII.search(reps) and not lista:
         # split_dose odcina „2 x” od pierwszego członu („2 x 6 + 1 x 30 sec ISO”
         # → sets_n=2, reps=„6 + 1 x 30 sec ISO”) — bez doklejenia pierwszy
         # człon liczył się jako jedna seria (audyt 2026-10-06, Kadeci: 2 zamiast 3)
         sn = re.match(r"\s*(\d+)\s*$", str(p.get("sets_n") or ""))
-        pierwszy = reps.split("+", 1)[0]
-        # tylko goła liczba/zakres („6”, „5-7”); „4 opuszczania + 1x 6-10” to
-        # jedna seria złożona z dwóch części — zostaje sets_n wierszy
-        if sn and re.fullmatch(r"\s*\d+(\s*-\s*\d+)?\s*", pierwszy):
+        czesci_s = _TRK_PLUS_SERII.split(reps)
+        pierwszy = czesci_s[0]
+        # liczba serii należy do pierwszego członu, gdy ten jest gołą liczbą/zakresem
+        # („6”, „5-7”, też „5-7 rpe 8”) albo gdy dalszy człon ma własne „N x”
+        # („2 x 4 opuszczania + 1x 6-10 na gumie” = 2 serie + 1 seria, tak samo
+        # pokazuje to edytor; 2026-12-24). „6 + 4 opuszczania” nie ma tu „+” serii.
+        if sn and not _TRK_N_X_R.search(pierwszy) and (
+                re.fullmatch(r"\s*\d+(\s*-\s*\d+)?\s*(@?\s*rpe\b.*)?", pierwszy, re.I)
+                or any(_TRK_N_X_R.search(c) for c in czesci_s[1:])):
             reps = f"{sn.group(1)} x {reps.lstrip()}"
-        czlony = [_TRK_N_X_R.search(c) for c in reps.split("+")]
+        czlony = [_TRK_N_X_R.search(c) for c in _TRK_PLUS_SERII.split(reps)]
         # „Test ciężka piątka + 2 x 5”, „2x 8 + 1 seria ISO”: człon bez
-        # „N x R” to jedna seria (R4-01); bez żadnego „N x R” (np. „6 + 4
-        # opuszczania”) zostaje jak dotąd. „2x 3+3” to powtórzenia na stronę.
-        if any(czlony) and not re.match(r"\s*\d+\s*[x×]\s*\d+\s*\+\s*\d+\s*$", reps, re.I):
+        # „N x R” to jedna seria (R4-01).
+        if any(czlony):
             na_serie = []
             for c in czlony:
                 na_serie += [_trk_powt_czlonu(c)] * int(c.group(1)) if c else [""]
@@ -1337,7 +1424,7 @@ def _trk_serie_plan(it: dict, wk: int) -> tuple:
     # dawka wpisana w polu powtórzeń („3x7 rpe 8”) przy pustej liczbie serii —
     # 1 wiersz zamiast 3 (weryfikacja V6-03 na prawdziwych planach)
     mr = None if (m or lista) else re.match(r"\s*" + _TRK_N_X_R.pattern, reps, re.I)
-    mc = None if (m or lista or mr) else re.search(r"cluster\s+(\d+)\s+seri", reps, re.I)
+    mc = None if (m or lista or mr) else re.search(r"cluster\s+(\d+)\s*(?:seri|[x×])", reps, re.I)
     n = (int(m.group()) if m else int(mr.group(1)) if mr
          else int(mc.group(1)) if mc else (len(czesci) if lista else 1))
     n = min(max(n, 1), _TRK_MAX_SERII)
@@ -1352,8 +1439,11 @@ def _trk_serie_plan(it: dict, wk: int) -> tuple:
     else:
         na_serie = [""] * n
     # dalsze serie dopisane za RPE: „rpe 9 + 2x 7 rpe 7/8" → +2 wiersze po 7
-    for c in re.finditer(r"\+\s*" + _TRK_N_X_R.pattern, str(p.get("intent") or ""), re.I):
-        na_serie += [_trk_powt_czlonu(c)] * int(c.group(1))
+    # (też „rpe 7 + ISO 1x30-45 sek” — słowo przed „N x”; 10 wystąpień w planach 2026-12-24)
+    for czlon in _TRK_PLUS_SERII.split(str(p.get("intent") or ""))[1:]:
+        c = _TRK_N_X_R.search(czlon)
+        if c:
+            na_serie += [_trk_powt_czlonu(c)] * int(c.group(1))
     na_serie = na_serie[:_TRK_MAX_SERII]
     return len(na_serie), na_serie, reps
 
@@ -1503,7 +1593,7 @@ def _trk_rpe_plan(it: dict, wk: int, n: int) -> list:
     if not re.search(r"\brpe\b", pelna, re.I):
         return []
     out = []
-    for czlon in pelna.split("+"):
+    for czlon in _TRK_PLUS_SERII.split(pelna):
         mn = re.search(r"(\d+)\s*[x×]", czlon)
         mr = re.search(r"\brpe\s*(\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?)", czlon, re.I)
         out += [mr.group(1).replace(" ", "").replace(".", ",") if mr else ""] * (int(mn.group(1)) if mn else 1)
@@ -1625,7 +1715,7 @@ def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=()) ->
     for p_ in [plan] + [q for q in plany if q.get("id") != plan.get("id")]:
         pref = "" if p_ is plan else f"{p_.get('name', '')} · "
         for si_, s_ in enumerate(ensure_sessions(p_)):
-            trening = f"Trening {_tr_litera_treningu(s_, si_)}"
+            trening = _tr_nazwa_dnia(s_, si_)      # jak na stronie zawodnika
             for x in (s_.get("items") or []):
                 if (x.get("exercise") or "").strip().lower() == nazwa:
                     _dodaj(p_, s_, x, pref, trening)
@@ -1657,13 +1747,18 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
         _TRK_KOLEJNOSC.index(s_) if s_ in _TRK_KOLEJNOSC else len(_TRK_KOLEJNOSC),
         obecne.index(s_)))
     sekcje, karty = [], []
-    yt = __import__("vald.exlib", fromlist=["url_map"]).url_map() if zawodnik else {}
+    _exl = __import__("vald.exlib", fromlist=["url_map"])
+    yt = _exl.url_map() if zawodnik else {}
+    from .training import poza_tygodniem
     for sec in kolejnosc:
         acc, tint = _pv_sekcja_kolory(sec)
+        # kreska w komórce tygodnia = ćwiczenia w tym tygodniu nie ma
+        w_sekcji = [(i, it) for i, it in enumerate(items)
+                    if (it.get("section") or "Main") == sec and not poza_tygodniem(it, wk)]
+        if not w_sekcji:
+            continue
         sekcje.append({"key": sec, "tytul": _PV_SEKCJE.get(sec, (0, 0, sec))[2],
                        "acc": acc, "tint": tint, "zwinieta": sec in _TRK_ZWINIETE})
-        w_sekcji = [(i, it) for i, it in enumerate(items)
-                    if (it.get("section") or "Main") == sec]
         etykiety = _pv_etykiety(w_sekcji, sec)
         for idx, (i, it) in enumerate(w_sekcji):
             p = week_params(it, wk)
@@ -1708,7 +1803,9 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 "rpe_plan": _trk_rpe_plan(it, wk, n_plan),
                 # timer dopiero od Main Strength (Filip 2026-09-30)
                 "przerwa": 0 if sec in _TRK_ZWINIETE else _trk_przerwa(p.get("rest")),
-                "film": _trk_film(yt.get((it.get("exercise") or "").strip().lower())),
+                "film": _trk_film(_exl.film(yt, it.get("exercise"))),
+                # dawne nazwy: telefon poznaje po nich swoje niewysłane wpisy (2026-12-24)
+                "bylo": list(it.get("bylo") or []),
             })
     iso = (sess.get("done_weeks") or {}).get(str(wk), "")
     try:
@@ -1716,13 +1813,14 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
     except Exception:
         data = str(iso)
     _ss = ensure_sessions(plan)
-    _lit = _tr_litera_treningu(sess, next((i for i, x in enumerate(_ss) if x is sess), 0))
-    _tyt = (sess.get("title") or "").strip()
     return {"ctx": {"plan_id": plan.get("id", ""), "sess_id": sess.get("id", ""),
                     "wk": int(wk)},
             "sekcje": sekcje, "karty": karty, "nazwy": [] if zawodnik else _trk_nazwy(),
             "status": {"stan": _pv_status(sess, wk), "data": data,
-                       "tytul": f"Trening {_lit}" if (not _tyt or _tyt.upper() == _lit) else _tyt}}
+                       "tytul": _tr_nazwa_dnia(sess, next((i for i, x in enumerate(_ss) if x is sess), 0)),
+                       # ocena ciężkości i uwaga zawodnika z „Zakończ trening”
+                       "ocena": (sess.get("ocena_weeks") or {}).get(str(wk)) or 0,
+                       "uwaga": str((sess.get("uwaga_weeks") or {}).get(str(wk)) or "")}}
 
 
 def _trk_nazwy() -> list:
@@ -1778,32 +1876,10 @@ def _trk_op_cwiczenie(plan: dict, sess: dict, wk: int, op: dict) -> str:
         # telefon podaje, od czego zaczął: scalam pole po polu z tym, co jest
         # w planie teraz — trener i zawodnik w tym samym ćwiczeniu nie kasują
         # sobie serii, spóźniony wpis (brak zasięgu) nie cofa cudzych zmian
-        from .training import _znajdz_item, scal_serie
-        j = _znajdz_item(sess, i, str(op.get("exercise") or ""))
-        items_ = sess.get("items") or []
-        try:
-            n_op = int(op.get("n"))
-        except (TypeError, ValueError):
-            n_op = -1
-        # nazwy ćwiczeń, które telefon widział w tym treningu: jeśli na pozycji
-        # i stoi jedno z nich, to nie zamiana w miejscu, tylko przesunięcie
-        # (usunięte + dodane) — przysiad lądował w wyciskaniu (SRV-04)
-        znane = {str(x or "").strip().lower() for x in op.get("nazwy")} \
-            if isinstance(op.get("nazwy"), list) else set()
-        # bez listy nazw (wpis spuszczony po przełączeniu treningu) nie wiem,
-        # czy to zamiana w miejscu, czy przesunięcie — lepiej poprosić
-        # o ponowny wpis niż zapisać serie w cudzym ćwiczeniu (audyt 2026-10-06)
-        if j < 0 and isinstance(op.get("nazwy"), list) \
-                and 0 <= i < len(items_) and n_op == len(items_) \
-                and (items_[i].get("section") or "Main") == op.get("section") \
-                and str(items_[i].get("exercise") or "").strip().lower() not in znane:
-            # trener zmienił nazwę albo zamienił ćwiczenie w tym miejscu (ta
-            # sama liczba ćwiczeń, ta sama sekcja na tej pozycji) — wpis idzie
-            # do ćwiczenia, które tu teraz jest (V4-02, R2-01)
-            j = i
-        if j < 0:
+        from .training import scal_serie
+        i = _trk_miejsce(sess, wk, op, i)
+        if i < 0:
             return "Plan zmienił się — wpisz ponownie"
-        i = j
         tyg = week_params(sess["items"][i], wk)
         czyste = scal_serie(baza[:_TRK_MAX_SERII], czyste, tyg.get("sets_done") or [])
         # notatka: druga strona dopisała swoją w międzyczasie — obie zostają
@@ -1829,9 +1905,54 @@ def _trk_op_cwiczenie(plan: dict, sess: dict, wk: int, op: dict) -> str:
     return ""
 
 
+def _trk_miejsce(sess: dict, wk: int, op: dict, i: int) -> int:
+    """Do którego ćwiczenia należy wpis z telefonu; -1 = do żadnego (2026-12-24:
+    po usunięciu i dopisaniu ćwiczenia ciężary lądowały pod innym). Każde
+    ćwiczenie, które telefon znał (`nazwy`, `dawki`; `nr` = które to; na końcu
+    te, których nie ma już na liście), bierze najwyżej jedną pozycję: o tej samej
+    nazwie i dawce, potem o tej samej nazwie (po kolei), na końcu jedyną, której
+    trener zmienił nazwę (`bylo`).
+    Telefon liczy tak samo: kartaWpisu w views/trener_panel/index.html."""
+    from .training import poza_tygodniem
+
+    def _n(x) -> str:
+        return str(x or "").strip().lower()
+
+    items = sess.get("items") or []
+    if not _n(op.get("exercise")):
+        return i if 0 <= i < len(items) else -1
+    widac = [j for j, it in enumerate(items) if not poza_tygodniem(it, wk)]
+    nazwy, dawki, nr = op.get("nazwy"), op.get("dawki"), op.get("nr")
+    if isinstance(nazwy, list) and isinstance(dawki, list) and isinstance(nr, int) \
+            and 0 <= nr < len(nazwy) == len(dawki):
+        znane = [(_n(x), d) for x, d in zip(nazwy, dawki)]
+    else:                       # wpis zapisany w telefonie przed tą zmianą: najbliższe o tej nazwie
+        znane = [(_n(x), None) for x in [op.get("exercise")] + (nazwy if isinstance(nazwy, list) else [])]
+        nr = 0
+        widac.sort(key=lambda j: abs(j - i))
+    # kreska w tym tygodniu: na telefonie ćwiczenia nie ma, ale wpis sprzed kreski zostaje
+    kreska, moje = [j for j in range(len(items)) if j not in widac], {}
+    for co in ("dawka", "nazwa", "bylo", "kreska"):
+        wolne = kreska if co == "kreska" else widac
+        for x, (n, d) in enumerate(znane):
+            if x in moje:
+                continue
+            if co == "bylo":
+                te = [j for j in wolne if n in map(_n, items[j].get("bylo") or [])]
+            else:
+                te = [j for j in wolne if _n(items[j].get("exercise")) == n
+                      and (co != "dawka" or _trk_dawka_pelna(week_params(items[j], wk)) == d)]
+            if len(te) == 1 or te and co in ("dawka", "nazwa"):
+                moje[x] = te[0]
+                wolne.remove(te[0])
+    return moje.get(nr, -1)
+
+
 def _trk_op_koniec(plan: dict, sess: dict, wk: int, op: dict) -> str:
-    from .training import oznacz_koniec
+    from .training import oznacz_koniec, ustaw_ocene
     oznacz_koniec(plan, sess["id"], wk, str(op.get("d") or ""))
+    # ocena sesji 1–10 i uwaga z ekranu „Zakończ trening” (link zawodnika)
+    ustaw_ocene(plan, sess["id"], wk, op.get("ocena"), op.get("uwaga"))
     return ""
 
 

@@ -14,7 +14,9 @@ from __future__ import annotations
 import base64
 import json
 import html
+import re
 import socket
+import unicodedata
 from datetime import date
 from pathlib import Path
 
@@ -22,12 +24,13 @@ import pandas as pd
 import streamlit as st
 
 from . import coaches
-from . import roster, exlib, todos
+from . import roster, exlib, todos, wyglad
 from .library import LIBRARY_DIR, get_athletes_summary
-from .profiles import (coach_of, hidden_names, list_profile_names, load_profiles,
-                       names_for_coach, rename_profile, save_profile, set_coach,
-                       set_hidden)
-from .training import (create_plan, delete_plan, duplicate_as_next_block,
+from .profiles import (coach_of, get_profile, hidden_names, load_profiles,
+                       names_for_coach, podpiete, rename_profile, save_profile,
+                       set_coach, set_hidden, set_info, _klucz)
+from .training import (_kosz_load, _kosz_save,
+                       create_plan, delete_plan, duplicate_as_next_block,
                        restore_plan,
                        ensure_sessions, get_all_plans,
                        get_or_create_share_token, is_current, new_id,
@@ -69,14 +72,40 @@ header[data-testid="stHeader"]{display:none!important}
 
 section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
 [data-testid="collapsedControl"]{display:none!important}
-.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"]{background:#fbfbf9!important}
+.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"]{background:var(--aph-page)!important}
 div[data-testid="stCustomComponentV1"]{display:block}
 [data-testid="stMain"] [data-testid="stVerticalBlock"]{gap:0!important}
 [data-testid="stToast"]{font-family:Archivo,system-ui,sans-serif}
+/* u góry dymek stawał na przyciskach „＋ Nowy plan”, „PDF”, „Telefon”, „Udostępnij” */
+[data-testid="stToastContainer"]{top:auto!important;bottom:16px!important}
+</style>"""
+
+# ciemny: pola w oknach nad powłoką i w panelu Tools, których nie obejmuje vald/wyglad.py
+CHROME_CIEMNY = """<style>
+html [data-testid="stNumberInputContainer"]{border-color:var(--aph-line)!important}
+html [data-testid="stNumberInputContainer"] button,html [data-testid="stFileUploader"] button{
+  background:var(--aph-line)!important;border-color:var(--aph-line-h)!important;color:var(--aph-ink)!important}
+html [data-testid="stFileUploaderFileName"]{color:var(--aph-ink)!important}
+html [data-testid="stDownloadButton"] button[kind="secondary"]{background:var(--aph-card)!important;border-color:var(--aph-line-h)!important}
+html [data-testid="stCaptionContainer"] code,html [data-testid="stMarkdownContainer"] code{background:var(--aph-tint)!important}
+html [data-baseweb="calendar"] [role="gridcell"]>div{background:transparent}
+html [data-baseweb="calendar"] [role="gridcell"]:not([aria-label^="Selected"])::after{background:var(--aph-tint)}
+html [data-baseweb="calendar"] [role="gridcell"]:not([aria-label])::after{background:transparent}
+html [data-baseweb="calendar"] [aria-label^="Selected"]>div{color:#fff!important}
+div[data-testid='stDialog'] div[role='dialog']:has(.aph-pyt-zapis){background:var(--aph-card)!important;
+  border:1px solid var(--aph-line)!important;box-shadow:0 18px 48px rgba(0,0,0,.6)!important}
+div[data-testid='stDialog'] div[role='dialog']:has(.aph-pyt-zapis)>div{background:transparent!important}
 </style>"""
 
 
 # ---------------------------------------------------------------- pomocnicze
+def dymek(tekst: str, icon: str | None = None, duration: str = "short") -> None:
+    """Komunikat przed st.rerun(). Zwykły st.toast znikał razem z przebiegiem, po
+    0,05 s; ten pokazuje następny przebieg (app.py, main) i raz (2026-12-24)."""
+    st.session_state.setdefault("_dymek", []).append(
+        {"body": tekst, "icon": icon, "duration": duration})
+
+
 def _d(iso: str, fmt: str = "%d.%m.%Y") -> str:
     try:
         return pd.Timestamp(iso).strftime(fmt)
@@ -107,10 +136,6 @@ def _treningi(n: int) -> str:
     if 2 <= n <= 4:
         return f"{n} treningi"
     return f"{n} treningów"
-
-
-def _letter(i: int) -> str:
-    return chr(ord("A") + i) if i < 26 else str(i + 1)
 
 
 _GROUPS_KEY = "plan_groups"
@@ -163,6 +188,24 @@ def _groups_save(names: list[str]) -> None:
         GROUPS_PATH.parent.mkdir(parents=True, exist_ok=True)
         json.dump({"groups": czyste}, open(GROUPS_PATH, "w", encoding="utf-8"),
                   ensure_ascii=False)
+
+
+def _foldery() -> list[str]:
+    """Wszystkie foldery: z zapisanej listy i te, które są tylko w planach."""
+    w_planach = [(pl.get(k) or "").strip() for pl in get_all_plans()
+                 for k in ("group", "group2")]
+    return _groups_defined() + [g for g in w_planach if g]
+
+
+def _folder(nazwa: str, poza: str = "") -> str:
+    """Wpisana nazwa → pisownia folderu, który już jest: „triathlon” zakładał
+    drugi obok „Triathlon” (2026-12-24). Gdy takiego nie ma — sama nazwa.
+    `poza`: folder, którego nazwę właśnie zmieniamy."""
+    n = " ".join((nazwa or "").split())
+    sa = [g for g in _foldery() if g != poza]
+    if n in sa:
+        return n
+    return next((g for g in sa if " ".join(g.split()).lower() == n.lower()), n)
 
 
 _RECENT_KEY = "recent_plans"
@@ -283,6 +326,43 @@ def _share_base() -> str:
     return base
 
 
+_PODGLAD_PORT = 8517
+
+
+def _podglad_lokalny() -> int:
+    """Port strony zawodnika dla przycisku „Telefon”, serwowanej z TEGO kodu
+    (vercel/dev_server.py --podglad). Bez niej podgląd pokazywał wersję
+    wdrożoną na Vercelu — stary wygląd, dopóki zmiany nie są wypchnięte
+    (Filip 2026-12-24). 0 = nie ma jej: chmura (serwer nie jedzie z kodem
+    apki) i testy; wtedy podgląd bierze adres z linku zawodnika."""
+    import os
+    serwer = Path(__file__).resolve().parent.parent / "vercel" / "dev_server.py"
+    if (not serwer.is_file() or Path("/mount/src").is_dir()
+            or os.environ.get("PYTEST_CURRENT_TEST")):
+        return 0
+    try:
+        socket.create_connection(("127.0.0.1", _PODGLAD_PORT), timeout=0.2).close()
+        return _PODGLAD_PORT                       # już działa
+    except OSError:
+        pass
+    import subprocess
+    import sys
+    from . import store
+    env = dict(os.environ)
+    klucze = store._creds()                        # atrapa Streamlita w vercel/ nie czyta secrets.toml
+    if klucze:
+        env["SUPABASE_URL"], env["SUPABASE_KEY"] = klucze
+    if store.domyslna_ws():
+        env["APH_WORKSPACE"] = store.domyslna_ws()
+    try:
+        subprocess.Popen([sys.executable, str(serwer), str(_PODGLAD_PORT), "--podglad"],
+                         cwd=str(serwer.parent.parent), env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return 0
+    return _PODGLAD_PORT
+
+
 def _share_qr(url: str) -> str:
     """Kod QR linku jako data-URI (PNG) — zawodnik na sali skanuje telefonem
     zamiast dostawać link na czacie. Bez biblioteki `qrcode` pusty string."""
@@ -318,11 +398,66 @@ def _all_names() -> list[str]:
     """Zawodnicy AKTYWNEGO trenera. Plany są wspólne, więc nie dociągam
     nazwisk z planów — inaczej panele widziałyby swoich podopiecznych
     nawzajem (Filip 2026-09-02)."""
-    from . import store as _st
+    return names_for_coach(coaches.current(), vald_names=_z_testow())
+
+
+def _z_testow() -> set[str]:
     # nazwiska z testów VALD to zawodnicy Filipa — tylko w jego przestrzeni;
     # konto trenera (i podgląd admina) na apce Filipa ich nie widzi
-    vald = set() if _st.workspace() else {a["name"] for a in get_athletes_summary()}
-    return names_for_coach(coaches.current(), vald_names=vald)
+    from . import store as _st
+    return set() if _st.workspace() else {a["name"] for a in get_athletes_summary()}
+
+
+def _nazwy_osob() -> dict[str, str]:
+    """{zajęta nazwa: osoba}. Nazwa z testów kogoś, kto w planach nazywa się
+    inaczej, prowadzi do tej osoby — to nie jest druga osoba."""
+    profile = load_profiles()
+    return {**{n: n for n in [*_all_names(), *profile]}, **podpiete(profile)}
+
+
+def _osoba(nazwa: str) -> str:
+    """Kto już ma tę nazwę, „” gdy nikt. „filip  dabrowski” to Filip Dąbrowski:
+    wielkość liter, spacje i polskie litery bez znaczenia (tak samo ktoMa w JS)."""
+    def goly(t: str) -> str:
+        t = unicodedata.normalize("NFD", " ".join((t or "").split()).lower().replace("ł", "l"))
+        return "".join(c for c in t if not unicodedata.combining(c))
+    nazwy, n = _nazwy_osob(), goly(nazwa)
+    return nazwy.get(" ".join((nazwa or "").split())) or next(
+        (o for k, o in nazwy.items() if goly(k) == n), "")
+
+
+def _przepnij_osobe(stara: str, nowa: str) -> None:
+    """Co trzyma osobę po nazwie, idzie za jej zmianą: plany (także w koszu, bo
+    „Cofnij” oddałoby plan komuś spoza listy), „Do rozpisania”, skoki z VALD
+    i wyniki testów na linku zawodnika."""
+    from . import store as _st
+    from .testy_link import _klucz_osoby
+    plany = [pl for pl in get_all_plans() if (pl.get("athlete") or "").strip() == stara]
+    kosz, kolejka = _kosz_load(), todos._load()
+    w_koszu = [pl for pl in kosz if (pl.get("athlete") or "").strip() == stara]
+    w_kolejce = [t for t in kolejka["todos"] if (t.get("osoba") or "").strip() == stara]
+    for pl in plany + w_koszu:
+        pl["athlete"] = nowa
+    for t in w_kolejce:
+        t["osoba"] = nowa
+        if (t.get("text") or "").startswith(stara):      # tekst zaczyna się od osoby
+            t["text"] = nowa + t["text"][len(stara):]
+    upsert_plans(plany)
+    if w_koszu:
+        _kosz_save(kosz)
+    if w_kolejce:
+        todos._save(kolejka)
+    skoki = _st.kv_get("testy_skoki") or {}
+    if stara in skoki:
+        skoki[nowa] = skoki.pop(stara)
+        _st.kv_put("testy_skoki", skoki)
+    link = _st.kv_get("testy_link") or {}
+    wyniki, z, na = link.get("osoby") or {}, _klucz_osoby(stara), _klucz_osoby(nowa)
+    moje = [k for k in wyniki if k.startswith(z)]        # klucz: „osoba|folder”
+    for k in moje:
+        wyniki[na + k[len(z):]] = wyniki.pop(k)
+    if moje:
+        _st.kv_put("testy_link", link)
 
 
 def _przypisz_zawodnika(name: str) -> None:
@@ -331,7 +466,7 @@ def _przypisz_zawodnika(name: str) -> None:
     name = " ".join((name or "").split())
     if not name:
         return
-    if name in load_profiles():
+    if get_profile(name):
         if not coach_of(name):
             set_coach(name, coaches.current())
     else:
@@ -340,7 +475,8 @@ def _przypisz_zawodnika(name: str) -> None:
 
 # ---------------------------------------------------------------- dane
 _KLUCZE = ("training_plans", "exercise_library", "athlete_profiles",
-           "plan_todos", "recent_plans", "plan_groups", "film_pominiete", "sciagi")
+           "plan_todos", "recent_plans", "plan_groups", "film_pominiete", "sciagi",
+           "exercise_aliases")
 
 
 def rozgrzej_magazyn() -> None:
@@ -409,10 +545,12 @@ def _wykonanie_profilu(plany: list[dict]) -> list[dict]:
     Jeden wpis = jeden trening w jednym tygodniu: serie z ciężarem i powtórzeniami
     plus to, czego zawodnik świadomie nie zrobił (Filip 2026-09-18)."""
     from .training import przecinek_dziesietny, wykonanie_sesji
+    from .ui_training import _tr_nazwa_dnia
     out = []
     for p in plany:
         sesje = ensure_sessions(p)
         for i, s in enumerate(sesje):
+            dzien = _tr_nazwa_dnia(s, i)
             zrobione = s.get("done_weeks") or {}
             zaczete = s.get("started_weeks") or {}
             for wk in range(1, int(p.get("weeks") or 4) + 1):
@@ -435,7 +573,7 @@ def _wykonanie_profilu(plany: list[dict]) -> list[dict]:
                     "sekcje": _wykonanie_sekcje(s, wk),
                     "plan": p.get("name", ""),
                     "plan_id": p.get("id", ""),
-                    "trening": (s.get("title") or "").strip() or chr(65 + i),
+                    "trening": dzien,
                     "week": wk,
                     "date": _d(iso) if iso else "—",
                     "iso": iso,
@@ -443,6 +581,8 @@ def _wykonanie_profilu(plany: list[dict]) -> list[dict]:
                                else "w toku" if str(wk) in zaczete else "wpisy"),
                     "zrobione": sum(x["zrobione"] for x in poz),
                     "pominiete": sum(x["pominiete"] for x in poz),
+                    "ocena": (s.get("ocena_weeks") or {}).get(str(wk)) or 0,
+                    "uwaga": str((s.get("uwaga_weeks") or {}).get(str(wk)) or ""),
                     "pozycje": poz,
                 })
     out.sort(key=lambda r: (r["iso"], r["week"]), reverse=True)
@@ -529,11 +669,12 @@ def _postep_profilu(plany: list[dict], biezacy: dict | None) -> dict | None:
     (bez niego — ostatniego z wpisami): ćwiczenia główne × tygodnie, w komórce
     najlepsza seria. Prep i Plyo pomijam — tam są same ✓."""
     from .training import item_weeks
+    from .ui_training import _tr_nazwa_dnia
 
     def _wiersze(p: dict) -> list:
         out = []
         for i, s in enumerate(ensure_sessions(p)):
-            tr = (s.get("title") or "").strip() or chr(65 + i)
+            tr = _tr_nazwa_dnia(s, i)
             usuniete = [{**x, "exercise": f"{x.get('exercise', '')} (usunięte)"}
                         for x in (s.get("removed_items") or []) if isinstance(x, dict)]
             for it in (s.get("items") or []) + usuniete:
@@ -560,6 +701,170 @@ def _postep_profilu(plany: list[dict], biezacy: dict | None) -> dict | None:
             return {"plan": p.get("name", ""), "plan_id": p.get("id", ""),
                     "weeks": ost, "wiersze": w}
     return None
+
+
+# Przegląd osoby: trendy głównych metryk z platform (Filip 2026-12-23). Liczy je
+# warstwa Performance testing (pt_dane: wynik dnia = najlepsza próba, RSI-mod
+# z Imp-Mom, asymetria = (P − L) / większa × 100) — tu tylko wybór wierszy.
+# Squat jump bez własnej karty: wchodzi przez EUR we wskaźnikach.
+# Przegląd podopiecznego — ogólny zarys, głębsza analiza zostaje w Performance testing
+# (Filip 2026-12-23): DJ bez Peak Drive-Off, Squat Jump tylko jako EUR we wskaźnikach.
+# Od 2026-12-25: CMJ bez asymetrii, z Eccentric Peak Velocity; ASH samo Peak Force
+_TRENDY = [
+    ("CMJ", ("jh", "rsimod", "epv")),
+    ("SLJ", ("jh", "rsimod")),
+    ("DJ", ("rsi", "ctk", "jh", "a:Peak Drop Landing Force")),
+    ("HJ", ("rsi",)),
+    ("IMTP", ("pfbw", "a:Peak Force")),
+    ("SLHNTI", ("pfmax", "as:pfmax")),
+    ("SHLDISOI", ("pfkg",)),
+    ("SHLDISOY", ("pfkg",)),
+    ("SHLDISOT", ("pfkg",)),
+]
+
+
+def _trendy(name: str) -> dict | None:
+    """Karty trendów osoby albo None (brak testów, konto bez Performance testing).
+    Osoba z planów może mieć w VALD inne nazwisko — profil trzyma je w `vald`."""
+    from . import pt_dane, profiles, zalecenia, store as _st
+    from .testy_link import _strefy_rsi, tabela_stref
+    # biblioteka VALD to zawodnicy Filipa — w cudzej przestrzeni jej nie pokazuję
+    # (tak samo _all_names)
+    if _st.tylko_plany() or _st.workspace():
+        return None
+    try:
+        vald = (profiles.get_profile(name) or {}).get("vald") or name
+        prof = profiles.get_profile(vald) or {}
+        plec = (prof.get("sex") or "").lower()
+        # te same argumenty co w Performance testing — wynik wspólny, liczony raz
+        dane = pt_dane.zbuduj(vald, strefy_rsi=_strefy_rsi(plec), strefy_eur=tabela_stref("EUR_ZONES"),
+                              strefy_dsi=tabela_stref("DSI_ZONES"),
+                              plec={"male": "M", "female": "K"}.get(plec), notatki=prof.get("test_notes"))
+        testy = dane["testy"]
+        if not testy:
+            return None
+
+        def obce(*typy: str) -> set:
+            """Dni, w których na platformie ważył się ktoś inny (pt_dane: `inna_masa`)
+            — to zwykle cudzy test w profilu, nie wynik osoby."""
+            return {d for typ in typy for d in (testy.get(typ) or {}).get("inna_masa") or []}
+
+        def pkt(v: dict, bez: set = frozenset()) -> list:
+            return [{"d": d, "v": v[d]} for d in sorted(v) if v[d] is not None and d not in bez]
+
+        def ost(zm: dict | None, v: dict, punkty: list, bez: set):
+            """Δ % ostatniego dnia do poprzedniego (liczy pt_dane). Brak, gdy poprzedni
+            dzień z wynikiem był cudzy — zmiana byłaby policzona do nie tej osoby."""
+            if len(punkty) < 2:
+                return None
+            wczesniej = [d for d in sorted(v) if v[d] is not None and d < punkty[-1]["d"]]
+            if wczesniej and wczesniej[-1] in bez:
+                return None
+            return (zm or {}).get(punkty[-1]["d"])
+
+        def metryka(t: dict, wid: str, bez: set) -> dict | None:
+            if wid.startswith("as:"):       # asymetria z wiersza L/P (najlepsze próby nóg)
+                w = next((w for w in t["wiersze"] if w["id"] == wid[3:]), None)
+                if not w or not pkt(w.get("as") or {}, bez):
+                    return None
+                return {"typ": "asym", "nazwa": "Asymetria " + w["nazwa"], "prog": 10, "prog2": 15,
+                        "regula": w["regula"], "pkt": pkt(w["as"], bez)}
+            w = next((w for w in t["wiersze"] if w["id"] == wid), None)
+            if not w:
+                return None
+            m = {"nazwa": w["nazwa"], "j": w["j"], "dec": w["dec"], "kier": w["kier"],
+                 "regula": w["regula"]}
+            if w["typ"] == "asym":
+                m.update(typ="asym", nazwa="Asymetria " + w["nazwa"], prog=w.get("prog", 10),
+                         prog2=15 if w.get("prog", 10) == 10 else None,
+                         pkt=pkt(w["v"], bez))
+            elif w["typ"] == "lp":
+                L, P = pkt(w["L"], bez), pkt(w["P"], bez)
+                m.update(typ="lp", L=L, P=P, zmL=ost(w.get("zmL"), w["L"], L, bez),
+                         zmP=ost(w.get("zmP"), w["P"], P, bez))
+                m["pkt"] = L or P
+            else:
+                m.update(typ="v", pkt=pkt(w["v"], bez))
+                m["zm"] = ost(w.get("zm"), w["v"], m["pkt"], bez)
+                if w.get("n") and m["pkt"]:          # IMTP: obok × masy ciała także N
+                    n = w["n"].get(m["pkt"][-1]["d"])
+                    m["dop"] = f"{n:.0f} N" if n else ""
+                if w.get("strefa") and m["pkt"]:     # RSI: strefa ostatniego wyniku
+                    m["strefa"] = w["strefa"].get(m["pkt"][-1]["d"])
+            return m if m.get("pkt") else None
+
+        karty = []
+        for typ, wiersze in _TRENDY:
+            t = testy.get(typ)
+            if not t:
+                continue
+            met = [m for m in (metryka(t, w, obce(typ)) for w in wiersze) if m]
+            if met:
+                # nagłówek z dni, które mają pokazany wynik — nie z dni z samymi próbami
+                dni_m = sorted({q["d"] for m in met for k in ("pkt", "L", "P")
+                                for q in m.get(k) or []})
+                karty.append({"test": typ, "nazwa": t["nazwa"], "pl": t["pl"],
+                              "dni": len(dni_m), "ostatni": dni_m[-1], "metryki": met})
+
+        def tabela(klucz: str) -> list:
+            """Tabela stref: nazwa, zakres, barwa, co strefa oznacza, nad czym pracować."""
+            return [{"n": z["name"], "z": z["label"], "k": z["color"], "co": z.get("opis") or z.get("desc") or "",
+                     "rob": z.get("krotko") or ""} for z in dane["strefy"][klucz]]
+
+        wsk = []
+        for w in dane["wskazniki"]:        # EUR (dni SJ) i DSI (dni IMTP), te same co w Performance testing
+            # DSI: CMJ z dnia IMTP albo z najbliższego (Filip 2026-12-24)
+            eur, z = w["id"] == "eur", w.get("cmj_dzien") or {}
+            bez = obce("SJ" if eur else "IMTP") | {d for d in w["v"] if z.get(d, d) in obce("CMJ")}
+            p = pkt(w["v"], bez)
+            if not p:
+                continue
+            o = p[-1]["d"]
+            wsk.append({"nazwa": w["nazwa"], "test": "SJ" if eur else "IMTP", "dec": w["dec"], "kier": w["kier"],
+                        "opis": ("najlepszy CMJ ÷ SJ, " if eur else "Concentric Peak Force z CMJ ÷ Peak Force z IMTP, ")
+                                + (f"CMJ z {z[o][8:]}.{z[o][5:7]}" if o in z else "ten sam dzień"),
+                        "pkt": p, "zm": ost(w.get("zm"), w["v"], p, bez),
+                        "strefy": tabela(w["id"]), "strefa": w["strefa"].get(o)})
+        # same testy spoza przeglądu (np. Run Specific ISO): kart nie ma, ale kafelek
+        # Performance testing dalej prowadzi do analizy
+        return {"karty": karty, "wskazniki": wsk, "rsi": {"plec": dane["osoba"]["plec"], "strefy": tabela("rsi")},
+                "dni": len(dane["dni"]),
+                "ostatni": dane["dni"][-1]["d"] if dane["dni"] else "",
+                "vald": vald, "trener": zalecenia.dla_trenera(dane)}
+    except Exception:
+        import logging
+        logging.getLogger("vald.shell").exception("trendy testów: %s", name)
+        return None
+
+
+def _starty_osoby(name: str) -> list:
+    """Starty przed nami, najbliższy pierwszy. Dokładna data znika dzień po
+    starcie (zawody kilkudniowe: po ostatnim dniu), szacunkowa („przełom maja
+    i czerwca") miesiąc po swojej dacie."""
+    from . import profiles
+    dzis = date.today()
+    out = []
+    for s_ in profiles.starty(name):
+        try:
+            d_ = date.fromisoformat(s_.get("data") or "")
+        except ValueError:
+            d_ = None
+        try:
+            do_ = date.fromisoformat(s_.get("do") or "")
+        except ValueError:
+            do_ = d_
+        if d_ and (dzis - (do_ or d_)).days > (31 if s_.get("szac") else 0):
+            continue
+        # bez daty: „lato" to dalej szacunek, ale brak wpisu albo „31.02" nie
+        kiedy_ = s_.get("kiedy") or ""
+        brak = "" if d_ else ("bez daty" if not kiedy_ else
+                              "sprawdź datę" if re.search(r"\d\.\d", kiedy_) else "")
+        out.append({"id": s_.get("id", ""), "nazwa": s_.get("nazwa", ""), "brak": brak,
+                    "kiedy": s_.get("kiedy", ""), "szac": bool(s_.get("szac")),
+                    "dni": (d_ - dzis).days if d_ and not s_.get("szac") else None,
+                    "_k": d_.isoformat() if d_ else "9999"})
+    out.sort(key=lambda x: x.pop("_k"))
+    return out
 
 
 def _profil_pelny(name: str, plans: list[dict]) -> dict:
@@ -596,9 +901,31 @@ def _profil_pelny(name: str, plans: list[dict]) -> dict:
     def _pl(x, n: int) -> str:
         return "—" if x is None else f"{x:.{n}f}".replace(".", ",")
 
+    # tydzień bieżącego planu („tydzień 3 z 4") i dni do jego końca
+    biez_tydz = None
+    if d["current"]:
+        try:
+            _start = date.fromisoformat(d["current"].get("start_date") or "")
+            _weeks = int(d["current"].get("weeks") or 4)
+            _minelo = (date.today() - _start).days
+            if 0 <= _minelo < _weeks * 7:
+                biez_tydz = {"nr": _minelo // 7 + 1, "z": _weeks,
+                             "zostalo": _weeks * 7 - _minelo - 1}
+        except ValueError:
+            pass
+    prof = get_profile(name) or {}
+    # dyscyplina = folder najnowszego planu z folderem (Football, MMA…)
+    folder = next(((p.get("group") or "").strip() for p in d["plans"]
+                   if (p.get("group") or "").strip()), "")
+
     return {
         "name": name,
         "initials": _initials(name),
+        "folder": folder,
+        **{k: prof.get(k) or "" for k in ("sex", "sport", "notes")},
+        "biez_tydz": biez_tydz,
+        "starty": _starty_osoby(name),
+        "vald": _trendy(name),
         "wykonanie": _wykonanie_profilu(d["plans"]),
         "postep": _postep_profilu(d["plans"], d["current"]),
         "current": _plan(d["current"]) if d["current"] else None,
@@ -651,18 +978,36 @@ def _przepnij_rozpiski(stara: str, nowa: str) -> int:
     """Nazwa ćwiczenia stara → nowa we wszystkich rozpiskach, jednym
     zapisem planów. Film jest szukany po nazwie, więc pozycja ze starą
     nazwą traci link. Zwraca, ile pozycji zmieniono."""
+    from .dyktando import intensywnosc, przepnij_aliasy
+    from .training import zapamietaj_nazwe
+
+    def klucz(n):
+        return " ".join((n or "").split()).lower()
+    # „X (medium)” bez własnego wpisu w Bazie to dalej X (exlib.film), a zostawało ze starą
+    # nazwą i bez filmu. Stara nazwa dołożona, bo w Bazie stoi już nowa (2026-12-24)
+    baza = {klucz(n): klucz(n) for n in [stara, *(e.get("name") for e in exlib.exercises())]}
+
+    def po_zmianie(n):
+        if exlib.film(baza, klucz(n)) != klucz(stara):
+            return n
+        nawias = intensywnosc(n)[1]
+        return nowa if klucz(n) == klucz(stara) else f"{intensywnosc(nowa)[0]} {nawias}".strip()
+
     ile, zmienione = 0, []
     for pl in get_all_plans():
         zmiana = False
         for sesja in (pl.get("sessions") or []):
             for it in (sesja.get("items") or []):
-                if (it.get("exercise") or "").strip().lower() == stara.lower():
-                    it["exercise"] = nowa
+                byla = it.get("exercise") or ""
+                if po_zmianie(byla) != byla:
+                    it["exercise"] = po_zmianie(byla)
+                    zapamietaj_nazwe(it, byla)
                     zmiana = True
                     ile += 1
         if zmiana:
             zmienione.append(pl)
     upsert_plans(zmienione)
+    przepnij_aliasy(po_zmianie)
     return ile
 
 
@@ -681,9 +1026,119 @@ def _narzedzia() -> list[dict]:
     return wbud + obrazy
 
 
+_TODO_DASH: dict = {}
+
+
+def _todo_dashboardu() -> list[dict]:
+    """Otwarte pozycje „Praca" z TO DO Personal Dashboardu na tym samym komputerze
+    (Filip 2026-12-23: plany wpisane tam mają się pojawiać tutaj, z terminem).
+    Tylko odczyt pliku stanu — odhacza się tam. Brak pliku (chmura) = []."""
+    sciezka = Path.home() / "PersonalDashboard" / "dane" / "stan.json"
+    try:
+        sta = sciezka.stat()
+    except OSError:
+        return []
+    odcisk = (sta.st_mtime_ns, sta.st_size)
+    if _TODO_DASH.get("odcisk") != odcisk:
+        try:
+            stan = json.loads(sciezka.read_text("utf-8")).get("stan")
+            stan = json.loads(stan) if isinstance(stan, str) else stan
+            lista = ((stan or {}).get("settings") or {}).get("todo") or []
+            lista = [{"id": str(t.get("id") or ""), "tekst": " ".join(str(t.get("tekst") or "").split()),
+                      "termin": str(t.get("termin") or "")[:10]}
+                     for t in lista if isinstance(t, dict) and t.get("kol") == "praca"
+                     and not t.get("zrobione") and str(t.get("tekst") or "").strip()]
+        except (OSError, ValueError, AttributeError):
+            lista = []
+        _TODO_DASH.update(odcisk=odcisk, lista=lista)
+    return _TODO_DASH["lista"]
+
+
+def _osoba_z_tekstu(tekst: str, osoby: list[str]) -> str:
+    """Podopieczny, o którym mówi pozycja TO DO. Imię i nazwisko stoi przed
+    myślnikiem („Gosia — wysłać…") albo po nim („Plan — Alina: Day B"); pasuje
+    tylko osoba, która ma WSZYSTKIE te słowa w nazwie, i tylko gdy jest jedna —
+    samo wspólne imię nie wystarcza („Jan Nowak" to nie Jan Kowalski)."""
+    import re
+    czesci = re.split(r"\s+[—–-]\s+", tekst, maxsplit=1)
+    if len(czesci) < 2:
+        return ""
+    kto = czesci[1] if re.match(r"(?i)(plan|plany|praca domowa)$", czesci[0].strip()) else czesci[0]
+    slowa = [w.lower() for w in re.split(r"[:(]", kto)[0].split()]
+    if not slowa or len(slowa) > 3:
+        return ""
+    # jednoznaczność liczę na wszystkich profilach, także ukrytych: „Kuba" przy
+    # trzech Kubach w bazie nie jest nikim konkretnym
+    wszyscy = set(osoby) | set(load_profiles())
+    trafione = [o for o in wszyscy if set(slowa) <= {c.lower() for c in o.split()}]
+    return trafione[0] if len(trafione) == 1 and trafione[0] in osoby else ""
+
+
+def _kto_co(tekst: str) -> tuple[str, str]:
+    """Pozycja TO DO rozbita na tytuł i podpis wiersza na Starcie — sam układ, słowa
+    zostają: „Plan — Alina: Day B" → („Alina", „Plan · Day B"), „Gosia — wysłać
+    rozgrzewkę" → („Gosia", „wysłać rozgrzewkę"); bez myślnika całość jest tytułem."""
+    import re
+    cz = re.split(r"\s+[—–-]\s+", tekst.strip(), maxsplit=1)
+    if len(cz) < 2:
+        return tekst.strip(), ""
+    lewa, prawa = cz[0].strip(), cz[1].strip()
+    if re.match(r"(?i)(plan|plany|praca domowa)$", lewa):
+        kto, _, reszta = prawa.partition(":")
+        return kto.strip(), lewa + (" · " + reszta.strip() if reszta.strip() else "")
+    return lewa, prawa
+
+
+def _zadania(moje_plany: list[dict], osoby: list[str], kolejka: list[dict],
+             z_dashboardu: bool) -> list[dict]:
+    """Start → „Do zrobienia": jedna lista, najpilniejsze pierwsze. Plan, który
+    kończy się w 7 dni albo skończył się do 14 dni temu i nie ma następnego;
+    kolejka „Do rozpisania"; pozycje „Praca" z Personal Dashboardu."""
+    dzis = date.today()
+    out = []
+    ostatni: dict = {}
+    for p in moje_plany:
+        koniec = plan_end(p)
+        kto = p.get("athlete", "")
+        if koniec and kto and (kto not in ostatni or koniec > ostatni[kto][0]):
+            ostatni[kto] = (koniec, p)
+    for kto, (koniec, p) in ostatni.items():
+        dni = (koniec - dzis).days
+        if -14 <= dni <= 7 and (p.get("start_date") or "") <= dzis.isoformat():
+            out.append({"typ": "konczy", "osoba": kto, "plan_id": p["id"],
+                        "tekst": p.get("name", ""), "dni": dni, "termin": f"{koniec:%d.%m}",
+                        "iso": koniec.isoformat()})
+    for t in kolejka:
+        dni = todos.dni_do(t.get("due") or "")
+        kto = t.get("osoba") or ""          # wolny tekst: do profilu tylko gdy jest na liście
+        out.append({"typ": "rozpisz", "id": t["id"], "osoba": kto if kto in osoby else "",
+                    "kto": kto, "iso": t.get("due") or "",
+                    "tekst": t.get("plan") or t.get("text") or "", "dni": dni,
+                    "termin": _d(t.get("due"), "%d.%m") if t.get("due") else ""})
+    if z_dashboardu:
+        for t in _todo_dashboardu():
+            dni = todos.dni_do(t["termin"]) if t["termin"] else None
+            kto, co = _kto_co(t["tekst"])
+            out.append({"typ": "dash", "osoba": _osoba_z_tekstu(t["tekst"], osoby),
+                        "tekst": t["tekst"], "kto": kto, "co": co, "dni": dni,
+                        "iso": t["termin"] or "",
+                        "termin": _d(t["termin"], "%d.%m") if t["termin"] else ""})
+    # jedna osoba = jeden wiersz: koniec planu dokleja się do jej zadania — ale tylko
+    # do zadania z terminem w 7 dni; dalsze są na Starcie zwinięte i koniec planu by znikł
+    for k in [z for z in out if z["typ"] == "konczy"]:
+        inne = [z for z in out if z["typ"] != "konczy" and z["osoba"] == k["osoba"]
+                and z["dni"] is not None and z["dni"] <= 7]
+        if inne:
+            inne[0]["koniec"] = {"dni": k["dni"], "termin": k["termin"]}
+            out.remove(k)
+    out.sort(key=lambda z: (z["dni"] is None, z["dni"] if z["dni"] is not None else 0))
+    return out
+
+
 def build_data(screen: str) -> dict:
     # jedno zapytanie zamiast sześciu — reszta funkcji czyta z cache
     from . import store as _st
+    from .ui_training import _tr_litera_treningu, _tr_nazwa_dnia
     if _st.enabled():
         _st.kv_get_many(list(_KLUCZE))
     plans = get_all_plans()
@@ -759,17 +1214,34 @@ def build_data(screen: str) -> dict:
                 if not -1 <= (dzis - d_).days <= 14 or not str(wk).isdigit():
                     continue
                 powiad.append({"athlete": p.get("athlete", ""), "plan": p.get("name", ""),
-                               "trening": (s.get("title") or "").strip() or chr(65 + i),
+                               "trening": _tr_nazwa_dnia(s, i),
                                "week": int(wk), "date": f"{d_:%d.%m}",
-                               "_k": (d_.isoformat(), int(wk))})
+                               "_k": (d_.isoformat(), int(wk)), "_s": s})
     powiad.sort(key=lambda n: n.pop("_k"), reverse=True)
-    data["powiadomienia"] = powiad[:8]
+    powiad = powiad[:8]
+    # Filip 2026-12-24: w powiadomieniu od razu ocena ciężkości sesji, uwaga
+    # zawodnika i to, czego nie zrobił (z powodem) — bez otwierania profilu
+    from .training import wykonanie_sesji
+    for n in powiad:
+        s = n.pop("_s")
+        wk = str(n["week"])
+        n["ocena"] = (s.get("ocena_weeks") or {}).get(wk) or 0
+        n["uwaga"] = str((s.get("uwaga_weeks") or {}).get(wk) or "")
+        n["niezrobione"] = [{"exercise": x["exercise"], "note": x["note"]}
+                            for x in wykonanie_sesji(s, n["week"]) if x["pominiete"]]
+    data["powiadomienia"] = powiad
     data["queue"] = [{
         "id": t["id"],
         "date": _d(t.get("due"), "%d.%m") if t.get("due") else "—",
         "name": t.get("osoba") or t.get("text") or "",
         "plan": t.get("plan") or "",
     } for t in todos.list_todos(coach=_c)]
+    # jedna lista „Do zrobienia" na Starcie; TO DO z Personal Dashboardu tylko
+    # we własnym panelu Filipa (nie w przestrzeni ani podglądzie innego trenera)
+    data["zadania"] = _zadania(
+        moje_plany, list(moi), todos.list_todos(coach=_c),
+        z_dashboardu=not _ws and _c == "filip" and (not _zal or _zal.get("id") == "filip"))
+    data["imie"] = next((w for w in _nazwa.split() if w.lower() not in ("coach", "trener")), "")
     by_id = {p["id"]: p for p in plans}
     # „Ostatnio edytowane przez Ciebie" — 3 plany, które ten trener
     # ostatnio zapisywał (nie: otwierał)
@@ -789,12 +1261,15 @@ def build_data(screen: str) -> dict:
     # Zawsze (koszt ~10 ms): powłoka rysuje ekran od razu po kliknięciu, więc
     # bez tego pierwsze wejście w Podopiecznych pokazywało pustą listę, dopóki
     # Python nie odpowiedział (2026-09-10).
-    _r = [_profil_karta(n, plans) for n in _all_names()]
+    _prof = load_profiles()
+    _r = [{**_profil_karta(n, plans), **{k: (_prof.get(_klucz(_prof, n)) or {}).get(k) or "" for k in ("sex", "sport", "notes")}}
+          for n in _all_names()]
     _r.sort(key=lambda k: (0 if k["current"] else 1, k["name"].lower()))
     data["roster"] = _r
     kto = st.session_state.get("profil_osoby") or ""
     # zdjęci z listy — bez tego usunięcie byłoby nieodwracalne
     data["hidden"] = hidden_names()
+    data["nazwy"] = _nazwy_osob()       # okno podopiecznego: zajęta nazwa nie zamyka okna
     data["narzedzia"] = _narzedzia()
     # profil tylko z przestrzeni oglądanego konta: nazwisko z innej
     # (stara sesja, podgląd admina) nie może się pokazać (audyt 2026-09-28)
@@ -810,14 +1285,24 @@ def build_data(screen: str) -> dict:
         "name": p.get("name", ""), "athlete": p.get("athlete", ""),
         "status": _status(p), "id": p["id"],
         "group": (p.get("group") or "").strip(),
+        # drugi folder tego samego planu (Filip 2026-12-24: „dodaj do Ślepska
+        # i Shoulder rehab"); link zawodnika i profil patrzą tylko na „group"
+        "group2": (p.get("group2") or "").strip(),
         "status_set": (p.get("status_set") or "").strip() or "Auto",
         "in_base": p.get("in_base"),
     } for p in sorted(widoczne_plany, key=lambda p: (p.get("created")
                                             or p.get("start_date") or ""),
                       reverse=True)]
-    uzyte = {(p.get("group") or "").strip()
-             for p in plans if (p.get("group") or "").strip()}
-    data["groups"] = sorted(uzyte | set(_groups_defined()), key=str.lower)
+    uzyte = {(p.get(k) or "").strip() for p in plans
+             for k in ("group", "group2") if (p.get(k) or "").strip()}
+    # kolejność z zapisanej listy folderów: najpierw kluby, potem dyscypliny
+    # (Filip 2026-12-23); folder spoza listy na końcu, alfabetycznie
+    kolej = {g: i for i, g in enumerate(_groups_defined())}
+    data["groups"] = sorted(uzyte | set(kolej),
+                            key=lambda g: (kolej.get(g, len(kolej)), g.lower()))
+    # ile planów zmieni usunięcie folderu: wszystkie, nie tylko tego trenera
+    data["groups_n"] = {g: sum(g in ((p.get("group") or "").strip(), (p.get("group2") or "").strip())
+                               for p in plans) for g in data["groups"]}
 
     pid = st.session_state.get("tr_open_plan")
     plan = by_id.get(pid) if pid else None
@@ -837,15 +1322,15 @@ def build_data(screen: str) -> dict:
             # kafelek nie może krzyczeć o brak filmu przy ćwiczeniu, które
             # Filip świadomie zdjął z katalogu (2026-09-06)
             no_film = sum(1 for it in items
-                          if not yt.get(it["exercise"].strip().lower())
+                          if not exlib.film(yt, it["exercise"])
                           and it["exercise"].strip().lower() not in pominiete)
             dw = s.get("done_weeks") or {}
             done = ("W" + " W".join(sorted(dw, key=int)) if dw
                     else (_d(s.get("done_date"), "%d.%m")
                           if s.get("done_date") else ""))
             workouts.append({
-                "letter": _letter(i), "sid": s.get("id", ""),
-                "name": s.get("title") or f"Trening {_letter(i)}",
+                "letter": _tr_litera_treningu(s, i), "sid": s.get("id", ""),
+                "name": _tr_nazwa_dnia(s, i),
                 "count": len(items), "no_film": no_film, "done": done,
             })
         data["plan"] = {
@@ -853,6 +1338,7 @@ def build_data(screen: str) -> dict:
             "athlete": plan.get("athlete", ""), "status": _status(plan),
             "range": rng, "weeks": int(plan.get("weeks") or 4),
             "share_url": _share_url(plan), "workouts": workouts,
+            "podglad_port": _podglad_lokalny(),
             "share_qr": _share_qr(_share_url(plan)),
             "in_base": plan.get("in_base"),
             "skad": st.session_state.get("plan_skad") or "plans",
@@ -913,8 +1399,7 @@ def build_data(screen: str) -> dict:
                          if s.get("id") == pick.get("sid")), 0)
             data["pick"] = {
                 "plan_name": pp.get("name", ""),
-                "session_title": (ses[sidx].get("title") if sidx < len(ses)
-                                  else "") or f"Trening {_letter(sidx)}",
+                "session_title": _tr_nazwa_dnia(ses[sidx] if sidx < len(ses) else {}, sidx),
                 "section": st.session_state.get("exlib_pick_sec", "Main"),
                 "added": st.session_state.get("exlib_pick_n", 0),
             }
@@ -936,6 +1421,7 @@ def _open_workout(plan_id: str, sid: str) -> None:
     pracy", bez okna z innym tlem) — stan + rerun, rysuje render_shell."""
     from .ui_training import _pp_reset
     _pp_reset(plan_id, sid)
+    st.session_state.pop("ppbez", None)      # wiersze bez nazwy z poprzedniej edycji
     st.session_state["tr_open_workout"] = (plan_id, sid)
     st.rerun()
 
@@ -971,7 +1457,7 @@ def _pick_add(pick: dict, name: str, section: str) -> None:
             st.session_state.pop(k_, None)
     st.session_state.pop(f"ppw_{kk}", None)
     st.session_state["exlib_pick_n"] = st.session_state.get("exlib_pick_n", 0) + 1
-    st.toast(f"＋ {name} → {section}", icon="✅")
+    dymek(f"＋ {name} → {section}", icon="✅")
 
 
 def _zamknij_plan(ss) -> None:
@@ -1002,6 +1488,10 @@ def handle_action(ev: dict) -> None:
         _konta.wyloguj()
         st.rerun()
 
+    elif a == "wyglad":
+        wyglad.przelacz()
+        st.rerun()
+
     elif a == "sciaga":
         # TOOLS w menu (Filip 2026-10-16): ściąga w dużym oknie na każdej stronie
         _sciaga_duza(str(ev.get("id") or ""))
@@ -1013,9 +1503,9 @@ def handle_action(ev: dict) -> None:
                   if x.get("name") == ev.get("name")), None) if _konta.jest_admin() else None
         if e and exlib.add_exercise(e["name"], e.get("cat") or "Nieprzypisane",
                                     e.get("sub", ""), e.get("url", "")):
-            st.toast(f"Dodane do Twojej Bazy: {e['name']}", icon="✅")
+            dymek(f"Dodane do Twojej Bazy: {e['name']}", icon="✅")
         elif e:
-            st.toast("Już jest w Twojej Bazie.", icon="ℹ️")
+            dymek("Już jest w Twojej Bazie.", icon="ℹ️")
         st.rerun()
 
     elif a == "switch_coach":
@@ -1036,15 +1526,16 @@ def handle_action(ev: dict) -> None:
                   "tr_athlete", "tr_athlete_pending", "profil_osoby",
                   "plan_skad", "wk_exit_ask", "pp_dirty", "pp_zapisz_i_wyjdz"):
             ss.pop(k, None)
-        st.toast(f"Panel: {_st_nazwa_panelu()}", icon="✅")
+        dymek(f"Panel: {_st_nazwa_panelu()}", icon="✅")
         st.rerun()
 
     elif a == "navigate":
         to = ev.get("to")
         # Menu przełącza MODUŁ i wraca do niego tam, gdzie w nim byłem
         # (Filip 2026-09-05: „zostajesz w tym samym momencie, gdzie byłeś").
-        # Otwarty plan i otwarty profil zostają — zamykają je własne przyciski
-        # „← Plany" / „← Podopieczni". Czyścimy tylko stan tymczasowy:
+        # Otwarty plan zostaje — zamyka go własny przycisk „← Plany".
+        # Podopieczni zawsze od listy (Filip 2026-12-23: menu otwierało ostatni
+        # profil i trzeba było klikać drugi raz). Czyścimy też stan tymczasowy:
         # otwarty edytor, tryb wyboru ćwiczenia z Bazy i pytanie o zapis.
         # Bez tego (audyt 2026-09-05) tryb wyboru wyciekał poza Bazę — klik
         # w ćwiczenie dopisywał je do treningu sprzed kilku kliknięć — a dialog
@@ -1052,6 +1543,8 @@ def handle_action(ev: dict) -> None:
         for k in ("tr_open_workout", "exlib_pick", "exlib_pick_sec",
                   "wk_exit_ask", "pp_dirty", "pp_zapisz_i_wyjdz"):
             ss.pop(k, None)
+        if to == "athletes":
+            ss.pop("profil_osoby", None)
         if to == "plans" and ss.get("tr_open_plan"):
             # przyszedłeś z bocznego menu — powrót ma prowadzić na listę,
             # nie do profilu, z którego plan otwarto wcześniej
@@ -1108,6 +1601,7 @@ def handle_action(ev: dict) -> None:
         if a == "queue_open":
             it = ev.get("item") or {}
             kto, jaki = (it.get("name") or "").strip(), (it.get("plan") or "").strip()
+            kto = _osoba(kto) or kto
             cands = [p for p in get_all_plans()
                      if p.get("athlete", "").lower() == kto.lower()]
             hit = next((p for p in cands
@@ -1126,7 +1620,7 @@ def handle_action(ev: dict) -> None:
             pid = hit["id"]
         plan = next((p for p in get_all_plans() if p["id"] == pid), None)
         if plan is None:
-            st.toast("Plan nie istnieje.")
+            dymek("Plan nie istnieje.")
             st.rerun()
         ss["tr_athlete_pending"] = plan.get("athlete", "")
         ss["tr_open_plan"] = pid
@@ -1135,38 +1629,44 @@ def handle_action(ev: dict) -> None:
 
     elif a == "save_athlete":
         stara = (ev.get("old") or "").strip()
-        nowa = (ev.get("name") or "").strip()
+        nowa = " ".join((ev.get("name") or "").split())
         trener = (ev.get("coach") or coaches.current() or "").strip().lower()
         przypisz = [x for x in (ev.get("plans") or []) if x]
-        znane = {n.lower() for n in list_profile_names()}
 
         if not nowa:
-            st.toast("Podaj imię i nazwisko.")
+            dymek("Podaj imię i nazwisko.")
             st.rerun()
-        if not stara and nowa.lower() in znane:
-            st.toast(f"„{nowa}” już jest na liście.")
+        jest = _osoba(nowa)
+        ukryta = jest if not stara and jest in hidden_names() else ""
+        if not stara and jest and not ukryta:
+            dymek(f"„{jest}” już jest na liście.")
             st.rerun()
 
-        if not stara:                       # nowy podopieczny
+        if ukryta:                          # dodany od nowa wraca na listę ze swoim profilem
+            nowa = ukryta
+            set_hidden(nowa, False)
+            set_coach(nowa, trener)
+        elif not stara:                     # nowy podopieczny
             save_profile(nowa, coach=trener)
         else:
             # profil może nie istnieć — zawodnik znany tylko z testów VALD
-            if stara.lower() not in znane:
+            if not get_profile(stara):
                 save_profile(stara, coach=trener)
             if nowa != stara:
-                if not rename_profile(stara, nowa):
-                    st.toast(f"Nie zmieniłem nazwy — „{nowa}” już istnieje.")
+                # testy zostają w bibliotece pod starą nazwą — profil ją zapamiętuje
+                vald = stara if stara in _z_testow() else ""
+                if jest not in ("", stara) or not rename_profile(stara, nowa, vald):
+                    dymek(f"Nie zmieniłem nazwy — „{nowa}” już istnieje.")
                     nowa = stara
                 else:
-                    # plany trzymają zawodnika po nazwie, więc idą za zmianą
-                    za_nazwa = [pl for pl in get_all_plans()
-                                if (pl.get("athlete") or "").strip() == stara]
-                    for pl in za_nazwa:
-                        pl["athlete"] = nowa
-                    upsert_plans(za_nazwa)
+                    _przepnij_osobe(stara, nowa)
             set_coach(nowa, trener)
             if st.session_state.get("profil_osoby") == stara:
                 st.session_state["profil_osoby"] = nowa
+        # w edycji puste pole czyści; przy dodawaniu nie kasuje tego, co ma osoba wracająca na listę
+        pola = {k: str(ev[k] or "") for k in ("sex", "sport", "notes") if k in ev and (stara or ev[k])}
+        if pola:
+            set_info(nowa, **pola)
 
         if przypisz:
             wsz = {p["id"]: p for p in get_all_plans()}
@@ -1179,18 +1679,18 @@ def handle_action(ev: dict) -> None:
             upsert_plans(zmienione)
 
         ile = len(przypisz)
-        st.toast(f"Zapisano: {nowa}"
-                 + (f" · przypisano {ile} {_planow(ile)}" if ile else ""))
+        dymek(f"Zapisano: {nowa}"
+              + (f" · przypisano {ile} {_planow(ile)}" if ile else ""))
         st.rerun()
 
     elif a == "hide_athlete":
         kto = (ev.get("name") or "").strip()
-        if kto.lower() not in {n.lower() for n in list_profile_names()}:
+        if not get_profile(kto):
             save_profile(kto, coach=coaches.current())
         set_hidden(kto, True)
         if st.session_state.get("profil_osoby") == kto:
             st.session_state.pop("profil_osoby", None)
-        st.toast(f"{kto} zniknął z listy. Plany zostały.")
+        dymek(f"{kto} zniknął z listy. Plany zostały.")
         st.rerun()
 
     elif a == "unhide_athlete":
@@ -1204,6 +1704,35 @@ def handle_action(ev: dict) -> None:
 
     elif a == "close_athlete":
         ss.pop("profil_osoby", None)
+        st.rerun()
+
+    elif a == "start_add":
+        # najbliższe starty w przeglądzie osoby (Filip 2026-12-23)
+        from . import profiles as _prof
+        it = ev.get("item") or {}
+        if ss.get("profil_osoby"):
+            ile = len(_starty_osoby(ss["profil_osoby"]))
+            _prof.dodaj_start(ss["profil_osoby"], it.get("nazwa") or "",
+                              it.get("kiedy") or "", bool(it.get("szac")))
+            if len(_starty_osoby(ss["profil_osoby"])) == ile:
+                dymek("Ta data już minęła — kalendarz pokazuje tylko nadchodzące starty")
+        st.rerun()
+
+    elif a == "start_del":
+        from . import profiles as _prof
+        if ss.get("profil_osoby") and ev.get("id"):
+            _prof.usun_start(ss["profil_osoby"], str(ev["id"]))
+        st.rerun()
+
+    elif a == "open_testing":
+        # z przeglądu osoby prosto do jej testów w Performance testing
+        from . import profiles as _prof, store as _st
+        kto = ss.get("profil_osoby") or ""
+        if kto and not _st.tylko_plany() and not _st.workspace():
+            ss["_pending_athlete_open"] = (_prof.get_profile(kto) or {}).get("vald") or kto
+            if ev.get("test"):              # klik w kartę: od razu ten test
+                ss["_pending_tab"] = str(ev["test"])
+            ss["app_mode"] = "tests"
         st.rerun()
 
     elif a == "tryb_trenera":
@@ -1240,6 +1769,7 @@ def handle_action(ev: dict) -> None:
         if not kto:
             sel = (f.get("athlete") or "").strip()
             kto = "" if sel.startswith("wybierz") else sel
+        kto = _osoba(kto) or " ".join(kto.split())     # wpisana ręcznie bywa już na liście
         nazwa = (f.get("name") or "").strip()
         if not kto or not nazwa:
             st.toast("Podaj zawodnika i nazwę planu.")
@@ -1255,7 +1785,7 @@ def handle_action(ev: dict) -> None:
         except Exception:
             weeks = 4
         _przypisz_zawodnika(kto)
-        grupa = (f.get("group") or "").strip()
+        grupa = _folder(f.get("group") or "")
         if not grupa:
             # zawodnik ma już plany w folderze klubowym →
             # nowy plan ląduje tam sam, bez klikania
@@ -1285,20 +1815,21 @@ def handle_action(ev: dict) -> None:
             return
         fn = (plan.get("name", "plan").replace(" ", "_") + "_"
               + plan.get("athlete", "").split(" ")[0])
-        if a == "pdf_kartka":
-            from .plan_pdf_kartka import build_plan_pdf_kartka
-            _download(build_plan_pdf_kartka(plan), fn + "_kartka.pdf")
-        else:
-            # Zielony szablon i tylko on (Filip 2026-09-20). Dawniej awaria
-            # podmieniała go po cichu na PDF zapasowy — wyglądem inny plan
-            # szedł do zawodnika, a w apce był tylko toast.
-            try:
+        # Zielony szablon i tylko on (Filip 2026-09-20). Dawniej awaria
+        # podmieniała go po cichu na PDF zapasowy — wyglądem inny plan
+        # szedł do zawodnika, a w apce był tylko toast.
+        try:
+            if a == "pdf_kartka":
+                from .plan_pdf_kartka import build_plan_pdf_kartka
+                pdf, fn = build_plan_pdf_kartka(plan), fn + "_kartka"
+            else:
                 from .plan_pdf_adapter import build_plan_pdf_green
                 pdf = build_plan_pdf_green(plan, exlib.url_map())
-            except Exception as e:
-                st.error(f"Nie zrobiłem PDF-u planu: {e}")
-                return
-            _download(pdf, fn + ".pdf")
+        except Exception as e:
+            # toast, nie st.error — ten rysował się pod ramką, poza ekranem
+            st.toast(f"Nie zrobiłem PDF-u planu: {str(e)[:200]}", icon="⚠️", duration="long")
+            return
+        _download(pdf, fn + ".pdf")
         st.rerun()
 
     elif a == "dyktando":
@@ -1312,7 +1843,7 @@ def handle_action(ev: dict) -> None:
         plan = next((p for p in get_all_plans() if p["id"] == ev.get("plan_id")), None)
         if plan is not None:
             regenerate_share_token(plan)
-            st.toast("Nowy link — stary przestał działać")
+            dymek("Nowy link — stary przestał działać")
         st.rerun()
 
     elif a == "add_workout":
@@ -1321,7 +1852,10 @@ def handle_action(ev: dict) -> None:
             return
         touch_recent(plan["id"])
         sessions = ensure_sessions(plan)
-        new_s = {"id": new_id(), "title": "", "items": [], "done_date": "",
+        # litera od razu w tytule: brana z kolejności powtarzała „Day C” po usunięciu
+        # wcześniejszego dnia (2026-12-24)
+        from .dyktando import nowy_tytul
+        new_s = {"id": new_id(), "title": nowy_tytul(sessions), "items": [], "done_date": "",
                  "pp_seed": True}
         sessions.append(new_s)
         upsert_plan(plan)
@@ -1333,49 +1867,58 @@ def handle_action(ev: dict) -> None:
         _tr_edit_plan_dialog(ev.get("plan_id"))
 
     elif a == "add_group":
-        n = " ".join((ev.get("name") or "").split())
+        n = _folder(ev.get("name") or "")
         if not n:
-            st.toast("Podaj nazwę folderu.")
-        elif n.lower() in {g.lower() for g in _groups_defined()}:
-            st.toast(f'Folder „{n}” już jest.')
+            dymek("Podaj nazwę folderu.")
+        elif n in _foldery():
+            dymek(f'Folder „{n}” już jest.')
         else:
             _groups_save(_groups_defined() + [n])
-            st.toast(f"Folder: {n}", icon="✅")
+            dymek(f"Folder: {n}", icon="✅")
         st.rerun()
 
     elif a == "rename_group":
-        stara = " ".join((ev.get("old") or "").split())
+        # dokładnie ten folder, który trener kliknął: porównanie bez wielkości
+        # liter zmieniało też plany w „Triathlon”, gdy kliknął „triathlon” (2026-12-24)
+        stara = (ev.get("old") or "").strip()
         nowa = " ".join((ev.get("name") or "").split())
+        if nowa != stara:
+            nowa = _folder(nowa, poza=stara)    # dubel dołącza do właściwego folderu
         if not (stara and nowa) or stara == nowa:
             st.rerun()
-        elif nowa.lower() in {g.lower() for g in _groups_defined()
-                              if g.lower() != stara.lower()}:
-            st.toast(f'Folder „{nowa}” już jest.')
+        elif nowa in _foldery() and nowa.lower() != " ".join(stara.split()).lower():
+            dymek(f'Folder „{nowa}” już jest.')
             st.rerun()
         else:
-            _groups_save([nowa if g.lower() == stara.lower() else g
+            _groups_save([nowa if g == stara else g
                           for g in _groups_defined()] + [nowa])
-            w_folderze = [pl for pl in get_all_plans()
-                          if (pl.get("group") or "").strip().lower() == stara.lower()]
+            w_folderze = [pl for pl in get_all_plans() if stara in
+                          {(pl.get(k) or "").strip() for k in ("group", "group2")}]
             for pl in w_folderze:
-                pl["group"] = nowa
+                for k in ("group", "group2"):
+                    if (pl.get(k) or "").strip() == stara:
+                        pl[k] = nowa
+                if pl.get("group2") == pl.get("group"):
+                    pl.pop("group2", None)
             upsert_plans(w_folderze)
             ile = len(w_folderze)
             if ss.get("plans_group") == stara:
                 ss["plans_group"] = nowa
-            st.toast(f"{stara} → {nowa} ({ile} planów)", icon="✅")
+            dymek(f"{stara} → {nowa} ({ile} {_planow(ile)})", icon="✅")
             st.rerun()
 
     elif a == "delete_group":
-        n = " ".join((ev.get("name") or "").split())
-        _groups_save([g for g in _groups_defined() if g.lower() != n.lower()])
+        n = (ev.get("name") or "").strip()
+        _groups_save([g for g in _groups_defined() if g != n])
         w_folderze = [pl for pl in get_all_plans()   # plany zostają, tracą przypisanie
-                      if (pl.get("group") or "").strip().lower() == n.lower()]
+                      if n in {(pl.get(k) or "").strip() for k in ("group", "group2")}]
         for pl in w_folderze:
-            pl["group"] = ""
+            drugi = (pl.pop("group2", "") or "").strip()
+            if (pl.get("group") or "").strip() == n:
+                pl["group"] = drugi
         upsert_plans(w_folderze)
         ile = len(w_folderze)
-        st.toast(f'Usunięto folder „{n}” — {ile} planów bez folderu', icon="🗑")
+        dymek(f'Usunięto folder „{n}” — {ile} {_planow(ile)} bez folderu', icon="🗑")
         st.rerun()
 
     elif a == "plan_in_base":
@@ -1385,8 +1928,8 @@ def handle_action(ev: dict) -> None:
         if plan is not None:
             plan["in_base"] = bool(ev.get("yes"))
             upsert_plan(plan)
-            st.toast("Plan w bazie planów" if plan["in_base"]
-                     else "Plan zostaje tylko w folderze", icon="✅")
+            dymek("Plan w bazie planów" if plan["in_base"]
+                  else "Plan zostaje tylko w folderze", icon="✅")
         if ev.get("zamknij"):
             _zamknij_plan(ss)
         st.rerun()
@@ -1399,28 +1942,35 @@ def handle_action(ev: dict) -> None:
         nazwa = " ".join((ev.get("name") or "").split())
         kto = " ".join((ev.get("athlete") or "").split())
         if not nazwa:
-            st.toast("Podaj nazwę planu.")
+            dymek("Podaj nazwę planu.")
             st.rerun()
         plan["name"] = nazwa
         if kto and kto != plan.get("athlete"):
             plan["athlete"] = kto
             _przypisz_zawodnika(kto)
-        plan["group"] = (ev.get("group") or "").strip()
+        plan["group"] = _folder(ev.get("group") or "")
+        if not plan["group"] or plan["group"] == plan.get("group2"):
+            plan.pop("group2", None)
         st_ = (ev.get("status") or "Auto").strip()
         plan["status_set"] = "" if st_ == "Auto" else st_
         upsert_plan(plan)
         touch_recent(plan["id"])
-        st.toast(f"Zapisano: {nazwa}", icon="✅")
+        dymek(f"Zapisano: {nazwa}", icon="✅")
         st.rerun()
 
     elif a == "set_group":
         # plan_id przychodzi z otwartego planu albo z wiersza listy
         plan = next((p for p in get_all_plans() if p["id"] == ev.get("plan_id")), None)
         if plan is not None:
-            plan["group"] = (ev.get("group") or "").strip()
+            # „Shoulder rehab, Ślepsk Suwałki" = plan widoczny w obu folderach
+            f_ = [_folder(x) for x in (ev.get("group") or "").split(",") if x.strip()]
+            plan["group"] = f_[0] if f_ else ""
+            plan.pop("group2", None)
+            if len(f_) > 1 and f_[1].lower() != f_[0].lower():
+                plan["group2"] = f_[1]
             upsert_plan(plan)
             touch_recent(plan["id"])
-            st.toast(f"Folder: {plan['group'] or 'brak'}", icon="✅")
+            dymek(f"Folder: {' i '.join(f_[:2]) or 'brak'}", icon="✅")
         st.rerun()
 
     elif a == "copy_plan":
@@ -1454,7 +2004,7 @@ def handle_action(ev: dict) -> None:
         wrocil = restore_plan(ss.get("cofnij_usuniety", {}).get("id", ""))
         ss.pop("cofnij_usuniety", None)
         if wrocil:
-            st.toast(f"Przywrócono plan {wrocil.get('name', '')}", icon="↩️")
+            dymek(f"Przywrócono plan {wrocil.get('name', '')}", icon="↩️")
         st.rerun()
 
     elif a == "zamknij_cofnij":
@@ -1506,8 +2056,8 @@ def handle_action(ev: dict) -> None:
         czesci = ["z Bazy"] if ist else []
         if ile:
             czesci.append(f"{ile} z rozpisek")
-        st.toast(f'Usunięto „{nazwa}”' + (" — " + " i ".join(czesci) if czesci else ""),
-                 icon="🗑")
+        dymek(f'Usunięto „{nazwa}”' + (" — " + " i ".join(czesci) if czesci else ""),
+              icon="🗑")
         st.rerun()
 
     elif a == "save_cat":
@@ -1535,17 +2085,17 @@ def handle_action(ev: dict) -> None:
                 e2["cat3"] = kat23[1] if len(kat23) > 1 else ""
                 exlib.upsert_exercise(e2)
                 czesci.append(" + ".join([cat] + kat23))
-                st.toast(" · ".join(czesci), icon="✅")
+                dymek(" · ".join(czesci), icon="✅")
             else:
                 # Do Bazy wchodzą tylko ćwiczenia z filmem (Filip 2026-09-05).
                 # Bez tego każda nazwa wpisana w planie — także wariant różniący
                 # się dwiema literami albo pozycja użyta raz — zakładała nowy
                 # wpis bez linku i lista puchła.
-                st.toast(f'„{nazwa}” nie ma filmu — dodaj go przez ✎ w Bazie.')
+                dymek(f'„{nazwa}” nie ma filmu — dodaj go przez ✎ w Bazie.')
         elif czesci:
-            st.toast(" · ".join(czesci), icon="✅")
+            dymek(" · ".join(czesci), icon="✅")
         else:
-            st.toast("Wybierz kategorię albo popraw nazwę.")
+            dymek("Wybierz kategorię albo popraw nazwę.")
         st.rerun()
 
     elif a == "save_exercise":
@@ -1564,10 +2114,10 @@ def handle_action(ev: dict) -> None:
         if ok:
             nowa = (f.get("name") or "").strip()
             ile = _przepnij_rozpiski(stara, nowa) if stara and nowa != stara else 0
-            st.toast(f"Zapisano: {f.get('name', '')}"
-                     + (f" ({ile} w rozpiskach)" if ile else ""), icon="✅")
+            dymek(f"Zapisano: {f.get('name', '')}"
+                  + (f" ({ile} w rozpiskach)" if ile else ""), icon="✅")
         else:
-            st.warning("Pusta nazwa albo taka nazwa już jest w bazie.")
+            dymek("Pusta nazwa albo taka nazwa już jest w bazie.", icon="⚠️")
         st.rerun()
 
     elif a == "delete_exercise":
@@ -1579,24 +2129,25 @@ def handle_action(ev: dict) -> None:
 # ---------------------------------------------------------------- widok
 EDITOR_CSS = """<style>
 .stApp .st-key-wk_back button{min-height:34px!important;height:34px!important;
-  padding:0 14px!important;border-radius:6px!important;border:1px solid #d8d5cc!important;
-  background:#fff!important;font-size:13px!important;font-weight:600!important;color:#1c1b18!important}
-.stApp .st-key-wk_back button:hover{background:#f2f1ec!important}
+  padding:0 14px!important;border-radius:6px!important;border:1px solid var(--aph-line-h)!important;
+  background:var(--aph-card)!important;font-size:13px!important;font-weight:600!important;color:var(--aph-ink)!important}
+.stApp .st-key-wk_back button:hover{background:var(--aph-tint)!important}
 .stApp .st-key-wk_bar{padding:18px 40px 0}
 .aph-wk-eyebrow{font-family:Archivo,system-ui,sans-serif;font-size:12.5px;font-weight:700;
-  letter-spacing:.08em;text-transform:uppercase;color:#8a867c;padding-top:8px;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--aph-mute);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stApp .st-key-wk_bar [data-testid="stMarkdownContainer"]{margin-bottom:0}
 .aph-wk-warn{font-family:Archivo,system-ui,sans-serif;font-size:13px;font-weight:600;
   color:#a8452f;padding-top:9px}
 /* Ściągi (Filip 2026-10-16): lewa kolumna obok edytora, przyklejona przy przewijaniu */
 .stApp .st-key-wk_sciagi button{min-height:34px!important;height:34px!important;
-  padding:0 14px!important;border-radius:6px!important;border:1px solid #d8d5cc!important;
-  background:#fff!important;font-size:13px!important;font-weight:700!important;color:#1c1b18!important}
-.stApp .st-key-wk_sciagi button:hover{background:#f2f1ec!important}
+  padding:0 14px!important;border-radius:6px!important;border:1px solid var(--aph-line-h)!important;
+  background:var(--aph-card)!important;font-size:13px!important;font-weight:700!important;color:var(--aph-ink)!important}
+.stApp .st-key-wk_sciagi button:hover{background:var(--aph-tint)!important}
 .stApp .st-key-wk_sciagi.otwarte button{background:#1c1b18!important;border-color:#1c1b18!important;color:#fff!important}
 .stApp .st-key-sc_panel{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;
   margin:12px 0 0 40px;width:calc(100% - 40px)!important;box-sizing:border-box;padding:14px;
-  border:1px solid #e6e3db;border-radius:14px;background:#fff}
+  border:1px solid var(--aph-line);border-radius:14px;background:var(--aph-card)}
 .stApp .st-key-sc_panel button{border-radius:10px!important;justify-content:flex-start!important;
   text-align:left!important}
 .stApp .st-key-sc_panel [data-testid="stImage"],.stApp .st-key-sc_panel [data-testid="stImage"] img{width:100%!important;height:auto!important}
@@ -1604,7 +2155,7 @@ EDITOR_CSS = """<style>
 .stApp .st-key-sc_panel [data-testid="stHorizontalBlock"] [data-testid="stColumn"]{min-width:0!important;width:auto!important;flex:1 1 0!important}
 .stApp .st-key-sc_panel [data-testid="stHorizontalBlock"] [data-testid="stColumn"]:has(.st-key-sc_zamknij){flex:0 0 44px!important}
 .aph-sc-tyt{font-family:Archivo,system-ui,sans-serif;font-size:12.5px;font-weight:800;
-  letter-spacing:.1em;text-transform:uppercase;color:#1c1b18}
+  letter-spacing:.1em;text-transform:uppercase;color:var(--aph-ink)}
 .stApp .st-key-sc_panel [data-testid="stImage"] img{border-radius:8px;border:1px solid #f0eee8}
 @media (max-width:700px){
   .stApp .st-key-sc_panel{position:static;max-height:none;margin:12px 14px 0;width:calc(100% - 28px)!important}
@@ -1612,6 +2163,8 @@ EDITOR_CSS = """<style>
      pobierania z marginesem */
   .stApp .st-key-wk_bar{padding:12px 14px 0}
   .stApp .st-key-wk_bar [data-testid="stColumn"]:nth-child(2){display:none}
+  .stApp .st-key-wk_bar [data-testid="stHorizontalBlock"]{flex-wrap:nowrap;justify-content:space-between}
+  .stApp .st-key-wk_bar [data-testid="stColumn"]{min-width:0;width:auto;flex:0 0 auto}
   .stApp [data-testid="stDownloadButton"]{padding:0 14px}
 }
 </style>"""
@@ -1646,7 +2199,7 @@ def _pytanie_o_zapis() -> None:
 
 def _render_workout_page(plan_id: str, sid: str) -> None:
     """Edytor treningu na pelnej szerokosci strony, z paskiem powrotu."""
-    from .ui_training import _tr_workout_body
+    from .ui_training import _tr_nazwa_dnia, _tr_workout_body
     plan = next((p for p in get_all_plans() if p["id"] == plan_id), None)
     if plan is None:
         st.session_state.pop("tr_open_workout", None)
@@ -1673,7 +2226,7 @@ def _render_workout_page(plan_id: str, sid: str) -> None:
             # escape: nazwa planu z iframe srcdoc wykonywała skrypt (audyt XSS-1)
             f"<div class='aph-wk-eyebrow'>{html.escape(plan.get('athlete', ''))} · "
             f"{html.escape(plan.get('name', ''))} · "
-            f"{html.escape(ses[idx].get('title') or 'Trening ' + _letter(idx))}</div>",
+            f"{html.escape(_tr_nazwa_dnia(ses[idx], idx))}</div>",
             unsafe_allow_html=True)
         if c3.button("Tools", key="wk_sciagi", use_container_width=True):
             st.session_state["sciagi_otwarte"] = not otwarte
@@ -1681,9 +2234,9 @@ def _render_workout_page(plan_id: str, sid: str) -> None:
     if not otwarte:
         _tr_workout_body(plan_id, sid)
         return
-    # przycisk ciemny, gdy panel otwarty
-    st.markdown("<style>.stApp .st-key-wk_sciagi button{background:#1c1b18!important;"
-                "border-color:#1c1b18!important}.stApp .st-key-wk_sciagi button,"
+    # przycisk pełny, gdy panel otwarty
+    st.markdown("<style>.stApp .st-key-wk_sciagi button{background:var(--aph-glowny)!important;"
+                "border-color:var(--aph-glowny-l)!important}.stApp .st-key-wk_sciagi button,"
                 ".stApp .st-key-wk_sciagi button *{color:#fff!important}</style>",
                 unsafe_allow_html=True)
     lewa, prawa = st.columns([1.05, 2.6], gap="small")
@@ -1717,22 +2270,28 @@ def _okno_narzedzia(id_: str) -> None:
                 "{font-family:'Archivo Black',Archivo,sans-serif!important;"
                 "font-size:clamp(18px,2vw,24px)!important;letter-spacing:-.02em;line-height:1.15}</style>",
                 unsafe_allow_html=True)
+    # okno jak karta na przyciemnionej apce, na środku ekranu w pionie i poziomie
+    # (Filip 2026-12-24: „elegancko wyśrodkowane, wkomponowane w ciemny design strony”;
+    # wcześniej pełna plansza w kolorze tła z tabelą w lewym górnym rogu)
+    st.markdown("<style>div[data-testid='stDialog']{background:rgba(6,7,9,.74)!important}"
+                "div[data-testid='stDialog'] > div:has(> div[role='dialog'])"
+                "{background:transparent!important;padding:16px 0!important;box-sizing:border-box!important}"
+                "div[data-testid='stDialog'] div[role='dialog']{margin:auto!important;"
+                "border:1px solid var(--aph-line)!important;border-radius:16px!important;"
+                "box-shadow:0 30px 80px -30px rgba(0,0,0,.75)!important}"
+                "div[role='dialog'] > div:first-child{padding:18px 24px 0!important}"
+                "div[role='dialog'] > div:nth-child(2){padding:6px 24px 20px!important}</style>",
+                unsafe_allow_html=True)
     if narzedzia.jest(id_):
-        # tabela rysowana w apce: okno prawie na cały ekran (Filip 2026-10-16:
-        # „żeby na całą stronę odpalała się taka tabelka”)
+        # tabela rysowana w apce: okno szerokie jak tabela (najwyżej 96 % ekranu —
+        # ma się zmieścić na ekranie laptopa i iPada bez przewijania, Filip 2026-10-16);
         # kontenery elementów w oknie kurczyły się do 0 px (pomiar 2026-10-16)
-        # mniej ramki okna (marginesy, tytuł) — tabela ma się zmieścić na jednym
-        # ekranie laptopa i iPada bez przewijania (Filip 2026-10-16)
-        st.markdown("<style>div:has(> div[role='dialog']){padding-top:8px!important}"
-                    "div[role='dialog']{margin:8px auto!important}"
-                    "div[role='dialog'] > div:first-child{padding:10px 20px 0!important}"
-                    "div[role='dialog'] > div:nth-child(2){padding:4px 20px 14px!important}</style>",
-                    unsafe_allow_html=True)
-        st.markdown("<style>div[role='dialog']{width:96vw!important;max-width:96vw!important}"
+        st.markdown(f"<style>div[role='dialog']{{width:min(96vw,{narzedzia.szer(id_) + 50}px)!important;"
+                    "max-width:96vw!important}"
                     "div[role='dialog'] [data-testid='stElementContainer'],"
                     "div[role='dialog'] [data-testid='stHtml']{width:100%!important;max-width:100%!important}</style>",
                     unsafe_allow_html=True)
-        st.markdown(narzedzia.css(), unsafe_allow_html=True)
+        st.markdown(narzedzia.css(wyglad.tryb() == "ciemny"), unsafe_allow_html=True)
         st.html(narzedzia.tresc(id_, naglowek=False))
         return
     ob = sciagi.obraz(id_)
@@ -1824,7 +2383,8 @@ def render_shell() -> None:
     from views.app_shell import app_shell
     from .ui_training import _pp_reset
 
-    st.markdown(CHROME_CSS, unsafe_allow_html=True)
+    st.markdown(CHROME_CSS + (CHROME_CIEMNY if wyglad.tryb() == "ciemny" else ""),
+                unsafe_allow_html=True)
     mode = st.session_state.get("app_mode", "home")
 
     # powrot z Bazy cwiczen / nowy trening → od razu edytor
@@ -1859,7 +2419,7 @@ def render_shell() -> None:
     if exview:
         extra["exview"] = exview
 
-    ev = app_shell(screen=screen, data=data, height=980, key="aph_shell", **extra)
+    ev = app_shell(screen=screen, data=data, tryb=wyglad.tryb(), height=980, key="aph_shell", **extra)
 
     if isinstance(ev, dict) and ev.get("seq") \
             and ev.get("seq") != st.session_state.get("shell_seq"):

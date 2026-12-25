@@ -41,6 +41,7 @@ def app_shell(
     screen: str = "start",
     data: Optional[Dict[str, Any]] = None,
     *,
+    tryb: str = "jasny",
     height: int = 900,
     key: str = "app_shell",
     **extra: Any,
@@ -48,6 +49,7 @@ def app_shell(
     """
     screen: "start" | "plans" | "plan" | "exercises" | "testing"
     data:   słownik jak w sekcji `let D = {...}` w index.html (kontrakt niżej)
+    tryb:   „jasny” albo „ciemny” (vald.wyglad)
 
     Zwraca None (brak interakcji) albo {"action": ..., "screen": ..., ...}:
       navigate      {to}
@@ -65,7 +67,7 @@ def app_shell(
       save_film     {name, url}
       save_cat      {name, cat, intensity}
     """
-    return _component(screen=screen, data=data or {}, default=None, height=height, key=key, **extra)
+    return _component(screen=screen, data=data or {}, tryb=tryb, default=None, height=height, key=key, **extra)
 
 
 # ---------------------------------------------------------------- kontrakt danych

@@ -44,6 +44,7 @@ def plan_panel(
     plan: Dict[str, Any],
     workout: Dict[str, Any],
     *,
+    tryb: str = "jasny",
     height: int = 1400,
     key: str = "plan_panel",
     **extra: Any,
@@ -53,13 +54,14 @@ def plan_panel(
     workout: {"name", "date", "weeks", "exercises": [...]}  — model bez zmian:
              {"section": "Prep"|"Plyo & Power"|"Main", "slot", "exercise", "note",
               "tempo", "film", "weeks": {"1": {"sets_n","reps","intent","rest"}}}
+    tryb:    „jasny” albo „ciemny” (vald.wyglad)
 
     Zwraca None (brak interakcji) albo:
              {"workout": {...}, "action": "save"|"library"|None, "section": str}
     Panel sam liczy dziedziczenie dawek (pusty tydzień = ostatni wypełniony wcześniejszy),
     kopiowanie tygodni, dodawanie/usuwanie tygodni (2–8) i kolumnę Tempo (Main Strength).
     """
-    return _component(plan=plan, workout=workout, default=None, height=height,
+    return _component(plan=plan, workout=workout, tryb=tryb, default=None, height=height,
                       key=key, **extra)
 
 

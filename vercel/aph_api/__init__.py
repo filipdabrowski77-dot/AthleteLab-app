@@ -40,19 +40,54 @@ def _ws(ws: str) -> None:
     store.set_workspace(czysta)
 
 
-def ladunek(token: str, ws: str = "") -> dict | None:
+def _okres(plan: dict) -> str:
+    """„03.10 – 06.11” z daty startu i końca planu; pusty, gdy brak dat."""
+    from vald.training import plan_end
+    try:
+        start = date.fromisoformat(str(plan.get("start_date") or "")[:10])
+    except ValueError:
+        return ""
+    koniec = plan_end(plan)
+    return f"{start:%d.%m}" + (f" – {koniec:%d.%m}" if koniec else "")
+
+
+def _poprzednie(plan: dict, plany: list) -> list:
+    """Inne plany tej osoby, które mają ćwiczenia — od najnowszego."""
+    return sorted((p for p in plany if p.get("id") != plan.get("id")
+                   and any(s_.get("items") for s_ in (p.get("sessions") or []))),
+                  key=lambda p: str(p.get("start_date") or ""), reverse=True)
+
+
+def _testy(plan: dict) -> dict | None:
+    try:
+        from vald import testy_link
+        w = testy_link.czytaj(plan)
+        return {k: v for k, v in w.items() if k != "plany"} if w else None
+    except Exception:
+        return None
+
+
+def ladunek(token: str, ws: str = "", stary: str = "") -> dict | None:
     """Wszystko, czego strona zawodnika potrzebuje: plan, tygodnie, treningi
     i dane komponentu dla KAŻDEGO treningu × tygodnia (zmiana tygodnia na
-    telefonie nie idzie po sieci). None = link nieaktywny."""
+    telefonie nie idzie po sieci). None = link nieaktywny.
+    stary: id jednego z poprzednich planów tej osoby — ten sam kształt,
+    `tylko_odczyt` (zawodnik ogląda, nie wpisuje; Filip 2026-12-24)."""
     _ws(ws)
     from vald import ui_training as ut
     from vald.training import current_week, ensure_sessions, plan_end
     plan, info = ut._plan_zawodnika(token)
     if not plan:
         return None
+    plany = ut._plany_tej_osoby(plan)
+    poprzednie = _poprzednie(plan, plany)
+    kolejka = ut._klucz_kolejki(plan)
+    if stary:
+        plan = next((p for p in poprzednie if p.get("id") == stary), None)
+        if plan is None:
+            return None
     sesje = ensure_sessions(plan)
     n_tyg = max(int(plan.get("weeks") or 4), 1)
-    plany = ut._plany_tej_osoby(plan)
     dzis = date.today()
     koniec = plan_end(plan)
     cw = current_week(plan)
@@ -63,6 +98,7 @@ def ladunek(token: str, ws: str = "") -> dict | None:
         treningi.append({
             "id": s.get("id") or "",
             "litera": ut._tr_litera_treningu(s, i),
+            "tytul": ut._tr_nazwa_dnia(s, i),
             "ma_cw": bool(s.get("items")),
             "done": sorted(str(k) for k in (s.get("done_weeks") or {})),
             "started": sorted(str(k) for k in (s.get("started_weeks") or {})),
@@ -71,15 +107,27 @@ def ladunek(token: str, ws: str = "") -> dict | None:
     for s in sesje:
         for wk in range(1, n_tyg + 1):
             dane[f"{s.get('id')}|{wk}"] = ut._trk_dane(plan, s, wk, plany, zawodnik=True)
+    osoba = (plan.get("athlete") or "").strip()
     return {
         "plan": {"id": plan.get("id", ""), "nazwa": plan.get("name", ""),
-                 "imie": (plan.get("athlete") or "").split(" ")[0],
-                 "tygodnie": n_tyg, "start": str(plan.get("start_date") or "")},
+                 "imie": osoba.split(" ")[0], "osoba": osoba,
+                 "tygodnie": n_tyg, "start": str(plan.get("start_date") or ""),
+                 "okres": _okres(plan)},
         "baner": {},   # bez komunikatów o datach planu (Filip 2026-11-11)
         "biezacy_tydzien": cw,
         "treningi": treningi,
-        "kolejka": ut._klucz_kolejki(plan),
+        "kolejka": kolejka,
         "dane": dane,
+        "tylko_odczyt": bool(stary),
+        # kafelek „Performance tests”: gotowe liczby z aplikacji trenera (vald/testy_link.py)
+        "testy": None if stary else _testy(plan),
+        # lista do kafelka „Poprzednie plany”; sam plan dociąga ?stary=<id>
+        "poprzednie": [] if stary else [{
+            "id": p.get("id", ""), "nazwa": p.get("name", ""), "okres": _okres(p),
+            "tygodnie": max(int(p.get("weeks") or 4), 1),
+            "treningi": sum(1 for s_ in (p.get("sessions") or []) if s_.get("items")),
+            "zrobione": sum(len(s_.get("done_weeks") or {}) for s_ in (p.get("sessions") or [])),
+        } for p in poprzednie],
     }
 
 
@@ -136,7 +184,8 @@ def obsluz_plan(h) -> None:
         return
     q = _zapytanie(h.path)
     try:
-        wynik = ladunek((q.get("plan") or "").strip(), q.get("ws") or "")
+        wynik = ladunek((q.get("plan") or "").strip(), q.get("ws") or "",
+                        (q.get("stary") or "").strip()[:40])
     except (RuntimeError, OSError) as e:
         odpowiedz(h, 503, {"blad": "Nie mogę teraz wczytać planu.", "szczegoly": str(e)[:200]})
         return

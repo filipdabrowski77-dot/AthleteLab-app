@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 
 from .library import LIBRARY_DIR
@@ -248,6 +249,26 @@ def url_map() -> dict[str, str]:
     return out
 
 
+_INTENSYWNOSC = re.compile(r"\s*\((?:easy|medium|high)\)\s*$", re.I)
+
+
+def film(mapa: dict[str, str], nazwa: str) -> str:
+    """Film dla nazwy z planu (mapa = url_map()).
+
+    Intensywność skoku w nawiasie — (easy), (medium), (high) — to dalej to samo
+    ćwiczenie i nie dostaje osobnego wpisu w Bazie (Filip 2026-11-13), więc
+    „Pogo jumps in place (medium)” bierze film „Pogo jumps in place”.
+    Dokładna nazwa zawsze ma pierwszeństwo."""
+    n = (nazwa or "").strip().lower()
+    if mapa.get(n):
+        return mapa[n]
+    bez = _INTENSYWNOSC.sub("", n)
+    for k in (bez, bez + " (easy)", bez + " (medium)", bez + " (high)"):
+        if k != n and mapa.get(k):
+            return mapa[k]
+    return ""
+
+
 def add_exercise(name: str, cat: str, sub: str = "", url: str = "") -> bool:
     """Dodaj wpis (False gdy nazwa już istnieje — case-insensitive)."""
     name = (name or "").strip()
@@ -265,15 +286,25 @@ def add_exercise(name: str, cat: str, sub: str = "", url: str = "") -> bool:
     return True
 
 
-def sync_from_plan(entries: list[tuple[str, str]]) -> None:
+def sync_from_plan(entries: list[tuple[str, str]], poprawki: dict | None = None) -> None:
     """(nazwa, link) z zapisywanego treningu → baza: nieznana nazwa jest
     dodawana TYLKO gdy ma niepusty link (decyzja Filipa 2026-07-21 —
     wpis roboczy bez linku nie zaśmieca Bazy); znana nazwa z NIEPUSTYM
-    linkiem dostaje aktualizację linku. Puste linki niczego nie kasują."""
+    linkiem dostaje aktualizację linku. Puste linki niczego nie kasują.
+    `poprawki` {była: jest} — literówka poprawiona w tej samej edycji, w której wpis
+    powstał: zmieniam jego nazwę, zamiast zakładać drugi (2026-12-24)."""
     data = _load_all()
     by_name = {(e.get("name") or "").strip().lower(): e
                for e in data["exercises"]}
     changed = False
+    for byla, jest in (poprawki or {}).items():
+        jest = (jest or "").strip()
+        e = by_name.get((byla or "").strip().lower())
+        if e is not None and jest and jest.lower() not in by_name:
+            del by_name[(byla or "").strip().lower()]
+            e["name"] = jest
+            by_name[jest.lower()] = e
+            changed = True
     for name, url in entries:
         name = (name or "").strip()
         url = (url or "").strip()
@@ -282,6 +313,11 @@ def sync_from_plan(entries: list[tuple[str, str]]) -> None:
         e = by_name.get(name.lower())
         if e is None:
             if not url:
+                continue
+            # link odziedziczony po wersji podstawowej („… (medium)”) wraca
+            # z edytora przy każdym zapisie — to nie jest nowe ćwiczenie
+            if film({n: x.get("url") or "" for n, x in by_name.items()},
+                    name) == url:
                 continue
             e = {"id": uuid.uuid4().hex[:10], "name": name,
                  "cat": "Nieprzypisane", "sub": "", "url": url}

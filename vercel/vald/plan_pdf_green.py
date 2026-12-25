@@ -11,7 +11,8 @@ Wywołanie z pliku danych:
 Plik danych definiuje DNI i L. Struktura dnia:
     {'nr','tytul'?,'wstep'?,'legenda'?, 'bloki':[{'t', 'prosty'?, 'w':[
         {'nr','cw','uw','tempo'?,'tyg':[t1,t2,t3,t4],'rest'}]}]}
-Blok z 'prosty': True dostaje układ Ćwiczenie | Serie × powtórzenia | Film.
+Blok z 'prosty': True dostaje układ Ćwiczenie | Serie × powtórzenia | Film
+(gdy wiersze mają 'dawka': Ćwiczenie | Serie × powtórzenia | Uwagi | Film).
 Kolumna TEMPO pojawia się tylko w blokach, w których któryś wiersz ją ma.
 """
 import os
@@ -25,8 +26,9 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (BaseDocTemplate, Frame, PageBreak, PageTemplate,
-                                Paragraph, Spacer, Table, TableStyle)
+from reportlab.platypus import (BaseDocTemplate, Flowable, Frame, PageBreak,
+                                PageTemplate, Paragraph, Spacer, Table,
+                                TableStyle)
 
 # Wbudowana Helvetica nie ma polskich znaków — bez zarejestrowanego TTF
 # ą/ć/ę/ł/ń/ś/ź/ż wychodzą w PDF-ie jako czarne kwadraty. Stąd twardy wymóg.
@@ -66,6 +68,9 @@ if _para is None:
         'DejaVu) — PDF miałby kwadraty zamiast ą/ć/ę')
 pdfmetrics.registerFont(TTFont('Plan', _para[0]))
 pdfmetrics.registerFont(TTFont('Plan-B', _para[1]))
+# bez rodziny <b> w tekście nie robiło nic — nagłówki notatek były zwykłe
+pdfmetrics.registerFontFamily('Plan', normal='Plan', bold='Plan-B',
+                              italic='Plan', boldItalic='Plan-B')
 F, FB = 'Plan', 'Plan-B'
 
 CZERN = colors.HexColor('#1A1A1A')
@@ -102,20 +107,41 @@ class Style:
         self.dzien = ps('d', FB, 21, 24, CZERN)
         self.kto = ps('k', FB, 9, 11, CZERN, alignment=2)
         self.okres = ps('o', F, 7.5, 9.5, SZARY, alignment=2)
-        self.lege = ps('lg', F, 6.6, 8.6, colors.HexColor('#4A5240'))
+        self.lege = ps('lg', F, 7.2, 9.2, colors.HexColor('#3F4636'))
         self.blok = ps('b', FB, 7.6, 9.4, colors.white)
         self.tygodnie = []
         self.n_tyg = 4
         self.pad = max(1.5, 4 * s)          # odstęp w komórkach tabeli
+        self.rowne = True                   # równa wysokość wierszy w bloku
         self.przerwa = max(3.0, 9 * s)      # odstęp między blokami
 
 
-def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
-    """Buduje flowables jednego dnia. Zwraca (elementy, zmierzone wysokości wierszy).
+class _Superset(Flowable):
+    """Pionowy napis SUPERSET z kreską przy parze w Plyo — numerów tam nie
+    drukujemy, więc bez niego nie widać, że to para (Filip 2026-10-07)."""
 
-    wys_wspolne pozwala narzucić wysokość wiersza wspólną dla całego dokumentu,
-    żeby siatka była identyczna na wszystkich stronach.
-    """
+    def __init__(self, s, wys=0.0):
+        super().__init__()
+        self.s, self.wys = s, wys
+
+    def wrap(self, szer, _wys):
+        return szer, self.wys
+
+    def draw(self):
+        c = self.canv
+        c.setFillColor(ZIELEN_CIEMNA)
+        c.setStrokeColor(ZIELEN_CIEMNA)
+        c.setLineWidth(1.1)
+        c.line(17, 2, 17, self.wys - 2)
+        roz = 6 * self.s                       # nie wyżej niż dwa wiersze pary
+        roz *= min(1, (self.wys - 5) / pdfmetrics.stringWidth('SUPERSET', FB, roz))
+        c.setFont(FB, roz)
+        c.rotate(90)
+        c.drawCentredString(self.wys / 2, -13, 'SUPERSET')
+
+
+def _elementy_dnia(d, W, linki, S):
+    """Buduje flowables jednego dnia."""
     el = []
 
     lewa = [Paragraph(d['nr'], S.dzien)]
@@ -180,9 +206,9 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                     # LISTĄ mini-tabelek — wtedy stają w jednym rzędzie
                     # (movement prep i conditioning ramię w ramię)
                     # dokładna szerokość treści prawej komórki (szerokość
-                    # kolumny − 8 − lewy padding 14); „− 0,02·W” było za mało
-                    # i tabelka intensywności wystawała 6 pt za ramkę
-                    szer_prawej = W * (1 - float(grupa.get('szer', .62))) - 8 - 14
+                    # kolumny − 8 − lewy padding 14 − prawy 8); „− 0,02·W” było za
+                    # mało i tabelka intensywności wystawała 6 pt za ramkę
+                    szer_prawej = W * (1 - float(grupa.get('szer', .62))) - 8 - 14 - 8
 
                     def _mini(linia, szer_dost):
                         mt = linia['tabela']
@@ -214,7 +240,7 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                     prawo = []
                     for j, linia in enumerate(obok):
                         if j:
-                            prawo.append(Spacer(1, 3 * S.s))
+                            prawo.append(Spacer(1, (6 if isinstance(linia, dict) else 3) * S.s))
                         if isinstance(linia, (list, tuple)):
                             # rząd mini-tabelek: szerokości wg 'udzial'
                             ud = [float(x.get('udzial', 1 / len(linia)))
@@ -247,6 +273,7 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                         ('LEFTPADDING', (0, 0), (0, -1), 0),
                         ('RIGHTPADDING', (0, 0), (-1, -1), 0),
                         ('LEFTPADDING', (1, 0), (1, -1), 14),
+                        ('RIGHTPADDING', (1, 0), (1, -1), 8),
                         ('TOPPADDING', (0, 0), (-1, -1), 0),
                         ('BOTTOMPADDING', (0, 0), (-1, -1), 0)]))
                     tresc += [Spacer(1, 3 * S.s), zew]
@@ -292,6 +319,15 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                               leading=styl.leading * wsp)
         return Paragraph(tekst, maly)
 
+    def przy_plusie(t, szer):
+        """„top set 1×4 @ rpe 8 + 2×4 @ rpe 7": druga linia zaczyna się od
+        całej serii, a nie od samego „rpe 7"."""
+        cz = t.split(' + ')
+        if len(cz) < 2 or any(pdfmetrics.stringWidth(
+                re.sub(r'&\w+;', 'x', c) + ' +', F, S.srodek.fontSize) > szer - 11 for c in cz):
+            return t
+        return '\u00a0+ '.join(c.replace(' ', '\u00a0') for c in cz)
+
     def film(cw, jawny=None):
         url = jawny if jawny is not None else linki.get(cw)
         if not url:
@@ -305,11 +341,19 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
         """Wiersze bloku + ich typy ('hdr' / 'tresc' / 'sep') + szerokości kolumn."""
         wiersze = b['w']
         if b.get('prosty'):
-            # 70 % szerokości, do lewej — pełna szerokość zostawiała pustkę
-            # między dawką a FILM (Filip 2026-10-10)
-            kol = [W * .30, W * .32, W * .08]
-            dane = [[Paragraph('ĆWICZENIE', S.hdr_l), Paragraph('SERIE × POWTÓRZENIA', S.hdr_l),
-                     Paragraph('FILM', S.hdr)]]
+            # dawka podana osobno ('dawka') → uwagi we własnej kolumnie
+            # (Filip 2026-11-13); dane bez 'dawka' (dawka w 'uw') — 3 kolumny
+            z_uwagami = any('dawka' in x for x in wiersze)
+            if z_uwagami:
+                kol = [W * .26, W * .14, W * .38, W * .08]
+                dane = [[Paragraph('ĆWICZENIE', S.hdr_l), Paragraph('SERIE × POWTÓRZENIA', S.hdr_l),
+                         Paragraph('UWAGI', S.hdr_l), Paragraph('FILM', S.hdr)]]
+            else:
+                # 70 % szerokości, do lewej — pełna szerokość zostawiała pustkę
+                # między dawką a FILM (Filip 2026-10-10)
+                kol = [W * .30, W * .32, W * .08]
+                dane = [[Paragraph('ĆWICZENIE', S.hdr_l), Paragraph('SERIE × POWTÓRZENIA', S.hdr_l),
+                         Paragraph('FILM', S.hdr)]]
             typy = ['hdr']
             # odstęp między grupami także w prepie — Filip prosi o przerwę
             # między blokami rozgrzewki (2026-09-03); numeru tu nie drukujemy
@@ -318,11 +362,12 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                 g = re.match(r'\d+', (x.get('grupa') or ''))
                 g = g.group() if g else None
                 if poprz is not None and g != poprz:
-                    dane.append(['', '', ''])
+                    dane.append([''] * len(kol))
                     typy.append('sep')
                 poprz = g
-                dane.append([Paragraph(x['cw'], S.cw), Paragraph(x.get('uw', ''), S.uw),
-                             film(x['cw'], x.get('link'))])
+                dawka = [Paragraph(x.get('dawka', ''), S.uw)] if z_uwagami else []
+                dane.append([Paragraph(x['cw'], S.cw)] + dawka +
+                            [Paragraph(x.get('uw', ''), S.uw), film(x['cw'], x.get('link'))])
                 typy.append('tresc')
             return dane, typy, kol, [], None
 
@@ -350,7 +395,12 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
         # tygodniach rozciągała się na pół strony (Filip 2026-10-10); nadmiar
         # idzie do UWAGI
         szer_t = reszta / max(n_t, 4)
-        kol[2] += W * (reszta - szer_t * n_t)
+        nadmiar = reszta - szer_t * n_t
+        if ma_tempo and n_t < 4:         # najpierw nazwa i tempo w jednej linii
+            kol[1] += W * .05
+            kol[i_tempo] += W * .035
+            nadmiar -= .085
+        kol[2] += W * nadmiar
         for i in range(1, n_t + 1):
             kol.append(W * szer_t)
             # plan jednotygodniowy: bez „WEEK 1" — sama rozpiska
@@ -372,6 +422,12 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                  for x in wiersze]
         def _klucz(m):
             return m.group() if m else None
+        pary = {i for i in range(len(wiersze) - 1)
+                if not wiersze[i].get('nr')
+                and re.fullmatch(r'\d+a', wiersze[i].get('grupa') or '')
+                and wiersze[i + 1].get('grupa') == wiersze[i]['grupa'][:-1] + 'b'
+                and (i + 2 == len(wiersze)
+                     or wiersze[i + 2].get('grupa') != wiersze[i]['grupa'][:-1] + 'c')}
         for i, x in enumerate(wiersze):
             # przerwa przy KAŻDEJ zmianie grupy, także gdy numerowana para
             # zaczyna się po luźnych wierszach (pogosy → box jump + medball)
@@ -379,18 +435,23 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                     and _klucz(grupy[i - 1]) != _klucz(grupy[i]):
                 dane.append([''] * len(kol))
                 typy.append('sep')
-            r = [Paragraph(x.get('nr', ''), S.nr), Paragraph(x['cw'], S.cw),
+            if i in pary:
+                spans.append(((0, len(dane)), (0, len(dane) + 1)))
+            r = [_Superset(S.s) if i in pary else Paragraph(x.get('nr', ''), S.nr),
+                 Paragraph(x['cw'], S.cw),
                  Paragraph(x.get('uw', ''), S.uw)]
             if ma_tempo:
                 if tempo_tu:
                     r.append(Paragraph(x.get('tempo', ''), S.uw))
                 else:
-                    r.append('')
+                    # pusty Paragraph, nie '': sam napis dostaje domyślne 12 pt
+                    # interlinii i podnosił każdy wiersz Plyo w planie z tempem
+                    r.append(Paragraph('', S.uw))
                     spans.append(((2, len(dane)), (i_tempo, len(dane))))
             _tyg = list(x['tyg'])[:n_t] + [''] * max(0, n_t - len(x['tyg']))
             # dawka w KAŻDYM tygodniu, także identyczna (Filip 2026-10-11:
             # „week to week rozpisujesz te serie i powtórzenia, a nie dajesz jedną”)
-            r += [Paragraph(t, S.srodek) for t in _tyg]
+            r += [Paragraph(przy_plusie(t, W * szer_t), S.srodek) for t in _tyg]
             if ma_rest:
                 # sama liczba w REST to sekundy — dopisujemy jednostkę
                 rest = (x.get('rest') or '').strip()
@@ -403,8 +464,7 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
         return dane, typy, kol, spans, (i_tempo if tempo_tu else None)
 
     def zloz(dane, typy, kol, wys=None, i_tempo=None, spans=()):
-        t = Table(dane, colWidths=kol, hAlign='LEFT',
-                  rowHeights=[wys[y] for y in typy] if wys else None)
+        t = Table(dane, colWidths=kol, hAlign='LEFT', rowHeights=wys)
         sty = [('SPAN', a, b) for a, b in spans]
         sty += [('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                ('BACKGROUND', (0, 0), (-1, 0), JASNY),
@@ -412,6 +472,11 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
                ('TOPPADDING', (0, 0), (-1, -1), S.pad),
                ('BOTTOMPADDING', (0, 0), (-1, -1), S.pad),
                ('LEFTPADDING', (0, 0), (-1, -1), 5), ('RIGHTPADDING', (0, 0), (-1, -1), 5)]
+        for i, r in enumerate(dane):
+            if isinstance(r[0], _Superset):
+                sty += [(k, (0, i), (0, i), 0) for k in ('LEFTPADDING', 'RIGHTPADDING',
+                                                        'TOPPADDING', 'BOTTOMPADDING')]
+                r[0].wys = wys[i] + wys[i + 1] if wys else 0.0
         if i_tempo is not None:          # oddech między UWAGI a TEMPO
             sty.append(('LEFTPADDING', (i_tempo, 0), (i_tempo, -1), 14))
         parzysty = 0
@@ -429,27 +494,24 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
         t.setStyle(TableStyle(sty))
         return t
 
-    # Dwa przebiegi: najpierw pomiar naturalnych wysokości, potem złożenie
-    # z jedną wysokością wiersza na cały dzień — inaczej wiersze z dłuższą
-    # nazwą ćwiczenia są wyższe i siatka się rozjeżdża między blokami.
+    # Dwa przebiegi: najpierw pomiar naturalnych wysokości, potem złożenie.
+    # Wiersze bloku są równe, dopóki strona się mieści; gdy brakuje miejsca,
+    # wyższy zostaje tylko wiersz z dłuższą treścią (S.rowne = False) —
+    # jedna trzylinijkowa uwaga zmniejszała druk w całym planie.
     bloki = [zawartosc(b) for b in d['bloki']]
-    zmierzone = {'hdr': 0.0, 'tresc': 0.0, 'sep': 7.0 * S.s}
-    wys_blok = []
+    pomiar = []
     for dane, typy, kol, spans, i_tempo in bloki:
         proba = zloz(dane, typy, kol, i_tempo=i_tempo, spans=spans)
         proba.wrap(W, 10000)
-        lok = {'hdr': 0.0, 'tresc': 0.0, 'sep': 7.0 * S.s}
-        for y, h in zip(typy, proba._rowHeights):
-            if y != 'sep':
-                lok[y] = max(lok[y], h)
-                zmierzone[y] = max(zmierzone[y], h)
-        wys_blok.append(lok)
-    # Wyrównujemy wysokość wiersza w obrębie bloku, nie całego dokumentu —
-    # inaczej jedna trzylinijkowa komórka podnosi każdy wiersz w planie
-    # i cała rozpiska musi zjechać do nieczytelnego stopnia pisma.
-    naglowek = (wys_wspolne or zmierzone)['hdr']
-    for lok in wys_blok:
-        lok['hdr'] = naglowek
+        pomiar.append(list(proba._rowHeights))
+    naglowek = max([h for (_, typy, *_), wys in zip(bloki, pomiar)
+                    for y, h in zip(typy, wys) if y == 'hdr'] or [0.0])
+    wys_blok = []
+    for (_, typy, *_), wys in zip(bloki, pomiar):
+        rowna = max([h for y, h in zip(typy, wys) if y == 'tresc'] or [0.0])
+        wys_blok.append([naglowek if y == 'hdr' else 7.0 * S.s if y == 'sep'
+                         else rowna if S.rowne else h
+                         for y, h in zip(typy, wys)])
 
     for b, (dane, typy, kol, spans, i_tempo), wys in zip(d['bloki'], bloki, wys_blok):
         tyt = Table([[Paragraph(b['t'], S.blok)]], colWidths=[sum(kol)], hAlign='LEFT')
@@ -458,7 +520,7 @@ def _elementy_dnia(d, W, linki, S, wys_wspolne=None):
             ('TOPPADDING', (0, 0), (-1, -1), S.pad), ('BOTTOMPADDING', (0, 0), (-1, -1), S.pad)]))
         el += [tyt, zloz(dane, typy, kol, wys, i_tempo, spans), Spacer(1, S.przerwa)]
 
-    return el[:-1], zmierzone  # bez ostatniego odstępu
+    return el[:-1]  # bez ostatniego odstępu
 
 
 def _wysokosc(elementy, W, H):
@@ -488,28 +550,33 @@ def buduj(dni, linki, wyjscie, zawodnik='', okres='', start=None,
         S = Style(s)
         S.zawodnik, S.okres_txt, S.tygodnie = zawodnik, okres, tygodnie
         S.n_tyg = max(1, int(n_tygodni or 4))
-        # numeracja kolumn od wybranego tygodnia (np. tylko WEEK 3 i WEEK 4)
-        S.od_tyg = max(1, int(od_tygodnia or 1))
+        # numeracja kolumn od wybranego tygodnia (np. tylko WEEK 3 i WEEK 4;
+        # 0 = plan z WEEK 0, Filip 2026-11-13)
+        S.od_tyg = max(0, int(1 if od_tygodnia in (None, "") else od_tygodnia))
         return S
 
-    # Jedna skala dla całego dokumentu — największa, przy której KAŻDY dzień
-    # mieści się na stronie. Różne skale na kolejnych stronach same w sobie
-    # byłyby rozjazdem: inny stopień pisma i inna wysokość wiersza.
-    SKALE = [1.0, .97, .94, .91, .88, .85, .82, .79, .76, .73, .70, .66, .62, .58, .54]
-    def warstwy_dla(s):
-        S = styl(s)
-        pomiar = [_elementy_dnia(d, W, linki, S)[1] for d in dni]
-        wspolne = {k: max(p[k] for p in pomiar) for k in pomiar[0]}
-        return [_elementy_dnia(d, W, linki, S, wspolne)[0] for d in dni]
+    # Jeden stopień pisma dla całego dokumentu — największy, przy którym KAŻDY
+    # dzień mieści się na stronie. Dzień dostaje najluźniejszy układ, który się
+    # mieści: równe wiersze → wiersze własnej wysokości → mniejszy odstęp.
+    # Czytelny druk jest ważniejszy niż powietrze w tabeli.
+    SKALE = [1.0, .98, .96, .94, .92, .90, .88, .86, .84, .82, .80, .78, .76, .74,
+             .72, .70, .67, .64, .61, .58, .54]
+    UKLADY = [(True, 4), (False, 4), (False, 3)]
 
-    uzyta, warstwy = SKALE[-1], None
-    for s in SKALE:
-        proba = warstwy_dla(s)
-        if all(_wysokosc(el, W, H) <= H for el in proba):
-            uzyta, warstwy = s, proba
+    def dzien(d, s):
+        for rowne, pad in UKLADY:
+            S = styl(s)
+            S.rowne, S.pad = rowne, max(1.5, pad * s)
+            el = _elementy_dnia(d, W, linki, S)
+            if _wysokosc(el, W, H) <= H:
+                return el, True
+        return el, False
+
+    for uzyta in SKALE:
+        warstwy = [dzien(d, uzyta) for d in dni]
+        if all(ok for _, ok in warstwy):
             break
-    if warstwy is None:
-        warstwy = warstwy_dla(uzyta)
+    warstwy = [el for el, _ in warstwy]
 
     flow = []
     for indeks, el in enumerate(warstwy):

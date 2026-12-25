@@ -3,73 +3,142 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F6F8FB">
+<meta name="theme-color" content="#0f1011">
+<meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex, nofollow">
 <link rel="apple-touch-icon" href="/aph-trener-180.png">
 <title>Twój plan — AthleteLab</title>
+<!-- media=print: czcionka dochodzi w tle; zwykły arkusz trzymał pusty ekran, dopóki serwer
+     Google nie odpowiedział (słaby zasięg na siłowni: ponad 14 s, 2026-12-25) -->
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Barlow+Condensed:wght@500;600;700&display=swap">
 <style>
-/* Strona zawodnika poza Streamlitem: nagłówek, tygodnie i treningi rysuje ta
-   strona; listę ćwiczeń z seriami — komponent panel.html w ramce (ten sam, co
-   w apce). Wygląd 1:1 z widokiem zawodnika w apce (_PV_CSS, config.toml). */
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap');
+/* Strona zawodnika poza Streamlitem (Filip 2026-12-24). Wygląd: sportowa karta
+   treningowa — duża wąska typografia, płaskie bloki zamiast ramek, jeden kolor
+   akcji (jasny), zielony tylko dla „zrobione”. Ekran główny „Cześć, imię”
+   z kafelkami Aktualny plan / Performance tests / Poprzednie plany → plan
+   z przełączaniem tygodni i dni. Listę ćwiczeń z seriami rysuje komponent
+   panel.html w ramce (ten sam, co w apce). */
+:root{--tlo:#0f1011;--blok:#17191c;--blok2:#202328;--linia:#26292e;--linia2:#3a3e46;
+  --ink:#f4f2ed;--txt:#cfccc4;--dim:#8f8b83;--ziel:#43b987;--czerw:#f08a7b;--zloto:#e8c96a;
+  --lewa:#8fbcff;--prawa:#f5a959;
+  --waski:'Barlow Condensed','Archivo Narrow','Arial Narrow',sans-serif}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#F6F8FB;color:#1c1b18;
+html,body{margin:0;padding:0;background:var(--tlo);color:var(--ink);
   font-family:'Archivo',-apple-system,"Segoe UI",system-ui,sans-serif;
   -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:manipulation}
-#app{max-width:640px;margin:0 auto;padding:12px 14px 64px;
-  padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
-.baner{border-radius:12px;padding:16px 16px;font-size:16px;line-height:1.4;margin:0 0 14px}
-.baner.info{background:#dbe8fb;color:#1d4ed8}
-.baner.uwaga{background:#fdf1d6;color:#8a5a08}
-.baner.blad{background:#fdf3f2;color:#a33b2c;display:flex;flex-direction:column;gap:10px}
-.baner.blad button{align-self:flex-start;min-height:44px;padding:0 16px;border-radius:999px;
-  border:1px solid currentColor;background:#fff;font-weight:700;font-size:14px}
-.pills{display:grid;gap:8px;margin:0 0 12px}
-.pill{min-height:44px;padding:6px 3px;border-radius:999px;border:1px solid #e6e3db;background:#fff;
-  color:#6f6b61;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pill.akt{background:#1c1b18;border-color:#1c1b18;color:#fff}
-@media (max-width:340px){.pills{gap:6px}.pill{font-size:12px}}
-.pvhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:6px 0 2px}
-.pvtitle{font-size:21px;font-weight:800;line-height:1.15}
-.pvsub{font-size:13px;color:#8a867c;margin-top:2px}
-.pvbadge{font-size:12px;font-weight:600;color:#6f6b61;background:#f2f1ec;border-radius:999px;
-  padding:5px 13px;white-space:nowrap}
-#panel{display:block;width:100%;border:0;height:320px;margin-top:6px;background:transparent}
-/* widok główny wg wzoru trener-app (Filip 2026-11-11): data, „Hej, imię”, pasek
-   postępu planu, tygodnie z ✓, karty dni z 3 pierwszymi ćwiczeniami i „Otwórz trening” */
-.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
-.data{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:#8a867c;margin:14px 0 6px}
-.hej{font-size:40px;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0 0 16px;overflow-wrap:anywhere}
-.planinfo{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:#6f6b61}
-.planinfo .mono{flex:none;color:#8a867c}
-.postep{height:6px;border-radius:999px;background:#e6e3db;overflow:hidden;margin:8px 0 16px}
-.postep span{display:block;height:100%;width:0;background:#137a63;border-radius:999px;transition:width .4s ease}
-.dni{display:grid;gap:14px;margin-top:4px}
-.dzien{display:block;width:100%;text-align:left;padding:20px 20px 18px;border-radius:22px;border:1px solid #e6e3db;background:#fff}
-.dzien .gora{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.dzien .ds{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#8a867c;min-width:0}
-.dzien .ds.toku{color:#a8650b}
-.dzien.zrobiony .ds{color:#137a63}
-.dzien .ile{flex:none;font-size:13px;color:#8a867c;white-space:nowrap}
-.dzien .dt{display:block;font-size:34px;font-weight:800;line-height:1.1;letter-spacing:-.02em;margin:6px 0 8px;overflow-wrap:anywhere}
-.dzien .lista{display:block}
-.dzien .cw{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:11px 0;border-bottom:1px solid #eeebe4;font-size:16px;font-weight:600}
-.dzien .cw:last-child{border-bottom:0}
-.dzien .cw .n{min-width:0;overflow-wrap:anywhere}
-.dzien .cw .d{flex:0 1 auto;max-width:48%;text-align:right;font-size:13px;font-weight:400;color:#a9a59b;overflow-wrap:anywhere}
-.dzien .wiecej{display:block;font-size:14px;color:#8a867c;margin:4px 0 0}
-.dzien .cta{display:flex;align-items:center;justify-content:center;min-height:52px;margin-top:14px;border-radius:14px;
-  background:#137a63;color:#fff;font-size:17px;font-weight:700}
-.dzien.zrobiony .cta{background:#fff;color:#137a63;border:1.5px solid #137a63}
-.wroc{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid #e6e3db;background:#fff;
-  font-size:24px;line-height:1;display:grid;place-items:center;padding:0 0 2px}
-.pvhead .pvtxt{flex:1;min-width:0}
-#glowa{align-items:center}
-.zamek{max-width:420px;margin:80px auto;text-align:center;color:#6f6b61}
-.zamek .ico{font-size:40px}
-.zamek .tyt{font-size:17px;font-weight:700;color:#1c1b18;margin:8px 0 4px}
 [hidden]{display:none!important}
+#app{max-width:640px;margin:0 auto;padding:14px 16px 64px;
+  padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+.baner{border-radius:6px;padding:11px 13px;font-size:14px;line-height:1.4;margin:0 0 12px}
+.baner.siec{background:#2b2513;color:#f0d995}
+.baner.blad{background:#3a1f1c;color:#f7c0b7;display:flex;flex-direction:column;gap:10px}
+.baner.blad button{align-self:flex-start;min-height:44px;padding:0 16px;border-radius:6px;
+  border:1px solid currentColor;background:transparent;font-weight:700;font-size:14px}
+.baner.podgl{background:var(--blok);color:var(--zloto);font-weight:600}
+
+/* ekran główny */
+.data{font-family:var(--waski);font-size:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:18px 0 0}
+/* wysokość linii 1 i odstęp od daty: kreski nad Ś, Ć wchodziły na datę (Filip 2026-12-24) */
+.hej{font-family:var(--waski);font-size:68px;font-weight:700;line-height:1;letter-spacing:-.005em;text-transform:uppercase;
+  margin:14px 0 26px;overflow-wrap:anywhere}
+.k{display:block;width:100%;text-align:left;border:0;border-radius:6px;background:var(--blok);padding:16px 16px 16px;margin:0 0 10px}
+.et{font-family:var(--waski);font-size:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.kg{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.kn{display:block;font-size:30px;font-weight:800;line-height:1.1;letter-spacing:-.02em;margin:4px 0 14px;overflow-wrap:anywhere}
+.seg{display:flex;gap:7px}
+.sw{display:flex;gap:2px;flex:1;min-width:0}
+.sw i{flex:1;height:8px;background:#2a2d33}
+.sw.teraz i{background:#4d515a}
+.sw i.ok{background:var(--ziel)}
+.kp{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--dim);margin:9px 0 0;font-variant-numeric:tabular-nums}
+.kp b{color:var(--ink);font-weight:700}
+.cta{display:flex;align-items:center;justify-content:space-between;min-height:54px;margin-top:16px;padding:0 16px;border-radius:6px;
+  background:var(--ink);color:#0f1011;font-family:var(--waski);font-size:22px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.cta i{font-style:normal;font-family:'Archivo',sans-serif;font-size:20px;font-weight:600}
+.dwa{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dwa.jeden{grid-template-columns:1fr}
+.k.maly{position:relative;display:flex;flex-direction:column;min-height:138px;margin:0;padding:14px 14px 14px}
+.k.maly .gora{display:flex;justify-content:space-between;align-items:flex-start;min-height:40px}
+.k.maly .ile{font-family:var(--waski);font-size:40px;font-weight:700;line-height:.9}
+.k.maly .wykres{width:52px;height:30px;display:block;opacity:.9}
+.k.maly .strz{font-size:20px;color:#5e636d;line-height:1}
+.k.maly .tyt{font-family:var(--waski);font-size:22px;font-weight:700;line-height:1;letter-spacing:.02em;text-transform:uppercase;margin-top:auto}
+.k.maly .op{font-size:12.5px;color:var(--dim);margin-top:5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+
+/* nagłówek z „‹” (plan, lista planów, testy) */
+.glowa{display:flex;align-items:center;gap:8px;padding:4px 0 14px}
+.wroc{flex:none;width:44px;height:44px;margin-left:-10px;border:0;background:transparent;font-size:30px;line-height:1;
+  display:grid;place-items:center;padding:0 0 4px;color:var(--txt)}
+.gtxt{flex:1;min-width:0}
+.gtyt{font-family:var(--waski);font-size:30px;font-weight:700;line-height:1;letter-spacing:.01em;text-transform:uppercase;overflow-wrap:anywhere}
+.gsub{font-size:13px;color:var(--dim);margin-top:4px;font-variant-numeric:tabular-nums}
+.gsub b{font-weight:600;color:var(--ziel)}
+.gsub b,.gsub span{white-space:nowrap}
+
+/* lista poprzednich planów */
+.plist{display:grid;gap:8px}
+.pwiersz{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:64px;padding:12px 12px 12px 14px;
+  border:0;border-radius:6px;background:var(--blok)}
+.pwiersz .tresc{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pwiersz .n{font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.pwiersz .op{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.pwiersz .strz{font-size:20px;color:#5e636d}
+
+/* plan: przyciski z pełną nazwą — Week 1, Week 2 … i Day A, Day B … (Filip 2026-12-24: „zamiast same
+   numerki”); oba rzędy na tej samej siatce 4 kolumn, 5–8 tygodni schodzi do drugiego rzędu */
+.wyb{display:grid;gap:6px;margin:0 0 6px}
+.opcje{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.o{position:relative;height:44px;padding:0 2px;border:0;border-radius:6px;background:var(--blok);color:var(--txt);white-space:nowrap;
+  font-family:var(--waski);font-size:20px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;font-variant-numeric:tabular-nums}
+.o.akt{background:var(--ink);color:#0f1011}
+.o.ok::after{content:"";position:absolute;left:8px;right:8px;bottom:5px;height:3px;background:var(--ziel)}
+.o.toku::after{content:"";position:absolute;left:8px;right:8px;bottom:5px;height:3px;background:var(--zloto)}
+.nietyg{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 2px;padding:6px 6px 6px 12px;border-radius:6px;
+  background:#1d1a14;color:var(--zloto);font-size:13.5px;font-weight:600}
+.nietyg button{flex:none;min-height:36px;padding:0 12px;border:1px solid #5b491f;border-radius:6px;background:transparent;color:var(--zloto);font-size:13.5px;font-weight:700}
+#panel{display:block;width:100%;border:0;height:320px;margin-top:8px;background:transparent;color-scheme:dark}
+
+/* Performance tests: aktualny wynik, zmiana w % do poprzedniego testu, mały wykres w czasie */
+.tblok{margin:0 0 10px;background:var(--blok);border-radius:6px;padding:14px 14px 4px}
+.tgl{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-bottom:10px;border-bottom:2px solid var(--ink)}
+.tgl b{font-family:var(--waski);font-size:28px;font-weight:700;line-height:1;letter-spacing:.02em;text-transform:uppercase}
+.tgl span{font-size:12.5px;color:var(--dim);text-align:right}
+.met{padding:12px 0 12px;border-bottom:1px solid var(--linia)}
+.met:last-child{border-bottom:0}
+.mn{display:flex;justify-content:space-between;gap:10px;font-family:var(--waski);font-size:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.mn span{letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.mw{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:2px}
+.mv{font-family:var(--waski);font-size:46px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mv small{font-family:'Archivo',sans-serif;font-size:14px;font-weight:600;color:var(--dim);margin-left:6px}
+.zm{font-size:15px;font-weight:700;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+.zm.plus{color:var(--ziel)}
+.zm.minus{color:var(--czerw)}
+.mdop{font-size:13px;color:var(--dim);margin-top:2px;font-variant-numeric:tabular-nums}
+.wyk{display:block;width:100%;height:auto;margin-top:12px}
+.wtlo{fill:#1e2126}
+.muw{font-size:12px;color:var(--dim);margin-top:6px}
+.stf{display:flex;gap:3px;margin-top:10px}
+.stf span{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:5px;min-height:26px;padding:3px 4px;border-radius:4px;background:#1e2126;
+  font-family:var(--waski);font-size:12.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6f6c66;text-align:center;line-height:1.05}
+.stf span.tu{color:var(--k);background:color-mix(in srgb,var(--k) 16%,#17191c);box-shadow:inset 0 -2px 0 var(--k)}
+.stf b{font-weight:700}
+.stf b.l{color:var(--lewa)} .stf b.p{color:var(--prawa)}
+.wv{font:600 10.5px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums}
+.wv.ost{font-weight:700;font-size:11.5px;fill:#f4f2ed}
+.wd{font:500 10px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums}
+.lp{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+.lp .str{font-family:var(--waski);font-size:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.lp .str.l{color:var(--lewa)}
+.lp .str.p{color:var(--prawa)}
+.lp .mv{font-size:40px}
+.lp .zm{display:block;margin-top:3px;font-size:14px}
+
+.zamek{max-width:420px;margin:80px auto;text-align:center;color:var(--dim)}
+.zamek .ico{font-size:40px}
+.zamek .tyt{font-size:17px;font-weight:700;color:var(--ink);margin:8px 0 4px}
+.laduje{font-size:15px;color:var(--dim);padding:40px 0;text-align:center}
+@media (max-width:340px){.hej{font-size:56px}.o{font-size:18px}.mv{font-size:40px}}
 </style>
 </head>
 <body>
@@ -77,223 +146,491 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   <div id="baner" hidden></div>
   <section id="dom" hidden>
     <div class="data" id="data"></div>
-    <div class="hej" id="hej"></div>
-    <div class="planinfo"><span id="dom_plan"></span><span class="mono" id="dom_tydz"></span></div>
-    <div class="postep" id="postep" role="progressbar" aria-label="Postęp planu" aria-valuemin="0" aria-valuemax="100"><span id="postep_pas"></span></div>
-    <div id="tyg" class="pills"></div>
-    <div id="dni" class="dni"></div>
+    <h1 class="hej" id="hej"></h1>
+    <div id="kafle"></div>
   </section>
-  <div id="glowa" class="pvhead" hidden>
-    <button type="button" class="wroc" data-act="dom" aria-label="Wróć do treningów">‹</button>
-    <div class="pvtxt"><div class="pvtitle" id="tyt"></div><div class="pvsub" id="sub"></div></div>
-    <span class="pvbadge" id="badge"></span>
-  </div>
+  <section id="plany" hidden>
+    <div class="glowa">
+      <button type="button" class="wroc" data-act="wroc" aria-label="Wróć">‹</button>
+      <div class="gtxt"><div class="gtyt">Poprzednie plany</div></div>
+    </div>
+    <div id="plist" class="plist"></div>
+  </section>
+  <section id="testy" hidden>
+    <div class="glowa">
+      <button type="button" class="wroc" data-act="wroc" aria-label="Wróć">‹</button>
+      <div class="gtxt"><div class="gtyt">Performance tests</div><div class="gsub" id="tsub"></div></div>
+    </div>
+    <div id="tlista"></div>
+  </section>
+  <section id="planw" hidden>
+    <div class="glowa" id="glowa">
+      <button type="button" class="wroc" data-act="wroc" aria-label="Wróć">‹</button>
+      <div class="gtxt"><div class="gtyt" id="tyt"></div><div class="gsub" id="sub"></div></div>
+    </div>
+    <div id="przel" class="wyb">
+      <div id="tyg" class="opcje" role="group" aria-label="Tydzień"></div>
+      <div id="dni" class="opcje" role="group" aria-label="Dzień treningowy"></div>
+    </div>
+    <div id="nietyg" class="nietyg" hidden></div>
+  </section>
   <div id="zamek" class="zamek" hidden></div>
+  <div id="laduje" class="laduje" hidden>Wczytuję plan…</div>
   <!-- src dopiero w skrypcie, po podpięciu nasłuchu: ramka z pamięci przeglądarki
        potrafiła wysłać „componentReady” przed nim i trening się nie rysował -->
-  <iframe id="panel" scrolling="no" title="Trening"></iframe>
+  <iframe id="panel" scrolling="no" title="Trening" hidden></iframe>
 </div>
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
-  const TOKEN = (Q.get("plan") || "").trim();
-  const WS = (Q.get("ws") || "").trim();
+  // link otwarty raz zostaje w telefonie: sam adres strony (np. z ikony na
+  // ekranie głównym) też otwiera plan — „link, który zawsze działa”
+  const LINK = "aph.zaw.link";
+  let zapam = {};
+  try { zapam = JSON.parse(localStorage.getItem(LINK) || "{}") || {}; } catch (e) { zapam = {}; }
+  const zAdresu = (Q.get("plan") || "").trim();
+  const TOKEN = zAdresu || String(zapam.plan || "");
+  const WS = zAdresu ? (Q.get("ws") || "").trim() : String(zapam.ws || "");
+  // podgląd trenera z aplikacji (?podglad=1): wszystko widać, nic się nie zapisuje
+  const PODGLAD = Q.get("podglad") === "1";
   const $ = (id) => document.getElementById(id);
   const frame = $("panel");
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  // widok: "dom" (powitanie, tygodnie, kafelki dni) albo "dzien" (plan jednego treningu)
-  const S = { d: null, sid: null, wk: null, widok: "dom", wkReczny: false, zapisano: false,
-              gotowy: false, wynik: null, offline: false, blad: "" };
+  // widok: "dom" (powitanie i kafelki), "plan" (tygodnie, dni, ćwiczenia),
+  // "plany" (lista poprzednich), "testy" (Performance tests)
+  // d = aktualny plan, stary = poprzedni plan otwarty do obejrzenia (albo null)
+  const S = { d: null, stary: null, stare: {}, sid: null, wk: null, widok: "dom", ostatni: null,
+              gotowy: false, wynik: null, offline: false, blad: "", zPamieci: false, tryb: "" };
   const api = (n) => `/api/${n}?plan=${encodeURIComponent(TOKEN)}` + (WS ? `&ws=${encodeURIComponent(WS)}` : "");
+  const P = () => S.stary || S.d;          // plan, który jest teraz na ekranie
+
+  // ── plan w pamięci telefonu ──
+  // Ostatni wczytany plan zostaje w telefonie i rysuje się od razu, także gdy
+  // nie ma zasięgu albo serwer nie odpowiada (Filip 2026-12-24). Wpisy i tak
+  // czekają w telefonie do „Zakończ trening”.
+  const PAM = "aph.zaw.plan." + TOKEN.slice(0, 16) + (WS ? "." + WS : "");
+  const PAM_DNI = 14;
+  function zapamietaj(d) {
+    try {
+      localStorage.setItem(PAM, JSON.stringify({ t: Date.now(), d }));
+      if (!PODGLAD) localStorage.setItem(LINK, JSON.stringify({ plan: TOKEN, ws: WS }));
+    } catch (e) { /* pełna pamięć — trudno */ }
+  }
+  function zPamieci() {
+    try {
+      const z = JSON.parse(localStorage.getItem(PAM) || "null");
+      return z && z.d && z.d.plan && Date.now() - (+z.t || 0) < PAM_DNI * 864e5 ? z.d : null;
+    } catch (e) { return null; }
+  }
 
   // ── tydzień i trening ──
   // Bieżący tydzień = pierwszy, w którym nie wszystkie treningi są zrobione
   // (Filip 2026-11-11: „zrobisz week 1, to się aktualizuje na week 2”), nie z dat.
-  const zCw = () => S.d.treningi.filter((t) => t.ma_cw);
-  function tydzienZrobiony(w) {
-    const z = zCw();
+  const zCw = (d) => d.treningi.filter((t) => t.ma_cw);
+  function tydzienZrobiony(d, w) {
+    const z = zCw(d);
     return z.length > 0 && z.every((t) => t.done.includes(String(w)));
   }
-  function pierwszyOtwarty() {
-    const n = S.d.plan.tygodnie;
-    for (let w = 1; w <= n; w++) if (!tydzienZrobiony(w)) return w;
+  function pierwszyOtwarty(d) {
+    const n = d.plan.tygodnie;
+    for (let w = 1; w <= n; w++) if (!tydzienZrobiony(d, w)) return w;
     return n;
   }
-  function domyslny() {
-    const d = S.d, n = d.plan.tygodnie;
-    if (!(S.wk >= 1 && S.wk <= n)) S.wk = pierwszyOtwarty();
-    if (S.sid && !d.treningi.some((t) => t.id === S.sid)) { S.sid = null; S.widok = "dom"; }
+  function pierwszyDzien(d, w) {
+    const z = zCw(d);
+    return (z.find((t) => !t.done.includes(String(w))) || z[0] || d.treningi[0] || {}).id || null;
   }
+  // wybór poprawny dla planu na ekranie; brak = domyślny (pierwszy niezrobiony)
+  function domyslny() {
+    const d = P();
+    if (!d) return;
+    const n = d.plan.tygodnie;
+    if (!(S.wk >= 1 && S.wk <= n)) S.wk = pierwszyOtwarty(d);
+    if (!S.sid || !d.treningi.some((t) => t.id === S.sid)) S.sid = pierwszyDzien(d, S.wk);
+  }
+  // trening zaczęty w telefonie i jeszcze niewysłany — komponent zapisuje go pod aph.zaw.ctx.…
+  // (12 h jak u niego). Po ponownym otwarciu linku kafelek mówi „w toku” i wraca prosto do niego;
+  // „następny” i „Otwórz plan” wyglądały, jakby wpisy zniknęły (przejście ścieżki zawodnika 2026-12-24)
+  function wToku(d) {
+    try {
+      const z = JSON.parse(localStorage.getItem("aph.zaw.ctx." + (d.kolejka || d.plan.id)) || "null");
+      if (PODGLAD || !z || z.plan_id !== d.plan.id || Date.now() - (+z.t || 0) > 12 * 3600 * 1000) return null;
+      const wk = parseInt(z.wk, 10), t = d.treningi.find((x) => x.id === z.sess_id);
+      return t && wk >= 1 && wk <= d.plan.tygodnie && !t.done.includes(String(wk)) ? { t, wk } : null;
+    } catch (e) { return null; }
+  }
+  // trening, w którym telefon ma niewysłane wpisy (komponent pamięta ostatni):
+  // „Otwórz plan” wraca do niego, a nie do pierwszego z listy
   function ustawWybor(w) {
     const d = S.d;
     if (!d || !w || w.plan_id !== d.plan.id) return;
     const wk = parseInt(w.wk, 10);
     if (d.treningi.some((t) => t.id === w.sess_id) && wk >= 1 && wk <= d.plan.tygodnie) {
-      S.sid = w.sess_id; S.wk = wk;
+      S.ostatni = { sid: w.sess_id, wk };
+      if (S.widok === "plan" && !S.stary) { S.sid = w.sess_id; S.wk = wk; }
     }
   }
 
   // ── sieć ──
   async function pobierz() {
     const r = await fetch(api("plan"), { cache: "no-store" });
-    if (r.status === 404) { S.d = null; S.blad = "nieaktywny"; S.offline = false; return; }
+    if (r.status === 404) { S.d = null; S.stary = null; S.blad = "nieaktywny"; S.offline = false; return; }
     if (!r.ok) throw new Error("HTTP " + r.status);
-    S.d = await r.json(); S.blad = ""; S.offline = false;
+    S.d = await r.json(); S.blad = ""; S.offline = false; S.zPamieci = false; tPobrano = Date.now();
+    zapamietaj(S.d);
     domyslny();
+  }
+  async function pobierzStary(id) {
+    if (S.stare[id]) return S.stare[id];
+    const r = await fetch(api("plan") + "&stary=" + encodeURIComponent(id), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    S.stare[id] = await r.json();
+    return S.stare[id];
   }
   async function wyslij(ops) {
     const r = await fetch(api("zapisz"), { method: "POST", cache: "no-store",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ops }) });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 404) { S.d = null; S.blad = "nieaktywny"; S.offline = false; return; }
+    if (r.status === 404) { S.d = null; S.stary = null; S.blad = "nieaktywny"; S.offline = false; return; }
     if (!r.ok) {                                 // magazyn padł: pasek z powodem, telefon ponowi
       S.wynik = { ack: [], odrzucone: [], blad: j.blad || ("Błąd " + r.status) };
       S.offline = false; return;
     }
     S.wynik = { ack: j.ack || [], odrzucone: j.odrzucone || [], blad: j.blad || "" };
-    S.zapisano = true;
-    if (j.dane) { S.d = j; S.blad = ""; domyslny(); }
+    if (j.dane) { S.d = j; S.blad = ""; S.zPamieci = false; tPobrano = Date.now(); zapamietaj(j); domyslny(); }
     S.offline = false;
   }
+  // bez zasięgu: próbuję co kilkanaście sekund i od razu po powrocie sieci / odblokowaniu
+  let tPonow = null, odswiezanie = false, tPobrano = 0;
+  function pilnujSieci() {
+    clearTimeout(tPonow);
+    if (!TOKEN || S.blad === "nieaktywny" || !(S.offline || S.zPamieci || (!S.d && S.blad))) return;
+    tPonow = setTimeout(odswiez, 12000);
+  }
+  async function odswiez() {
+    if (odswiezanie || !TOKEN) return;
+    odswiezanie = true;
+    try { await pobierz(); } catch (e) { if (S.d) S.zPamieci = true; else S.blad = "siec"; S.offline = true; }
+    odswiezanie = false;
+    rysuj();
+  }
+  window.addEventListener("online", odswiez);
+  // karta zostaje w telefonie otwarta dniami: po powrocie do niej plan pobieram od nowa (nie częściej niż
+  // co minutę) — inaczej zmiany trenera było widać dopiero po ręcznym przeładowaniu (ścieżka zawodnika
+  // 2026-12-24). Wpisy z telefonu zostają: komponent nakłada je na świeże dane.
+  function poPowrocie() { if (!document.hidden && (S.offline || S.zPamieci || Date.now() - tPobrano > 60000)) odswiez(); }
+  document.addEventListener("visibilitychange", poPowrocie);
+  window.addEventListener("pageshow", (ev) => { if (ev.persisted) poPowrocie(); });
 
   // ── rysowanie ──
-  function pill(txt, akt, act, val) {
-    return `<button type="button" class="pill${akt ? " akt" : ""}" data-act="${act}" data-v="${esc(val)}">${esc(txt)}</button>`;
+  const DNI = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
+  function odmiana(n, a, b, c) {
+    const j = n % 10, d = n % 100;
+    return n === 1 ? a : (j >= 2 && j <= 4 && !(d >= 12 && d <= 14)) ? b : c;
+  }
+  const dm = (iso) => (iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) : "");
+  function pokaz(id) {
+    for (const x of ["dom", "plany", "testy", "planw"]) $(x).hidden = x !== id;
   }
   function rysuj() {
-    const d = S.d;
-    const ban = $("baner"), zam = $("zamek");
-    ban.hidden = true; zam.hidden = true;
+    const d = S.d, ban = $("baner"), zam = $("zamek");
+    ban.hidden = true; zam.hidden = true; $("laduje").hidden = true;
+    pilnujSieci();
     if (!d) {
-      $("dom").hidden = $("glowa").hidden = true;
+      pokaz(""); frame.hidden = true;
       if (!TOKEN || S.blad === "nieaktywny") {
         zam.hidden = false;
         zam.innerHTML = `<div class="ico">🔒</div><div class="tyt">${!TOKEN ? "Brak dostępu" : "Ten link jest nieaktywny"}</div>`
           + (!TOKEN ? "Otwórz link do planu, który dostałeś od trenera." : "Poproś trenera o nowy link do planu.");
-        frame.hidden = !!TOKEN === false;
       } else if (S.blad) {
         ban.hidden = false; ban.className = "baner blad";
-        ban.innerHTML = `<span>Nie mogę teraz wczytać planu. Wpisy czekają w telefonie.</span>`
-          + `<button type="button" data-act="ponow">Spróbuj ponownie</button>`;
-      }
+        ban.innerHTML = `<span>Nie mogę teraz wczytać planu. Sprawdź zasięg — próbuję ponownie sam.</span>`
+          + `<button type="button" data-act="ponow">Spróbuj teraz</button>`;
+      } else $("laduje").hidden = false;
       wyslijRender();
       return;
     }
-    if (d.baner && d.baner.tekst) {
-      ban.hidden = false; ban.className = "baner " + (d.baner.rodzaj || "info");
-      ban.textContent = d.baner.tekst;
+    if (S.offline || S.zPamieci) {
+      ban.hidden = false; ban.className = "baner siec";
+      ban.textContent = "Brak połączenia — plan i wpisy są w telefonie, wyślę je po powrocie zasięgu.";
+    } else if (PODGLAD) {
+      ban.hidden = false; ban.className = "baner podgl";
+      ban.textContent = "Podgląd trenera — tak widzi to zawodnik. Nic się nie zapisuje.";
+    } else if (S.stary && S.widok === "plan") {
+      ban.hidden = false; ban.className = "baner podgl";
+      ban.textContent = "Poprzedni plan — tylko do obejrzenia.";
     }
-    if (S.widok === "dom") { rysujDom(); return; }
-    $("dom").hidden = true;
-    frame.hidden = false;
-    const k = d.dane[`${S.sid}|${S.wk}`];
-    if (k) {
-      $("glowa").hidden = false;
-      $("tyt").textContent = (k.status || {}).tytul || "";
-      $("sub").textContent = [d.plan.nazwa, `Week ${S.wk}`].filter(Boolean).join(" · ");
-      $("badge").textContent = ((k.status || {}).stan || "") + ((k.status || {}).data ? " " + k.status.data : "");
-    } else $("glowa").hidden = true;
+    if (S.widok === "plany") rysujPlany();
+    else if (S.widok === "testy" && d.testy) rysujTesty();
+    else if (S.widok === "plan") rysujPlan();
+    else rysujDom();
     wyslijRender();
   }
-  // widok główny: „Hej, imię!”, pasek postępu planu (zrobione treningi / wszystkie),
-  // tygodnie z ✓ i kafelki dni treningowych wybranego tygodnia
+  const tytul = (d, t, wk) => t.tytul || ((d.dane[`${t.id}|${wk}`] || {}).status || {}).tytul || "Day " + t.litera;
+  const WYKRES = `<svg class="wykres" viewBox="0 0 52 30" aria-hidden="true"><polyline points="3,25 15,18 25,21 36,10 48,5"`
+    + ` fill="none" stroke="#43b987" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+    + `<circle cx="48" cy="5" r="2.8" fill="#43b987"/></svg>`;
+  // ekran główny: „Cześć, imię”, kafelek Aktualny plan, Performance tests i Poprzednie plany
   function rysujDom() {
-    const d = S.d, n = d.plan.tygodnie, w = String(S.wk), z = zCw();
-    $("dom").hidden = false; $("glowa").hidden = true; frame.hidden = true;
+    const d = S.d, n = d.plan.tygodnie, z = zCw(d);
+    pokaz("dom"); frame.hidden = true;
     const dzis = new Date(), dd = (x) => String(x).padStart(2, "0");
-    $("data").textContent = `${DNI[dzis.getDay()]} ${dd(dzis.getDate())}.${dd(dzis.getMonth() + 1)}`;
-    $("hej").textContent = d.plan.imie ? `Hej, ${d.plan.imie}` : "Hej";
-    $("dom_plan").textContent = d.plan.nazwa || "";
-    $("dom_tydz").textContent = `tydz. ${S.wk}/${n}`;
+    $("data").textContent = `${DNI[dzis.getDay()]} · ${dd(dzis.getDate())}.${dd(dzis.getMonth() + 1)}`;
+    $("hej").innerHTML = d.plan.imie ? `Cześć,<br>${esc(d.plan.imie)}` : "Cześć";
     const wszystkie = z.length * n;
     const zrobione = z.reduce((a, t) => a + t.done.filter((x) => +x >= 1 && +x <= n).length, 0);
-    const proc = wszystkie ? Math.round((100 * zrobione) / wszystkie) : 0;
-    $("postep_pas").style.width = proc + "%";
-    $("postep").setAttribute("aria-valuenow", String(proc));
+    const wk = pierwszyOtwarty(d), nast = z.find((t) => !t.done.includes(String(wk)));
+    const koniec = wszystkie > 0 && zrobione >= wszystkie, tok = wToku(d);
+    let seg = "";
+    for (let w = 1; w <= n; w++) seg += `<span class="sw${w === wk && !koniec ? " teraz" : ""}">`
+      + z.map((t) => `<i class="${t.done.includes(String(w)) ? "ok" : ""}"></i>`).join("") + `</span>`;
+    let h = `<button type="button" class="k" data-act="plan" id="kafel_plan">`
+      + `<span class="kg"><span class="et">Aktualny plan</span><span class="et">Week ${wk} / ${n}</span></span>`
+      + `<span class="kn">${esc(d.plan.nazwa || "Plan")}</span>`
+      + `<span class="seg" role="progressbar" aria-label="Postęp planu" aria-valuemin="0" aria-valuemax="${wszystkie}" aria-valuenow="${zrobione}">${seg}</span>`
+      + `<span class="kp"><span>${zrobione} z ${wszystkie} ${odmiana(wszystkie, "treningu", "treningów", "treningów")}</span>`
+      + (tok ? `<span>w toku: <b>${esc(tytul(d, tok.t, tok.wk))}</b></span>`
+        : koniec ? `<span><b>plan zrobiony</b></span>` : nast ? `<span>następny: <b>${esc(tytul(d, nast, wk))}</b></span>` : "") + `</span>`
+      + `<span class="cta">${tok ? "Wróć do treningu" : "Otwórz plan"}<i>→</i></span></button>`;
+    const pop = d.poprzednie || [], t = d.testy;
+    let male = "";
+    if (t) male += `<button type="button" class="k maly" data-act="testy" id="kafel_testy">`
+      + `<span class="gora">${WYKRES}<span class="strz" aria-hidden="true">›</span></span>`
+      + `<span class="tyt">Performance tests</span><span class="op">ostatni test ${esc(dm(t.ostatni))}</span></button>`;
+    if (pop.length) male += `<button type="button" class="k maly" data-act="plany" id="kafel_stare">`
+      + `<span class="gora"><span class="ile">${pop.length}</span><span class="strz" aria-hidden="true">›</span></span>`
+      + `<span class="tyt">Poprzednie plany</span><span class="op">ostatni: ${esc(pop[0].nazwa)}</span></button>`;
+    if (male) h += `<div class="dwa${t && pop.length ? "" : " jeden"}">${male}</div>`;
+    $("kafle").innerHTML = h;
+  }
+  function rysujPlany() {
+    pokaz("plany"); frame.hidden = true;
+    $("plist").innerHTML = (S.d.poprzednie || []).map((p) =>
+      `<button type="button" class="pwiersz" data-act="stary" data-v="${esc(p.id)}">`
+      + `<span class="tresc"><span class="n">${esc(p.nazwa)}</span><span class="op">`
+      + [p.okres, `${p.tygodnie} ${odmiana(p.tygodnie, "tydzień", "tygodnie", "tygodni")}`,
+         p.zrobione ? `${p.zrobione} ${odmiana(p.zrobione, "trening zrobiony", "treningi zrobione", "treningów zrobionych")}` : ""]
+        .filter(Boolean).map(esc).join(" · ")
+      + `</span></span><span class="strz" aria-hidden="true">›</span></button>`).join("");
+  }
+
+  // ── Performance tests: aktualny wynik, zmiana w % do poprzedniego testu, wykres w czasie ──
+  const liczba = (v, dec) => (v == null ? "—" : Number(v).toFixed(dec).replace(".", ","));
+  function zmiana(zm, kier) {
+    if (zm == null) return "";
+    const kl = !kier || !zm ? "" : (zm > 0) === (kier > 0) ? " plus" : " minus";
+    return `<span class="zm${kl}">${zm > 0 ? "+" : zm < 0 ? "−" : ""}${liczba(Math.abs(zm), 1)} %</span>`;
+  }
+  // mały wykres wyników w czasie (Filip 2026-12-24): kolejne dni testów od lewej,
+  // ostatni punkt pełny; tło pola jaśniejsze niż kafelek, żeby punkty się nie zlewały
+  function wykres(serie, dec) {
+    const dni = [...new Set(serie.flatMap((s) => s.pkt.map((p) => p.d)))].sort(), n = dni.length;
+    if (n < 2) return "";
+    const W = 320, H = 118, L = 16, R = 16, T = 24, B = 40;
+    const vs = serie.flatMap((s) => s.pkt.map((p) => p.v));
+    const lo = Math.min(...vs), zak = Math.max(...vs) - lo || 1;
+    const x = (d) => L + (W - L - R) * dni.indexOf(d) / (n - 1);
+    const y = (v) => T + (H - T - B) * (1 - (v - lo) / zak);
+    let h = `<svg class="wyk" viewBox="0 0 ${W} ${H}" role="img" aria-label="Wyniki w kolejnych testach">`
+      + `<rect class="wtlo" x="0" y="0" width="${W}" height="${H - 18}" rx="4"/>`;
+    serie.forEach((s, si) => {
+      const pk = s.pkt, ost = pk[pk.length - 1];
+      if (pk.length > 1) h += `<polyline points="${pk.map((p) => x(p.d).toFixed(1) + "," + y(p.v).toFixed(1)).join(" ")}"`
+        + ` fill="none" stroke="${s.kol}" stroke-opacity=".5" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+      // dwie serie (lewa/prawa): liczba tylko przy ostatnim punkcie — wyższa nad punktem, niższa pod
+      const inna = serie.length > 1 ? serie[1 - si].pkt[serie[1 - si].pkt.length - 1] : null;
+      const pod = !!inna && ost && (ost.v < inna.v || (ost.v === inna.v && si === 1));
+      pk.forEach((p, i) => {
+        const o = p === ost, cx = x(p.d), cy = y(p.v);
+        h += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${o ? 4.4 : 2.9}" fill="${o ? s.kol : "#1e2126"}" stroke="${s.kol}" stroke-width="1.6"/>`;
+        const opis = serie.length > 1 ? o : (pk.length <= 6 || o || i === 0);
+        // liczba pod punktem, gdy linia idzie stąd w górę (albo do ostatniego punktu schodzi z góry)
+        const dol = serie.length > 1 ? (o && pod) : (o ? (i > 0 && pk[i - 1].v > p.v) : (pk[i + 1].v > p.v));
+        if (opis) h += `<text class="wv${o ? " ost" : ""}" x="${cx.toFixed(1)}" y="${(cy + (dol ? 17 : -9)).toFixed(1)}"`
+          + ` text-anchor="${cx < 30 ? "start" : cx > W - 30 ? "end" : "middle"}"${serie.length > 1 ? ` fill="${s.kol}"` : ""}>${liczba(p.v, dec)}</text>`;
+      });
+    });
+    dni.forEach((d, i) => {
+      if (n <= 5 || i === 0 || i === n - 1) h += `<text class="wd" x="${x(d).toFixed(1)}" y="${H - 4}"`
+        + ` text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(dm(d))}</text>`;
+    });
+    return h + `</svg>`;
+  }
+  // osadzenie w tabeli (RSI, ASH): jeden wiersz z nazwami stref, strefa wyniku w swoim kolorze;
+  // przy lewej i prawej stronie w strefie stoi L / P
+  function strefy(m, gdzie) {
+    if (!(m.strefy || []).length || !gdzie.some((g) => g.s)) return "";
+    return `<div class="stf" role="group" aria-label="Strefa wyniku">` + m.strefy.map((z) => {
+      const tu = gdzie.filter((g) => g.s === z.n);
+      return `<span class="${tu.length ? "tu" : ""}"${tu.length ? ` style="--k:${esc(z.k)}"` : ""}>${esc(z.n)}`
+        + tu.filter((g) => g.kto).map((g) => `<b class="${g.kl}">${g.kto}</b>`).join("") + `</span>`;
+    }).join("") + `</div>`;
+  }
+  function htmlMetryka(m) {
+    const j = m.j ? `<small>${esc(m.j)}</small>` : "";
+    if (m.typ === "lp") {
+      const dni = [...new Set([...(m.L || []), ...(m.P || [])].map((p) => p.d))].sort(), ost = dni[dni.length - 1];
+      const w = (lista, d) => (lista || []).find((p) => p.d === d);
+      const strona = (kl, nazwa, p) => `<div><div class="str ${kl}">${nazwa}</div>`
+        + `<span class="mv">${p ? liczba(p.v, m.dec) : "—"}${p ? j : ""}</span>${p ? zmiana(p.zm, m.kier) : ""}</div>`;
+      return `<div class="met"><div class="mn">${esc(m.nazwa)}<span>${esc(dm(ost))}</span></div>`
+        + `<div class="lp">${strona("l", "Lewa", w(m.L, ost))}${strona("p", "Prawa", w(m.P, ost))}</div>`
+        + strefy(m, [{ s: (w(m.L, ost) || {}).s, kto: "L", kl: "l" }, { s: (w(m.P, ost) || {}).s, kto: "P", kl: "p" }])
+        + wykres([{ pkt: m.L || [], kol: "#8fbcff" }, { pkt: m.P || [], kol: "#f5a959" }].filter((s) => s.pkt.length), m.dec)
+        + `</div>`;
+    }
+    const p = m.pkt, o = p[p.length - 1];
+    return `<div class="met"><div class="mn">${esc(m.nazwa)}<span>${esc(dm(o.d))}</span></div>`
+      + `<div class="mw"><span class="mv">${liczba(o.v, m.dec)}${j}</span>${zmiana(o.zm, m.kier)}</div>`
+      + (o.dop ? `<div class="mdop">${esc(o.dop)}</div>` : "")
+      + strefy(m, [{ s: o.s }])
+      + wykres([{ pkt: p, kol: "#cfccc4" }], m.dec)
+      + (m.uw ? `<div class="muw">${esc(m.uw)}</div>` : "") + `</div>`;
+  }
+  function rysujTesty() {
+    const t = S.d.testy;
+    pokaz("testy"); frame.hidden = true;
+    $("tsub").textContent = t.ostatni ? `ostatni test ${dm(t.ostatni)}.${t.ostatni.slice(0, 4)} · zmiana do poprzedniego testu` : "";
+    $("tlista").innerHTML = t.testy.map((k) => `<div class="tblok"><div class="tgl"><b>${esc(k.test)}</b>`
+      + `<span>${esc(k.nazwa || "")}</span></div>`
+      + k.metryki.map(htmlMetryka).join("") + `</div>`).join("");
+  }
+
+  // w trakcie treningu i przy zakończeniu — samo ćwiczenie: bez przełącznika
+  // i bez drugiej strzałki „‹” (wraca się przyciskiem w ramce)
+  function ustawTryb() {
+    $("przel").hidden = !!S.tryb;
+    $("glowa").querySelector(".wroc").style.visibility = S.tryb ? "hidden" : "";
+    if (S.tryb) $("nietyg").hidden = true;
+  }
+  // plan: tygodnie i dni do przeklikania, pod spodem ćwiczenia dnia (ramka)
+  function rysujPlan() {
+    const d = P();
+    domyslny();
+    pokaz("planw"); frame.hidden = false;
+    const n = d.plan.tygodnie, w = String(S.wk), z = zCw(d);
+    const k = d.dane[`${S.sid}|${S.wk}`] || {}, st = k.status || {};
+    $("tyt").textContent = d.plan.nazwa || "Plan";
+    const zap = st.stan === "Zapisany";
+    $("sub").innerHTML = [st.tytul, `Week ${S.wk}`].filter(Boolean).map(esc).join(" · ")
+      + (st.stan ? ` · ${zap ? `<b id="badge">✓ zapisany${st.data ? " " + esc(st.data) : ""}</b>`
+        : `<span id="badge">${esc(st.stan.toLowerCase())}</span>`}` : "");
+    ustawTryb();
+    // podgląd przyszłego tygodnia: wpis poszedłby nie w ten tydzień, w którym zawodnik jest
+    const akt = pierwszyOtwarty(d), nt = $("nietyg");
+    nt.hidden = !!S.stary || !!S.tryb || !(S.wk > akt) || zap;
+    if (!nt.hidden) nt.innerHTML = `<span>Twój aktualny tydzień to Week ${akt}</span>`
+      + `<button type="button" data-act="wk" data-v="${akt}">Wróć do Week ${akt}</button>`;
     let h = "";
-    for (let t = 1; t <= n; t++) h += pill(`Week ${t}` + (tydzienZrobiony(t) ? " ✓" : ""), t === S.wk, "wk", t);
-    const tyg = $("tyg");
-    tyg.innerHTML = h;
-    tyg.style.gridTemplateColumns = `repeat(${Math.min(n, 4)},minmax(0,1fr))`;
+    for (let t = 1; t <= n; t++) h += `<button type="button" class="o${t === S.wk ? " akt" : ""}${tydzienZrobiony(d, t) ? " ok" : ""}"`
+      + ` data-act="wk" data-v="${t}" aria-pressed="${t === S.wk}" aria-label="Week ${t}${tydzienZrobiony(d, t) ? ", zrobiony" : ""}">Week ${t}</button>`;
+    $("tyg").innerHTML = h;
     $("dni").innerHTML = z.map((t) => {
-      const k = d.dane[`${t.id}|${S.wk}`] || {}, st = k.status || {}, karty = k.karty || [];
       const zrob = t.done.includes(w), toku = !zrob && t.started.includes(w);
-      const stan = (zrob ? "✓ " : "") + (st.stan || "") + (zrob && st.data ? " " + st.data : "");
-      const lista = karty.slice(0, 3).map((c) =>
-        `<span class="cw"><span class="n">${esc(c.exercise || "")}</span><span class="d mono">${esc(c.dawka || "")}</span></span>`).join("");
-      const reszta = karty.length - 3;
-      return `<button type="button" class="dzien${zrob ? " zrobiony" : ""}" data-act="dzien" data-v="${esc(t.id)}">`
-        + `<span class="gora"><span class="ds${toku ? " toku" : ""}">${esc(stan)}</span>`
-        + `<span class="ile mono">${karty.length} ${cwiczen(karty.length)}</span></span>`
-        + `<span class="dt">${esc(st.tytul || "Trening " + t.litera)}</span>`
-        + `<span class="lista">${lista}</span>`
-        + (reszta > 0 ? `<span class="wiecej">+ ${reszta} ${cwiczen(reszta)}</span>` : "")
-        + `<span class="cta">${zrob ? "Zobacz trening" : "Otwórz trening"}</span></button>`;
+      return `<button type="button" class="o${t.id === S.sid ? " akt" : ""}${zrob ? " ok" : toku ? " toku" : ""}" data-act="dz"`
+        + ` data-v="${esc(t.id)}" aria-pressed="${t.id === S.sid}"`
+        + ` aria-label="${esc(tytul(d, t, S.wk))}${zrob ? ", zrobiony" : toku ? ", w toku" : ""}">Day ${esc(t.litera)}</button>`;
     }).join("");
   }
-  const DNI = ["Niedziela", "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota"];
-  function cwiczen(n) {
-    const j = n % 10, d = n % 100;
-    return n === 1 ? "ćwiczenie" : (j >= 2 && j <= 4 && !(d >= 12 && d <= 14)) ? "ćwiczenia" : "ćwiczeń";
-  }
-  // kafelek → plan dnia; „‹” albo gest Wstecz → widok główny. Po zapisie, który
-  // domknął tydzień, widok główny sam przechodzi na następny tydzień.
-  function otworzDzien(sid) {
-    S.sid = sid; S.widok = "dzien";
-    try { history.pushState({ aph: "dzien", sid, wk: S.wk }, ""); } catch (e) { /* bez historii */ }
+
+  // ── przejścia (z gestem Wstecz) ──
+  function stan(o) { try { history.pushState(o, ""); } catch (e) { /* bez historii */ } }
+  function otworzPlan() {
+    const d = S.d, tok = wToku(d), o = S.ostatni || (tok && { sid: tok.t.id, wk: tok.wk });
+    S.stary = null; S.wk = null; S.sid = null; S.widok = "plan";
+    // niedokończony trening z wpisami w telefonie — wracam do niego
+    if (o && d.treningi.some((t) => t.id === o.sid && !t.done.includes(String(o.wk)))) { S.sid = o.sid; S.wk = o.wk; }
+    domyslny();
+    stan({ aph: "plan", stary: "", sid: S.sid, wk: S.wk });
     rysuj(); window.scrollTo(0, 0);
   }
-  function doDomu(zHistorii) {
-    if (!zHistorii && history.state && history.state.aph === "dzien") { history.back(); return; }
-    S.widok = "dom";
-    if (S.d && tydzienZrobiony(S.wk) && (S.zapisano || !S.wkReczny)) S.wk = pierwszyOtwarty();
-    S.zapisano = false;
+  function otworzWidok(w) {
+    S.widok = w; stan({ aph: w });
     rysuj(); window.scrollTo(0, 0);
   }
-  function zHistorii() {
-    const st = history.state;
-    return S.d && st && st.aph === "dzien" && S.d.treningi.some((t) => t.id === st.sid) ? st : null;
+  async function otworzStary(id, zHistorii) {
+    try { S.stary = await pobierzStary(id); } catch (e) {
+      S.stary = null; S.widok = "plany"; rysuj();
+      const ban = $("baner");
+      ban.hidden = false; ban.className = "baner siec";
+      ban.textContent = "Nie mogę teraz wczytać tego planu — spróbuj za chwilę.";
+      return;
+    }
+    S.wk = 1; S.sid = null; S.widok = "plan";
+    domyslny();
+    if (!zHistorii) stan({ aph: "plan", stary: id });
+    rysuj(); window.scrollTo(0, 0);
   }
-  window.addEventListener("popstate", () => {
-    const st = zHistorii();
-    if (st) { S.sid = st.sid; S.wk = st.wk || S.wk; S.widok = "dzien"; rysuj(); }
-    else if (S.widok === "dzien") doDomu(true);
-  });
+  function wroc() {
+    if (history.state && history.state.aph) { history.back(); return; }
+    doWidoku(null);
+  }
+  function doWidoku(st) {
+    S.tryb = "";
+    if (st && st.aph === "plan" && st.stary && S.d) { S.widok = "plany"; otworzStary(st.stary, true); return; }
+    S.stary = null;
+    if (st && st.aph === "plan" && S.d) { S.widok = "plan"; S.wk = st.wk || null; S.sid = st.sid || null; domyslny(); }
+    else if (st && (st.aph === "plany" || st.aph === "testy") && S.d) S.widok = st.aph;
+    else S.widok = "dom";
+    rysuj(); window.scrollTo(0, 0);
+  }
+  window.addEventListener("popstate", () => doWidoku(history.state));
+  // wybrany tydzień i dzień zostają w historii — przeładowanie w trakcie treningu wraca w to samo miejsce
+  function zapiszWybor() {
+    try {
+      if (S.widok === "plan" && !S.stary && history.state && history.state.aph === "plan")
+        history.replaceState(Object.assign({}, history.state, { sid: S.sid, wk: S.wk }), "");
+    } catch (e) { /* bez historii */ }
+  }
+
   // host Streamlita dla komponentu: args jak _render_zawodnik_panel + ack z ostatniego zapisu
   function wyslijRender() {
     if (!S.gotowy || !frame.contentWindow) return;
-    const d = S.d, k = d && d.dane[`${S.sid}|${S.wk}`];
+    const d = P(), k = d && S.widok === "plan" && d.dane[`${S.sid}|${S.wk}`];
     const args = Object.assign(
       k ? Object.assign({}, k) : { ctx: null, sekcje: [], karty: [], status: {} },
-      { rola: "zawodnik", ack: [], odrzucone: [], blad: "" },
-      d ? { kolejka: d.kolejka } : {}, S.wynik || {});
+      { rola: "zawodnik", motyw: "ciemny", podglad: !!S.stary || PODGLAD, ack: [], odrzucone: [], blad: "" },
+      S.d ? { kolejka: S.d.kolejka } : {}, S.wynik || {});
     S.wynik = null;
     frame.contentWindow.postMessage({ type: "streamlit:render", args, disabled: S.offline }, "*");
   }
 
   // ── zdarzenia ──
+  // drugie stuknięcie zaraz po zmianie widoku nic nie robi, także gdy pierwsze było w ramce
+  // („‹ Wróć do treningu” dwa razy przerzucało do Week 1) — jak w panel.html (2026-12-24)
+  for (const z of ["touchend", "mousedown", "click"]) document.addEventListener(z, (ev) => {
+    if (Math.abs(Date.now() - (window.__aphWidok || 0)) >= 400 || (z === "click" && !ev.detail)) return;
+    if (ev.cancelable) ev.preventDefault();
+    ev.stopImmediatePropagation();
+  }, { capture: true, passive: false });
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const a = b.dataset.act;
-    if (a === "wk") { S.wk = +b.dataset.v; S.wkReczny = true; rysuj(); }
-    else if (a === "dzien") otworzDzien(b.dataset.v);
-    else if (a === "dom") doDomu(false);
-    else if (a === "ponow") start();
+    if (["plan", "plany", "testy", "stary", "wroc"].includes(a) || b.closest("#nietyg")) window.__aphWidok = Date.now();
+    if (a === "wk") { S.wk = +b.dataset.v; zapiszWybor(); rysuj(); }
+    else if (a === "dz") { S.sid = b.dataset.v; zapiszWybor(); rysuj(); }
+    else if (a === "plan") otworzPlan();
+    else if (a === "plany" || a === "testy") otworzWidok(a);
+    else if (a === "stary") otworzStary(b.dataset.v, false);
+    else if (a === "wroc") wroc();
+    else if (a === "ponow") odswiez();
   });
   let kolejkaOps = Promise.resolve();
   async function obsluz(v) {
     if (v.wybor) ustawWybor(v.wybor);
+    if (S.stary || PODGLAD) { rysuj(); return; }  // stary plan i podgląd trenera: tylko do obejrzenia
     const ops = Array.isArray(v.ops) ? v.ops : [];
     try {
       if (ops.length) await wyslij(ops); else await pobierz();
-    } catch (e) { S.offline = true; }
+    } catch (e) { if (S.d && !ops.length) S.zPamieci = true; S.offline = true; }
     rysuj();
   }
   window.addEventListener("message", (ev) => {
     if (ev.source !== frame.contentWindow) return;
     const m = ev.data || {};
+    if (m.type === "aph:tryb") { S.tryb = m.tryb || ""; if (S.widok === "plan" && P()) rysujPlan(); return; }
     if (!m.isStreamlitMessage) return;
     if (m.type === "streamlit:componentReady") { S.gotowy = true; rysuj(); }
     else if (m.type === "streamlit:setFrameHeight") frame.style.height = Math.max(0, +m.height || 0) + "px";
@@ -302,12 +639,21 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   frame.src = "panel.html";
   async function start() {
     if (!TOKEN) { rysuj(); return; }
-    try { await pobierz(); } catch (e) { S.blad = "siec"; S.offline = true; }
-    const st = zHistorii();   // przeładowanie w trakcie treningu: zostaje plan dnia
-    if (st) { S.sid = st.sid; S.wk = st.wk || S.wk; S.widok = "dzien"; }
-    rysuj();
+    // najpierw plan z pamięci telefonu (od razu na ekranie), potem świeży z sieci
+    const pam = zPamieci();
+    if (pam) { S.d = pam; doWidoku(history.state); } else rysuj();
+    try { await pobierz(); } catch (e) {
+      if (S.d) S.zPamieci = true; else S.blad = "siec";
+      S.offline = true;
+    }
+    if (pam && S.d) rysuj(); else doWidoku(history.state);
   }
   start();
+  // strona i komponent zostają w telefonie — link otwiera się także bez zasięgu
+  if ("serviceWorker" in navigator && !PODGLAD
+      && (location.protocol === "https:" || /^(127\.0\.0\.1|localhost)$/.test(location.hostname))) {
+    try { navigator.serviceWorker.register("/sw.js").catch(() => {}); } catch (e) { /* stara przeglądarka */ }
+  }
 })();
 </script>
 </body>

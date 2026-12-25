@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<title>Podgląd planu</title>
+<script>
+// Podgląd trenera z aplikacji (przycisk „Telefon” w planie): ta sama strona
+// zawodnika, ale tylko do obejrzenia — nic się nie zapisuje. Osobny adres
+// celowo: wcześniejsza wersja strony nie znała „podglad=1” i zapisałaby wpisy
+// trenera jako wpisy zawodnika; tu stara wersja po prostu nie ma tej strony.
+const q = new URLSearchParams(location.search);
+q.set("podglad", "1");
+location.replace("/?" + q.toString());
+</script>
+</head>
+<body style="margin:0;background:#0f1011"></body>
+</html>

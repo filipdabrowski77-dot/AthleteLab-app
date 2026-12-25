@@ -44,6 +44,7 @@ import threading
 import uuid
 from datetime import date, timedelta
 
+from .dyktando import TYLKO_DZIEN
 from .library import LIBRARY_DIR
 
 PLANS_PATH = LIBRARY_DIR / "training_plans.json"
@@ -60,7 +61,9 @@ _STORE_KEY = "training_plans"
 # Telefon zawodnika i panel trenera piszą do tego samego klucza. Bez scalania
 # zapis trenera cofał serie odklikane w międzyczasie na telefonie — a tego
 # trener nie odtworzy, bo sam tego nie wpisywał (audyt 2026-09-20).
-_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date")
+# ocena_weeks / uwaga_weeks: ocena ciężkości sesji 1–10 i uwaga zawodnika
+# z „Zakończ trening” na telefonie (Filip 2026-12-24)
+_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date", "ocena_weeks", "uwaga_weeks")
 # snapshot pól wykonania sprzed moich zmian — osobno dla każdego wątku.
 # Telefon zawodnika i panel trenera to wątki JEDNEGO procesu Streamlit;
 # wspólny słownik nadpisywał odczyt panelu w trakcie zapisu z telefonu
@@ -408,6 +411,17 @@ def week_params(it: dict, wk: int) -> dict:
     return {}
 
 
+def poza_tygodniem(it: dict, wk: int) -> bool:
+    """Kreska w komórce tygodnia („-”) = ćwiczenia w tym tygodniu nie ma
+    (Filip 2026-12-24: usunąć / dodać ćwiczenie na dany tydzień). Dziedziczy
+    się jak dawka: kreska w W3 obowiązuje też w W4, aż trener wpisze dawkę.
+    Tydzień, w którym są już wpisy wykonania, zostaje widoczny."""
+    p = week_params(it, wk)
+    if str(p.get("sets_n") or "").strip() or str(p.get("reps") or "").strip() not in ("-", "—", "–"):
+        return False
+    return not any(p.get(k) for k in _EXEC_FIELDS)
+
+
 # ── wykonanie treningu przez zawodnika (telefon) ──────────────────────────
 SERIA_OK, SERIA_SKIP = "ok", "skip"
 
@@ -619,6 +633,31 @@ def oznacz_koniec(plan: dict, sess_id: str, wk: int, dzien: str = "") -> dict:
     return plan
 
 
+def ustaw_ocene(plan: dict, sess_id: str, wk: int, ocena=None, uwaga=None) -> dict:
+    """Ocena ciężkości sesji (1–10) i uwaga zawodnika z ekranu „Zakończ
+    trening”. None = pola nie ruszam (stary telefon, ponowienie bez oceny);
+    pusta uwaga kasuje poprzednią. Ocena spoza 1–10 jest pomijana."""
+    sess = next((s for s in ensure_sessions(plan) if s["id"] == sess_id), None)
+    if sess is None:
+        return plan
+    try:
+        o = int(ocena) if ocena is not None and str(ocena).strip() != "" else None
+    except (TypeError, ValueError):
+        o = None
+    if o is not None and 1 <= o <= 10:
+        sess.setdefault("ocena_weeks", {})[str(wk)] = o
+    if uwaga is not None:
+        u = str(uwaga).strip()[:500]
+        uw = sess.setdefault("uwaga_weeks", {})
+        if u:
+            uw[str(wk)] = u
+        else:
+            uw.pop(str(wk), None)
+            if not uw:
+                sess.pop("uwaga_weeks", None)
+    return plan
+
+
 def _data_z_telefonu(dzien: str) -> str:
     """Data RRRR-MM-DD z telefonu, jeśli wiarygodna (ostatnie 14 dni, nie
     później niż jutro — strefa czasowa telefonu), inaczej dzisiejsza."""
@@ -709,7 +748,74 @@ def _znajdz_item(sess: dict, item_i: int, exercise: str) -> int:
     if 0 <= item_i < len(items) and (not nazwa or _nazwa(items[item_i]) == nazwa):
         return item_i
     pasujace = [j for j, x in enumerate(items) if nazwa and _nazwa(x) == nazwa]
-    return min(pasujace, key=lambda j: abs(j - item_i)) if pasujace else -1
+    if not pasujace:            # ćwiczenie dostało w międzyczasie nową nazwę
+        dawne = [j for j, x in enumerate(items) if nazwa
+                 and nazwa in [str(b).strip().lower() for b in (x.get("bylo") or [])]]
+        return dawne[0] if len(dawne) == 1 else -1
+    return min(pasujace, key=lambda j: abs(j - item_i))
+
+
+def zapamietaj_nazwe(it: dict, stara: str) -> None:
+    """Ćwiczenie zmieniło nazwę ze `stara`. Telefon może mieć niewysłane wpisy
+    pod starą — po `bylo` trafiają do tego ćwiczenia, a nie do sąsiada, który
+    stanął pod jego numerem (2026-12-24)."""
+    stara, nowa = (stara or "").strip(), (it.get("exercise") or "").strip().lower()
+    bylo = [b for b in (it.get("bylo") or [])
+            if str(b).strip().lower() not in (nowa, stara.lower())]
+    if stara and stara.lower() != nowa:
+        bylo.append(stara)
+    if bylo:
+        it["bylo"] = bylo[-5:]
+    else:
+        it.pop("bylo", None)
+
+
+def dopasuj_wiersze(wiersze: list[dict], stare: list[dict],
+                    archiwum: list[dict]) -> list:
+    """Czyje wyniki dostaje każdy wiersz edytora: pozycja zapisanego treningu
+    (albo z `removed_items`) lub None. Jedna pozycja najwyżej raz.
+
+    `_zr` = [indeks, nazwa] pozycji, z której wiersz powstał. Po kolei:
+    ta sama nazwa co w źródle → ta sama nazwa co inna wolna pozycja (zamiana dwóch
+    ćwiczeń nazwami: wyniki idą za ćwiczeniem) → zmieniona nazwa wiersza (wyniki
+    zostają, jak przy zamianie na siłowni) → ćwiczenie z archiwum (2026-12-24)."""
+    def _n(x) -> str:
+        return str(x or "").strip().lower()
+
+    wynik: list = [None] * len(wiersze)
+    wolne = list(range(len(stare)))
+    zr = [w.get("_zr") or [None, ""] for w in wiersze]
+
+    def _wez(pos: int, pasuje: list) -> None:
+        if wynik[pos] is None and pasuje:
+            blisko = zr[pos][0] if isinstance(zr[pos][0], int) else pos
+            j = min(pasuje, key=lambda x: abs(x - blisko))
+            wolne.remove(j)
+            wynik[pos] = stare[j]
+
+    def _pod_nazwa(nazwa) -> list:
+        return [j for j in wolne if _n(nazwa) and _n(stare[j].get("exercise")) == _n(nazwa)]
+
+    bez_zmian = [i for i, w in enumerate(wiersze) if _n(w.get("exercise")) == _n(zr[i][1])]
+    for i in bez_zmian:                       # najpierw dokładne miejsce, potem najbliższe
+        _wez(i, [j for j in _pod_nazwa(zr[i][1]) if j == zr[i][0]])
+    for i in bez_zmian:
+        _wez(i, _pod_nazwa(zr[i][1]))
+    for i, w in enumerate(wiersze):
+        _wez(i, _pod_nazwa(w.get("exercise")))
+    for i in range(len(wiersze)):
+        _wez(i, _pod_nazwa(zr[i][1]) or [
+            j for j in wolne if _n(zr[i][1])
+            and _n(zr[i][1]) in [_n(b) for b in (stare[j].get("bylo") or [])]])
+    z_arch = list(archiwum)
+    for i, w in enumerate(wiersze):
+        for nazwa in (w.get("exercise"), zr[i][1]):
+            o = next((x for x in reversed(z_arch) if _n(nazwa)
+                      and _n(x.get("exercise")) == _n(nazwa)), None)
+            if wynik[i] is None and o is not None:
+                z_arch = [x for x in z_arch if x is not o]
+                wynik[i] = o
+    return wynik
 
 
 def usun_cwiczenie(plan: dict, sess_id: str, item_i: int, exercise: str = "") -> bool:
@@ -768,7 +874,8 @@ def zamien_cwiczenie(plan: dict, sess_id: str, item_i: int, exercise: str,
         # uwagi z planu („do przepalenia”) opisywały stare ćwiczenie — zawodnik
         # widział je przy nowym (e2e 2026-10-06); notatka z sesji zostaje w weeks
         it["note"] = ""
-    it["exercise"] = nazwa
+    stara, it["exercise"] = it.get("exercise") or "", nazwa
+    zapamietaj_nazwe(it, stara)
     if (dawka or "").strip():
         params = dict(week_params(it, wk))
         params.update(rozpiska_z_tekstu(dawka, params))
@@ -944,20 +1051,42 @@ def apply_grid(old_items: list[dict], section: str, grid_rows: list[dict],
 
 def normalize_slots(items: list[dict]) -> list[dict]:
     """Litera przy numerze tylko gdy grupa ma ≥2 ćwiczenia (reguła Filipa):
-    samotne „3a" → „3"; para „1a"+„1b" zostaje bez zmian. Grupy liczone
+    samotne „3a" → „3"; para „1a"+„1b" zostaje bez zmian. Para z jedną literą
+    („1" + dopisane „1b") dostaje brakującą: „1a" + „1b". Grupy liczone
     osobno w każdej sekcji. Modyfikuje i zwraca tę samą listę."""
-    counts: dict[tuple, int] = {}
+    grupy: dict[tuple, list] = {}
     for it in items:
-        m = re.match(r"^\s*(\d+)\s*[a-hA-H]?\s*$", str(it.get("slot") or ""))
+        m = re.match(r"^\s*(\d+)\s*([a-hA-H]?)\s*$", str(it.get("slot") or ""))
         if m:
-            key = (it.get("section", ""), m.group(1))
-            counts[key] = counts.get(key, 0) + 1
-    for it in items:
-        slot = str(it.get("slot") or "")
-        m = re.match(r"^\s*(\d+)\s*[a-hA-H]\s*$", slot)
-        if m and counts.get((it.get("section", ""), m.group(1)), 0) == 1:
-            it["slot"] = m.group(1)
+            grupy.setdefault((it.get("section", ""), m.group(1)), []).append(
+                (it, m.group(2).lower()))
+    for (_, nr), grupa in grupy.items():
+        litery = [lit for _, lit in grupa]
+        for it, lit in grupa:
+            if len(grupa) == 1:
+                if lit:
+                    it["slot"] = nr
+            elif not lit and litery.count("") == 1:
+                it["slot"] = nr + next((x for x in "abcdefgh" if x not in litery), "")
     return items
+
+
+def litera_treningu(s: dict, i: int) -> str:
+    """Tytuł z jedną literą jest literą treningu — sam „B" w planie
+    pokazywał się jako „A · B" (2026-09-30), a plan z samym „Dzień B"
+    jako „Day A" (2026-12-24)."""
+    m = TYLKO_DZIEN.fullmatch((s.get("title") or "").strip().upper())
+    return m.group(1) if m else (chr(ord("A") + i) if i < 26 else str(i + 1))
+
+
+def nazwa_dnia(s: dict, i: int) -> str:
+    """Nazwa treningu na ekranie i w wydrukach: „Day B” (Filip 2026-12-24: „Day A,
+    Day B, Day C”), z dopiskiem trenera „Day B · Week 3”; własny tytuł („Main
+    lower”) zostaje dosłownie."""
+    t = (s.get("title") or "").strip()
+    if not t or TYLKO_DZIEN.fullmatch(t.upper()):
+        return f"Day {litera_treningu(s, i)}"
+    return re.sub(r"^(?:Trening|Dzień) (?=[A-Z] )", "Day ", t)
 
 
 def item_has_content(it: dict) -> bool:
@@ -972,7 +1101,7 @@ def item_has_content(it: dict) -> bool:
 
 
 def next_block_name(name: str) -> str:
-    """'GPP blok 2' → 'GPP blok 3'; 'Ola Mraz 1.0' → 'Ola Mraz 2.0' (system
+    """'GPP blok 2' → 'GPP blok 3'; 'Jan Testowy 1.0' → 'Jan Testowy 2.0' (system
     wersji Filipa — dawało „1.1”, test linku 2026-10-09); bez liczby na
     końcu → dopisz ' 2'."""
     import re as _re
@@ -1139,6 +1268,17 @@ def ensure_sessions(plan: dict) -> list[dict]:
             if (w or {}).get("title") or (w or {}).get("items")
         ]
     return plan["sessions"]
+
+
+def tydzien_treningu(plan: dict, sess: dict, on: date | None = None) -> int:
+    """Tydzień do wydruku: pierwszy, w którym ten trening nie jest zakończony (jak
+    w linku zawodnika), a gdy nikt go nie odhacza — z daty, w granicach planu."""
+    n = max(int(plan.get("weeks") or 1), 1)
+    zrobione = sess.get("done_weeks") or {}
+    if zrobione:
+        return next((w for w in range(1, n + 1) if str(w) not in zrobione), n)
+    koniec = plan_end(plan)
+    return current_week(plan, on) or (n if koniec and (on or date.today()) > koniec else 1)
 
 
 def current_week(plan: dict, on: date | None = None) -> int | None:

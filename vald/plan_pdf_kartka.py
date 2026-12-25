@@ -30,8 +30,11 @@ from reportlab.platypus import (BaseDocTemplate, Flowable, Frame, Image,
                                 PageTemplate, Paragraph, Spacer, Table,
                                 TableStyle)
 
+from reportlab.platypus.doctemplate import LayoutError
+
 from .plan_pdf_adapter import _kap, _txt
-from .training import ensure_sessions, normalize_slots, week_params
+from .training import (ensure_sessions, normalize_slots, poza_tygodniem,
+                       tydzien_treningu, week_params)
 
 # ── font z polskimi znakami: ta sama rodzina co zielony szablon ─────────
 # (Arial → Liberation → DejaVu). Własna pętla szukała tylko Ariala w
@@ -115,6 +118,23 @@ class _PionowyNapis(Flowable):
         c.restoreState()
 
 
+def _na_tydzien(it: dict, wk: int) -> dict:
+    """Pozycja z dawką drukowanego tygodnia jako jedyną — reszta kartki czyta ją
+    pod „1”. Drukowała zawsze Week 1, także w trzecim tygodniu planu (2026-12-24).
+    Przerwę wpisuje się raz, przy pierwszym tygodniu."""
+    p = week_params(it, wk)
+    return {**it, "weeks": {"1": {**p, "rest": p.get("rest")
+                                  or week_params(it, 1).get("rest", "")}}}
+
+
+def _uwagi(it: dict) -> str:
+    """Tempo i uwagi jednym dopiskiem (tempa na kartce nie było — 2026-12-24)."""
+    tempo = str(it.get("tempo") or "").strip()
+    if re.fullmatch(r"[\dxX]+(\s*[-/]\s*[\dxX]+)+", tempo):      # „4-0-1” samo nic nie mówi
+        tempo = f"tempo {tempo}"
+    return ", ".join(x for x in (tempo, str(it.get("note") or "").strip()) if x)
+
+
 def _serie_z_dawki(it: dict) -> tuple[list, str]:
     """(wiersze siatki, dopisek) — wiersze to (etykieta, RP, KG).
     Etykiety R1/R2 dla rozgrzewkowych z uwagi, potem rzymskie serie."""
@@ -122,7 +142,7 @@ def _serie_z_dawki(it: dict) -> tuple[list, str]:
     sets_n = str(p.get("sets_n") or "").strip()
     reps = str(p.get("reps") or "").strip()
     intent = str(p.get("intent") or "").strip()
-    nota = str(it.get("note") or "").strip()
+    nota = _uwagi(it)
 
     # bez wierszy rozgrzewkowych R1/R2 (Filip 2026-08-24) — jeśli uwaga
     # niesie rozgrzewkową serię, ląduje jako pierwsza seria robocza
@@ -210,13 +230,21 @@ def _serie_z_dawki(it: dict) -> tuple[list, str]:
     return wiersze, dopisek
 
 
+def _dawka(it: dict) -> str:
+    """Dawka jednym tekstem. W `intent` siedzi RPE i dalsze serie
+    („1 x 5 @ rpe 7 + 2x7 (-20%)”) — bez niego zostawało samo „1 x 5”."""
+    p = week_params(it, 1)
+    s_, r_ = str(p.get("sets_n") or ""), str(p.get("reps") or "")
+    d = f"{s_} x {r_}" if s_ and r_ else (r_ or s_)
+    return f"{d} @ {p['intent']}" if d and p.get("intent") else d
+
+
 def _pasek_cwiczenia(it: dict, szer: float):
     """Samotna pozycja z dawką opisową (np. AirBike „30 sek max") —
     jedna linijka zamiast całej siatki, żeby nie zżerać kartki."""
     p = week_params(it, 1)
-    s_, r_ = str(p.get("sets_n") or ""), str(p.get("reps") or "")
-    dawka = f"{s_} x {r_}" if s_ and r_ else (r_ or s_)
-    uw = _txt(it.get("note") or "")
+    dawka = _dawka(it)
+    uw = _txt(_uwagi(it))
     rest = _txt(p.get("rest") or "")
     prawa = ", ".join(x for x in (uw, f"przerwa {rest}" if rest else "") if x)
     t = Table([[Paragraph(_kap(_txt(it.get("exercise") or "")),
@@ -351,9 +379,7 @@ def _kolumna_prep(items: list, szer: float, tytul: str = "MOVEMENT PREP",
     _e = ety or _ETY["pl"]
     dane = [[Paragraph(tytul, s_hdr), Paragraph("", s_hdr)]]
     for it in items:
-        p = week_params(it, 1)
-        s_, r_ = str(p.get("sets_n") or ""), str(p.get("reps") or "")
-        dawka = f"{s_} x {r_}" if s_ and r_ else (r_ or s_)
+        dawka = _dawka(it)
         uw = _txt(it.get("note") or "")
         if uw:
             dawka = f"{dawka}, {uw}" if dawka else uw
@@ -431,8 +457,14 @@ def build_plan_pdf_kartka(plan: dict) -> bytes:
     Plan z kluczem lang="en" dostaje angielskie etykiety.
     Wysokość wiersza schodzi w dół, dopóki wszystko nie zmieści się
     na jednej stronie (dopisek potrafi zająć dwie linie)."""
+    _b = None
     for _skala in (1.0, 0.88, 0.78, 0.68, 0.60, 0.52):
-        _b, _stron = _zbuduj(plan, _skala)
+        try:
+            _b, _stron = _zbuduj(plan, _skala)
+        except LayoutError:      # tabela wyższa niż strona — mniejsza skala, nie awaria
+            if _skala == 0.52 and _b is None:
+                raise
+            continue
         if _stron <= len(ensure_sessions(plan) or [1]):
             return _b
     return _b
@@ -459,8 +491,10 @@ def _zbuduj(plan: dict, skala: float = 1.0) -> tuple[bytes, int]:
 
         el = []
         for si, sess in enumerate(sessions):
-            items = normalize_slots([dict(it)
-                                     for it in (sess.get("items") or [])])
+            wk = tydzien_treningu(plan, sess)
+            items = normalize_slots([_na_tydzien(it, wk)
+                                     for it in (sess.get("items") or [])
+                                     if not poza_tygodniem(it, wk)])
             prep = _sec_items(items, "Prep")
             prep2 = _sec_items(items, "Prep 2")
             cond = _sec_items(items, "Conditioning")
@@ -473,6 +507,8 @@ def _zbuduj(plan: dict, skala: float = 1.0) -> tuple[bytes, int]:
             _sd = str(plan.get("start_date") or "")
             data_txt = (f"{_sd[8:10]}.{_sd[5:7]}.{_sd[:4]}"
                         if len(_sd) >= 10 else "")
+            if int(plan.get("weeks") or 1) > 1:      # data = start planu, więc obok tydzień z kartki
+                data_txt = f"Week {wk}" + (f" · start {data_txt}" if data_txt else "")
             # lewa strona pusta — nazwa treningu i zawodnik wypadły
             # (Filip 2026-08-24); zawodnik stoi teraz nad datą po prawej
             lewo_n = ""

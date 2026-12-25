@@ -20,36 +20,39 @@ NARZEDZIA = [
     {"id": "nz-gojenie", "tytul": "Tissue healing timelines"},
     {"id": "nz-izometria", "tytul": "Isometric loading prescription table"},
     {"id": "nz-1rm", "tytul": "%1RM · poziomy wysiłku · Prilepin"},
-    {"id": "nz-vbt", "tytul": "Vitruve VBT chart"},
-    {"id": "nz-strefy", "tytul": "Velocity Zones"},
+    # tabela Vitruve i Velocity Zones w jednym narzędziu, jedno pod drugim (Filip 2026-12-24)
+    {"id": "nz-vbt", "tytul": "VBT chart"},
     {"id": "nz-jordan", "tytul": "Matt Jordan · Loading parameters"},
     {"id": "nz-energia", "tytul": "Matt Jordan · Energy system"},
 ]
 
 _CSS = """<style>
-.nz{font-family:Archivo,system-ui,-apple-system,sans-serif;color:#1c1b18;
-  --ink:#1c1b18;--dim:#6f6b61;--mute:#8a867c;--line:#e6e3db;--hair:#f0eee8}
+.nz{font-family:Archivo,system-ui,-apple-system,sans-serif;color:var(--ink);
+  --ink:#1c1b18;--dim:#6f6b61;--mute:#8a867c;--line:#e6e3db;--hair:#f0eee8;
+  --ink2:#3c3a33;--slaby:#b8b4aa;--karta:#fff;--glowa:#faf9f6;--bok:#f2f1ec;
+  --pril:#fdf6e3;--rm1:#fbf1cf;--rm1g:#f3d77a;--rm1t:#1c1b18;--hm:#1c1b18;--v:#3f3d8f;--vl:#d6d4e8}
 .nz *{box-sizing:border-box}
 .nz h2{font-family:'Archivo Black',Archivo,sans-serif;font-size:clamp(18px,2vw,24px);
   letter-spacing:-.02em;line-height:1.1;margin:0 0 2px}
 .nz .pod{font-size:13px;color:var(--dim);margin:0 0 10px}
 .nz .ramka{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);
-  border-radius:14px;background:#fff}
+  border-radius:14px;background:var(--karta)}
 .nz .zrodlo{font-size:11.5px;color:var(--mute);margin:8px 0 0}
+.nz h3{font-family:'Archivo Black',Archivo,sans-serif;font-size:15px;letter-spacing:-.01em;margin:18px 0 8px}
 .nz table{border-collapse:separate;border-spacing:0;width:100%}
 .nz th,.nz td{font-variant-numeric:tabular-nums}
 /* gojenie tkanek */
 .nz .gt{min-width:860px}
 .nz .gt-wiersz{display:grid;grid-template-columns:170px repeat(9,minmax(0,1fr));border-bottom:1px solid var(--hair)}
 .nz .gt-wiersz:last-child{border-bottom:0}
-.nz .gt-glowa{background:#faf9f6}
+.nz .gt-glowa{background:var(--glowa)}
 .nz .gt-glowa div{padding:7px 4px;font-size:10.5px;font-weight:700;letter-spacing:.04em;
   text-transform:uppercase;color:var(--dim);text-align:center;border-left:1px solid var(--hair)}
 .nz .gt-glowa div:first-child{text-align:left;padding-left:16px;border-left:0}
 .nz .gt-nazwa{display:flex;align-items:center;gap:8px;padding:3px 10px 3px 14px;
-  font-size:13px;font-weight:700;position:sticky;left:0;z-index:2;background:#fff;
+  font-size:13px;font-weight:700;position:sticky;left:0;z-index:2;background:var(--karta);
   box-shadow:1px 0 0 var(--hair)}
-.nz .gt-glowa div:first-child{position:sticky;left:0;z-index:2;background:#faf9f6;box-shadow:1px 0 0 var(--hair)}
+.nz .gt-glowa div:first-child{position:sticky;left:0;z-index:2;background:var(--glowa);box-shadow:1px 0 0 var(--hair)}
 /* telefon: węższa kolumna nazw (przyklejona przy przewijaniu osi) */
 @media (max-width:600px){
   .nz .gt{min-width:780px}
@@ -63,24 +66,24 @@ _CSS = """<style>
   background-image:repeating-linear-gradient(90deg,transparent 0,transparent calc(100%/9 - 1px),var(--hair) calc(100%/9 - 1px),var(--hair) calc(100%/9))}
 .nz .gt-pas{height:18px;margin:0 3px;border-radius:5px;display:flex;align-items:center;
   padding:0 7px;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:visible;
-  border-left:3px solid var(--k);background:color-mix(in srgb,var(--k) var(--s),#fff)}
+  border-left:3px solid var(--k);background:color-mix(in srgb,var(--k) var(--s),var(--karta))}
 .nz .gt-pas b{font-weight:800;margin-right:5px}
 .nz .czynniki{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:10px}
-.nz .czynnik{border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:#fff}
+.nz .czynnik{border:1px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--karta)}
 .nz .czynnik b{display:block;font-size:12.5px;margin-bottom:2px}
-.nz .czynnik span{display:block;font-size:12px;line-height:1.3;color:#3c3a33}
+.nz .czynnik span{display:block;font-size:12px;line-height:1.3;color:var(--ink2)}
 /* izometria */
 .nz .iz{min-width:900px}
 .nz .iz th,.nz .iz td{padding:12px 12px;border-bottom:1px solid var(--hair);border-left:1px solid var(--hair);
   font-size:13.5px;text-align:center;vertical-align:middle}
 .nz .iz thead th{font-size:13px;font-weight:800;color:#fff!important;background:var(--k);border-left-color:rgba(255,255,255,.25)}
-.nz .iz thead th:first-child,.nz .iz tbody th{background:#f2f1ec!important;color:#1c1b18!important;
+.nz .iz thead th:first-child,.nz .iz tbody th{background:var(--bok)!important;color:var(--ink)!important;
   font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;text-align:left;
   border-left:0;width:120px}
-.nz .iz td.ad{font-size:12.5px;line-height:1.4;text-align:left;vertical-align:top;color:#3c3a33}
-.nz .iz tbody td{background:color-mix(in srgb,var(--k) 7%,#fff)}
-.nz .iz .pasy td{font-weight:700;font-size:13px;background:color-mix(in srgb,var(--k) 18%,#fff);color:var(--ink)}
-.nz .iz .pasy th{background:#fff;color:var(--mute)}
+.nz .iz td.ad{font-size:12.5px;line-height:1.4;text-align:left;vertical-align:top;color:var(--ink2)}
+.nz .iz tbody td{background:color-mix(in srgb,var(--k) 7%,var(--karta))}
+.nz .iz .pasy td{font-weight:700;font-size:13px;background:color-mix(in srgb,var(--k) 18%,var(--karta));color:var(--ink)}
+.nz .iz .pasy th{background:var(--karta);color:var(--mute)}
 .nz .strzalka{display:flex;align-items:center;gap:12px;margin:16px 4px 0;font-size:14px;font-weight:800}
 .nz .strzalka i{flex:1;height:6px;border-radius:999px;background:linear-gradient(90deg,#3f9a50,#3f7fd8,#e08a2e)}
 /* %1RM */
@@ -89,32 +92,32 @@ _CSS = """<style>
 .nz .rm{min-width:640px}
 .nz .rm th,.nz .rm td{padding:2px 6px;border-bottom:1px solid var(--hair);font-size:12.5px;line-height:1.35;text-align:center}
 .nz .rm td{white-space:nowrap}
-.nz .rm thead th{font-size:10.5px;font-weight:700;color:var(--dim);background:#faf9f6;line-height:1.2;vertical-align:bottom;padding:4px 5px}
-.nz .rm thead th small{display:block;font-weight:700;font-size:10px;color:#3c3a33!important}
-.nz .rm thead tr:first-child th{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:#f2f1ec}
-.nz .rm thead tr:first-child th.pril,.nz .rm td.pril{background:#fdf6e3}
+.nz .rm thead th{font-size:10.5px;font-weight:700;color:var(--dim);background:var(--glowa);line-height:1.2;vertical-align:bottom;padding:4px 5px}
+.nz .rm thead th small{display:block;font-weight:700;font-size:10px;color:var(--ink2)!important}
+.nz .rm thead tr:first-child th{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:var(--bok)}
+.nz .rm thead tr:first-child th.pril,.nz .rm td.pril{background:var(--pril)}
 .nz .rm td.proc{font-weight:800}
 .nz .rm td.lvl{font-weight:800;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#fff;
   background:var(--k);text-align:left;padding-left:10px;width:72px}
-.nz .rm td.ef{font-weight:600;background:color-mix(in srgb,#3f7fd8 var(--s),#fff)}
-.nz .rm tr.gr td{border-top:2px solid #fff}
+.nz .rm td.ef{font-weight:600;background:color-mix(in srgb,#3f7fd8 var(--s),var(--karta))}
+.nz .rm tr.gr td{border-top:2px solid var(--karta)}
 .nz .rev{min-width:380px}
-.nz .rev td.hm{font-weight:600;background:color-mix(in srgb,#1c1b18 var(--s),#fff);color:var(--c)}
+.nz .rev td.hm{font-weight:600;background:color-mix(in srgb,var(--hm) var(--s),var(--karta));color:var(--c)}
 /* VBT (Vitruve) i strefy prędkości — zwarte, nie na całą szerokość okna (Filip 2026-10-18) */
 .nz .waska{max-width:1040px}
 .nz .vbt{min-width:760px}
 .nz .vbt th,.nz .vbt td{padding:3px 6px;font-size:13px;text-align:center;white-space:nowrap}
 .nz .vbt thead th{font-size:12px;font-weight:800;color:#fff!important;background:#3f3d8f;border-left:1px solid rgba(255,255,255,.18)}
-.nz .vbt thead th.rm1{background:#f3d77a;color:#1c1b18!important}
-.nz .vbt thead th:first-child{background:#f2f1ec;color:var(--dim)!important;text-align:left;font-size:10.5px;
+.nz .vbt thead th.rm1{background:var(--rm1g);color:var(--rm1t)!important}
+.nz .vbt thead th:first-child{background:var(--bok);color:var(--dim)!important;text-align:left;font-size:10.5px;
   letter-spacing:.06em;text-transform:uppercase;position:sticky;left:0;z-index:2}
-.nz .vbt th.cw{text-align:left;font-size:13px;font-weight:800;background:#fff;position:sticky;left:0;z-index:2;
+.nz .vbt th.cw{text-align:left;font-size:13px;font-weight:800;background:var(--karta);position:sticky;left:0;z-index:2;
   box-shadow:1px 0 0 var(--hair);border-bottom:1px solid var(--line);width:128px}
 .nz .vbt td.zr{font-size:10.5px;color:var(--mute);text-align:center;padding:4px 6px 0;white-space:normal}
-.nz .vbt td.v{font-weight:700;background:color-mix(in srgb,#3f3d8f 7%,#fff);border-bottom:1px solid var(--line);
-  border-left:1px dashed #d6d4e8}
-.nz .vbt td.v.rm1{background:#fbf1cf}
-.nz .vbt td.v.brak{color:#b8b4aa;font-weight:500}
+.nz .vbt td.v{font-weight:700;background:color-mix(in srgb,var(--v) 7%,var(--karta));border-bottom:1px solid var(--line);
+  border-left:1px dashed var(--vl)}
+.nz .vbt td.v.rm1{background:var(--rm1)}
+.nz .vbt td.v.brak{color:var(--slaby);font-weight:500}
 @media (max-width:600px){.nz .vbt th.cw{width:96px;font-size:12px}}
 .nz .vz{min-width:720px;padding:26px 30px 14px}
 .nz .vz-os,.nz .vz-pr{position:relative;height:20px}
@@ -152,6 +155,20 @@ _CSS = """<style>
   color:#111!important;line-height:1.2}
 .nz .es td small{display:block;font-size:12.5px;font-weight:700;color:#111!important}
 .nz .mj td.tut{background:linear-gradient(180deg,#169fe8 0%,#13a9e4 38%,#14bf63 55%,#e0605a 80%,#f06b6b 100%)}
+</style>"""
+
+# tabele Matta Jordana zostają w kolorach grafiki także na ciemnym
+_CIEMNY = """<style>
+.nz{--ink:#f4f2ed;--dim:#a8a49b;--mute:#a29e95;--line:#3a3e47;--hair:#2f333b;
+  --ink2:#d3d0c8;--slaby:#a29e95;--karta:#202329;--glowa:#262a30;--bok:#2b2f36;
+  --pril:#322d1f;--rm1:#3a3320;--rm1g:#5b491f;--rm1t:#f6da95;--hm:#8a93a6;--v:#8f8ce0;--vl:#434852}
+.nz .iz thead th,.nz .rm td.lvl{background:color-mix(in srgb,var(--k) 70%,#000)}
+/* okno narzuca napisom jasny atrament (app.py), a te stoją na kolorach z grafik */
+.nz .vz-seg,.nz .vz-seg small,.nz .mj td span{color:#111!important}
+.nz .vz-seg small{opacity:1}
+/* tabela Jordana bez czarnej planszy pod spodem: komórki w kolorach grafiki stoją wprost na oknie (Filip 2026-12-24) */
+.nz .mj-ramka{background:transparent;padding:0}
+.nz .mj td.puste{background:transparent}
 </style>"""
 
 # ── Tissue Healing Timelines ────────────────────────────────────────────────
@@ -343,15 +360,18 @@ def _vbt() -> str:
             else f'<td class="v brak{" rm1" if i == 0 else ""}">–</td>' for i, x in enumerate(v))
         wiersze.append(f'<tr><th class="cw" rowspan="2">{escape(nazwa)}</th>'
                        f'<td class="zr" colspan="{len(_VBT_KOL)}">{escape(zrodlo)}</td></tr><tr>{kom}</tr>')
-    return (f'<div class="nz"><h2>Vitruve VBT chart</h2>'
+    return (f'<div class="nz"><h2>VBT chart</h2>'
             f'<p class="pod">Mean propulsive velocity (m/s) dla każdego %1RM.</p>'
             f'<div class="ramka waska"><table class="vbt"><thead><tr><th>Ćwiczenie</th>{glowa}</tr></thead>'
             f'<tbody>{"".join(wiersze)}</tbody></table></div>'
+            f'<h3>Velocity Zones</h3>{_strefy()}'
             f'<p class="zrodlo">Źródło: grafika Vitruve „Mean propulsive velocity (m/s) for each % of 1RM” '
-            f'ze screena od Filipa, przepisana 1:1; badanie przy każdym ćwiczeniu.</p></div>')
+            f'ze screena od Filipa, przepisana 1:1; badanie przy każdym ćwiczeniu. Grafika „Velocity Zones” ze screena '
+            f'od Filipa — nazwy stref i zakresy prędkości przepisane 1:1; granice stref w %1RM odczytane z położenia '
+            f'linii na grafice (bez liczb w źródle).</p></div>')
 
 
-# ── Velocity Zones ──────────────────────────────────────────────────────────
+# ── Velocity Zones (pas pod tabelą VBT) ─────────────────────────────────────
 # prędkości i nazwy stref 1:1 z grafiki od Filipa (2026-10-18); granice stref
 # w %1RM NIE mają liczb na grafice — odczyt z położenia linii (szacunek)
 _STREFY = [(0, 24, "Starting strength", ">1,3 m/s"), (24, 43, "Speed / strength", "1,3–1 m/s"),
@@ -365,14 +385,10 @@ def _strefy() -> str:
         f'<div class="vz-seg" style="left:{a}%;width:{b - a}%">'
         f'{"<small>None</small>" if a == 0 else ""}{escape(n)}</div>' for a, b, n, _ in _STREFY)
     pr = "".join(f'<span style="left:{(a + b) / 2}%">{escape(v)}</span>' for a, b, _, v in _STREFY)
-    return (f'<div class="nz"><h2>Velocity Zones</h2>'
-            f'<p class="pod">Strefy prędkości wzdłuż %1RM.</p>'
-            f'<div class="ramka waska"><div class="vz">'
+    return (f'<div class="ramka waska"><div class="vz">'
             f'<div class="vz-os"><b>% 1RM</b>{os_}</div>'
             f'<div class="vz-pas">{seg}</div>'
-            f'<div class="vz-pr">{pr}</div></div></div>'
-            f'<p class="zrodlo">Źródło: grafika „Velocity Zones” ze screena od Filipa — nazwy stref i zakresy prędkości '
-            f'przepisane 1:1; granice stref w %1RM odczytane z położenia linii na grafice (bez liczb w źródle).</p></div>')
+            f'<div class="vz-pr">{pr}</div></div></div>')
 
 
 # ── Matt Jordan — Loading parameters ────────────────────────────────────────
@@ -460,17 +476,26 @@ def _energia() -> str:
 
 
 _HTML = {"nz-gojenie": _gojenie, "nz-izometria": _izometria, "nz-1rm": _1rm,
-         "nz-vbt": _vbt, "nz-strefy": _strefy, "nz-jordan": _jordan, "nz-energia": _energia}
+         "nz-vbt": _vbt, "nz-jordan": _jordan, "nz-energia": _energia}
+
+# szerokość treści w oknie (px): okno jest tak szerokie jak tabela i stoi na środku ekranu
+# (Filip 2026-12-24: „elegancko wyśrodkowane”), a nie na 96 % ekranu z tabelą w lewym rogu
+_SZER = {"nz-gojenie": 1320, "nz-izometria": 1240, "nz-1rm": 1320, "nz-vbt": 1040,
+         "nz-jordan": 1280, "nz-energia": 820}
+
+
+def szer(id_: str) -> int:
+    return _SZER.get(id_, 1280)
 
 
 def jest(id_: str) -> bool:
     return id_ in _HTML
 
 
-def css() -> str:
+def css(ciemny: bool = False) -> str:
     """Sam <style> narzędzi — wstrzykiwany osobno: globalna reguła apki chowa
     kontener, w którym jest <style> (app.py, „Kontenery z samym <style>”)."""
-    return _CSS
+    return _CSS + (_CIEMNY if ciemny else "")
 
 
 def tresc(id_: str, naglowek: bool = True) -> str:

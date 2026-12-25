@@ -5,9 +5,10 @@
 <!-- w ramce Streamlita szerokość i tak daje iframe; meta przydaje się,
      gdy plik otwiera test na emulowanym telefonie (inaczej układ 980 px) -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- ten sam adres co w app.py — arkusz fontu jest już w pamięci przeglądarki;
+     media=print: dochodzi w tle, bez zasięgu lista ćwiczeń nie czeka na niego (2026-12-25) -->
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;900&display=swap">
 <style>
-/* ten sam adres co w app.py — arkusz fontu jest już w pamięci przeglądarki */
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;900&display=swap');
 /* Tryb trenera na telefonie — serie do wpisania. Wygląd kółek i sekcji jak
    w widoku zawodnika (vald/ui_training.py → _PV_CSS), BEZ linków do filmów:
    „mogą być te kółka, tylko nie musisz mieć linków" (Filip 2026-09-27).
@@ -179,7 +180,7 @@ button{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-se
 .kdalej{font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#8a867c}
 .kgora{display:flex;align-items:center;gap:8px}
 .kser{margin-left:auto;font-size:13px;font-weight:700;color:#1c1b18;background:#f1efe9;border-radius:999px;padding:4px 10px}
-.knazwa{font-size:22px;font-weight:750;letter-spacing:-.01em;line-height:1.2}
+.knazwa{font-size:22px;font-weight:750;letter-spacing:-.01em;line-height:1.2;overflow-wrap:anywhere}
 .kdawka{font-size:15px;font-weight:600;color:#54514a;font-variant-numeric:tabular-nums}
 .kpola{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
 .kpola.strony{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
@@ -270,15 +271,196 @@ button{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-se
 .pusto{font-size:14px;color:#8a867c;padding:12px 0}
 #lista.czeka>*:not(.edczeka),#stopka.czeka{pointer-events:none;opacity:.5}
 .edczeka{margin:-2px 0 12px}
+
+/* ── link zawodnika 2026-12-24: wiersz listy = nazwa + „serie × powtórzenia RPE”,
+   różne serie głównego ćwiczenia pod spodem; reszta po stuknięciu ── */
+.mdose .dlin{display:block}
+.rpe{display:inline-block;margin-left:5px;padding:1px 7px;border-radius:6px;font-size:11.5px;font-weight:700;color:oklch(.5 .13 60);background:oklch(.96 .04 75);white-space:nowrap;vertical-align:1px}
+.strz{flex:none;font-size:20px;font-weight:600;color:#b9b5ab;margin-left:2px}
+.filmbtn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:8px;padding:0 16px;border-radius:999px;background:#eef3fb;color:#2563eb;text-decoration:none;font-size:15px;font-weight:700;align-self:flex-start}
+/* ekran „Zakończ trening”: pytanie, niezrobione z powodem, ocena 1–10 */
+.kon{display:flex;flex-direction:column;gap:14px;padding-top:2px}
+.kon .wroc{margin:0 0 -6px -8px;align-self:flex-start}
+.konpyt{font-size:23px;font-weight:750;letter-spacing:-.01em;line-height:1.2}
+.kontyt{font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#8a867c;margin-bottom:-6px}
+.konok{font-size:15px;font-weight:700;color:oklch(.45 .12 155)}
+.pvname .nw{white-space:nowrap}
+.konodp{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.konodp button{min-height:54px;padding:6px 8px;border-radius:14px;border:1px solid #d8d5cc;background:#fff;font-size:16px;font-weight:700;color:#1c1b18}
+.konodp button.on{background:#1c1b18;border-color:#1c1b18;color:#fff}
+.konlista{display:flex;flex-direction:column;gap:8px}
+.konpoz{border:1px solid #ebe9e2;border-radius:14px;background:#fff;overflow:hidden}
+.konpoz.tak{border-color:#efc9c3;background:#fdf4f3}
+.kontak{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 12px;border:0;background:transparent;text-align:left}
+.konbox{flex:none;width:28px;height:28px;border-radius:8px;border:1.5px solid #cfcbc1;display:inline-flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:transparent;background:#fff}
+.konpoz.tak .konbox{background:#c0392b;border-color:#c0392b;color:#fff}
+.konnazwa{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.konnazwa small{font-size:12.5px;font-weight:600;color:#8a867c}
+.konpowod,.konuwaga{display:block;width:calc(100% - 24px);margin:0 12px 12px;min-height:44px;border:1px solid #e3e0d8;border-radius:10px;background:#fff;font-size:16px;padding:10px 12px;resize:none;overflow:hidden;line-height:1.35;outline:none}
+.konuwaga{width:100%;margin:0}
+.konpowod:focus,.konuwaga:focus{border-color:#e8c96a;box-shadow:0 0 0 2px #f6e8bd}
+.konpowod.brak{border-color:#e5a9a0;box-shadow:0 0 0 2px #f8dcd7}
+.konhint{font-size:13.5px;color:#6f6b61;line-height:1.4;overflow-wrap:anywhere}
+.konhint b{color:#1c1b18;font-weight:700}
+.konskala{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.konskala button{min-height:46px;padding:0;border-radius:10px;border:1px solid #d8d5cc;background:#fff;font-size:16px;font-weight:700;color:#1c1b18;font-variant-numeric:tabular-nums}
+.konskala button.on{background:#1c1b18;border-color:#1c1b18;color:#fff}
+.konopis{display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:#8a867c;margin-top:-8px}
+.kon .zakoncz{margin-top:2px}
+.kon .odrz{margin-top:0}
+.ocena{display:block;font-size:13px;font-weight:600;color:#8a867c;text-align:center;margin-top:2px}
+/* podgląd starego planu: zawodnik ogląda, nic nie wpisuje */
+html.podglad .pole,html.podglad .nwpis,html.podglad .nota{pointer-events:none}
+html.podglad .btn-ok,html.podglad .btn-nie,html.podglad button.fajka,html.podglad .wszystko,html.podglad .start,html.podglad .nota-btn:not(.jest),html.podglad .kopiuj,html.podglad .jak{display:none}
+html.podglad .sh,html.podglad .sr{grid-template-columns:18px minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr)}
+html.podglad .strony .sh,html.podglad .strony .sr{grid-template-columns:18px minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,.7fr)}
+
+/* ── ciemny motyw linku zawodnika (motyw: "ciemny" z hosta): grafitowe tło strony,
+   kafelki o ton jaśniejsze — te same odcienie co w aplikacji trenera ── */
+html.ciemny,html.ciemny body{color:#f4f2ed}
+html.ciemny{color-scheme:dark}
+html.ciemny .pvname,html.ciemny .pvdose,html.ciemny .knazwa,html.ciemny .anazwa,html.ciemny .askad,html.ciemny .osts,html.ciemny .ostd b,html.ciemny .histlista i,html.ciemny .trtyt b,html.ciemny .konhint b{color:#f4f2ed}
+html.ciemny .mdose,html.ciemny .kdawka,html.ciemny .ost,html.ciemny .ost.hist,html.ciemny .agora b,html.ciemny .etap.zrob span,html.ciemny .konhint,html.ciemny .legenda{color:#d3d0c8}
+html.ciemny .det,html.ciemny .mdet,html.ciemny .kropka,html.ciemny .nr,html.ciemny .sh,html.ciemny .licz,html.ciemny .maly,html.ciemny .pusto,html.ciemny .postep span,html.ciemny .etap span,html.ciemny .kdalej,html.ciemny .trbar,html.ciemny .trtyt span,html.ciemny .aeyebrow,html.ciemny .agora,html.ciemny .ostd small,html.ciemny .osts small,html.ciemny .histlista,html.ciemny .jak,html.ciemny .nazwaw,html.ciemny .kontyt,html.ciemny .konnazwa small,html.ciemny .konopis,html.ciemny .ocena,html.ciemny .kpola label>span:not(.kgpole),html.ciemny .ost.hist b{color:#a29e95}
+html.ciemny .karta,html.ciemny .mini,html.ciemny .krok,html.ciemny .awpis,html.ciemny .konpoz{background:#202329;border-color:#343841}
+html.ciemny .mini.zrobione{background:#1c2f27;border-color:#2c5442}
+html.ciemny .mini.czesc{background:#33291a;border-color:#5b491f}
+html.ciemny .mini.pominiete,html.ciemny .konpoz.tak{background:#35211f;border-color:#6a352e}
+html.ciemny .mini .chevo{border-left-color:#343841;color:#a29e95}
+html.ciemny .chip{background:#2b2f36;border-color:#3b404a;color:#d3d0c8}
+html.ciemny .chip i{color:#a29e95}
+html.ciemny .pvintent,html.ciemny .rpe,html.ciemny .aser i{color:#f5b869;background:#3d2f17}
+html.ciemny .kropka.ok,html.ciemny .licz.pelny,html.ciemny .zapisany,html.ciemny .konok{color:#74d6a4}
+html.ciemny .licz.czesc{color:#f5a959}
+html.ciemny .licz.pominiete,html.ciemny .odrzmini{color:#f7a093}
+html.ciemny .strz{color:#5e636d}
+html.ciemny .wroc,html.ciemny .film,html.ciemny .uwznak,html.ciemny .uw,html.ciemny .trbar .wstecz{color:#8fbcff}
+html.ciemny .uw.otw{color:#f4f2ed}
+html.ciemny .filmbtn,html.ciemny .mfilm{background:#22324b;color:#a9cbff}
+html.ciemny .notznak,html.ciemny .akcja.nota-btn.jest{background:#22324b;border-color:#3a5887;color:#a9cbff}
+html.ciemny .pole,html.ciemny .nwpis,html.ciemny .nota,html.ciemny .edp,html.ciemny .konpowod,html.ciemny .konuwaga{background:#15171b;border-color:#434852;color:#f4f2ed}
+html.ciemny .pole:focus,html.ciemny .nwpis:focus,html.ciemny .nota:focus,html.ciemny .konpowod:focus,html.ciemny .konuwaga:focus{background:#15171b;border-color:#e8c96a;box-shadow:0 0 0 2px rgba(232,201,106,.28)}
+html.ciemny .pole::placeholder,html.ciemny .nwpis::placeholder,html.ciemny .nota::placeholder,html.ciemny .konpowod::placeholder,html.ciemny .konuwaga::placeholder{color:#6f747e}
+html.ciemny .konpowod.brak{border-color:#a8493f;box-shadow:0 0 0 2px rgba(247,160,147,.22)}
+html.ciemny .sr.ok .pole{border-color:#4f5561;background:#1b1e23}
+html.ciemny .pole.pp{border-color:#6a4a22;background:#2a2118}
+html.ciemny .pole.pl{border-color:#2f4c7c;background:#1a2231}
+html.ciemny .sr.ok .pole.pp{border-color:#8a5f2a;background:#2a2118}
+html.ciemny .sr.ok .pole.pl{border-color:#3e63a0;background:#1a2231}
+html.ciemny .sh .hp,html.ciemny .krok .kpola label>span.hp{color:#f5a959}
+html.ciemny .sh .hl,html.ciemny .krok .kpola label>span.hl{color:#8fbcff}
+html.ciemny .btn-ok,html.ciemny .btn-nie,html.ciemny .konbox,html.ciemny .konskala button{background:#2b2f36;border-color:#434852;color:#a29e95}
+html.ciemny .konbox{color:transparent}
+html.ciemny .konskala button{color:#f4f2ed}
+html.ciemny .sr.ok .btn-ok{background:#43b987;border-color:#43b987;color:#10251b}
+html.ciemny .konskala button.on{background:#e8c96a;border-color:#e8c96a;color:#15171b}
+html.ciemny .konodp button{background:#202329;border-color:#434852;color:#f4f2ed}
+html.ciemny .konodp button.on{background:#4a5160;border-color:#8b93a3;color:#fff}
+html.ciemny .konodp button.on[data-v="tak"]{background:#1c2f27;border-color:#43b987;color:#74d6a4}
+html.ciemny .sr.skip .btn-nie{background:#472521;border-color:#6a352e;color:#f7a093}
+html.ciemny .konpoz.tak .konbox{background:#d2594c;border-color:#d2594c;color:#fff}
+html.ciemny .akcja,html.ciemny .histbtn,html.ciemny .wiecej,html.ciemny .dodajcw{border-color:#434852;color:#a29e95}
+html.ciemny .kopiuj{background:#2b2f36;color:#a29e95}
+html.ciemny .odrz{background:#472521;color:#f7a093}
+html.ciemny .potw{background:#35211f;border-color:#6a352e;color:#f7c0b7}
+html.ciemny .potw button{background:#2b2f36;border-color:#6a352e;color:#f7a093}
+html.ciemny .potw button.tak{background:#d2594c;border-color:#d2594c;color:#fff}
+html.ciemny .pasek,html.ciemny .edczeka{background:#3a3016;color:#f0d995;border-color:#5b491f}
+html.ciemny .pasek.blad{background:#472521;color:#f7a093;border-color:#6a352e}
+html.ciemny .pasek button,html.ciemny .edczeka button{background:transparent}
+html.ciemny .zakoncz,html.ciemny .kok,html.ciemny .rprzyciski .pom{background:#1f8468;color:#fff;border-color:#1f8468}
+html.ciemny .start{background:#202329;color:#74d6a4;border:1px solid #2f5d4b}
+html.ciemny .zakoncz.pewny{background:#e8c96a;color:#15171b}
+html.ciemny .wszystko{background:transparent}
+html.ciemny .ptor,html.ciemny .etap i{background:#343841}
+html.ciemny .ptor i{background:#43b987}
+html.ciemny .mini button.fajka::before{background:#2b2f36;border-color:#535966}
+html.ciemny .mini.zrobione button.fajka::before{background:#43b987;border-color:#43b987;color:#10251b}
+html.ciemny .mini.czesc button.fajka::before{border-color:#c98a3a;color:#f5a959}
+html.ciemny .mini.pominiete button.fajka::before{border-color:#8a443b;color:#f7a093}
+html.ciemny .mini.cel{border-color:#e8c96a;box-shadow:0 0 0 2px rgba(232,201,106,.28)}
+html.ciemny .sr.cel{background:#3a3016;box-shadow:0 0 0 2px rgba(232,201,106,.28)}
+html.ciemny .kser{background:#2b2f36;color:#f4f2ed}
+html.ciemny .knie{background:transparent;border-color:#6a352e;color:#f7a093}
+html.ciemny .rprzyciski button,html.ciemny .trbar button{background:#2b2f36;border-color:#434852;color:#d3d0c8}
+html.ciemny .trbar .wstecz{border-color:#3a5887}
+html.ciemny .przerwa{--kol:#6fa8f3;--kolt:#a9cbff;--tlo:#22324b}
+html.ciemny .przerwa.czerw{--kol:#e0655a;--kolt:#f7a093;--tlo:#472521}
+html.ciemny .uwmini{background:#1c2636;color:#c9d9f2}
+html.ciemny .uwagi{background:#1c2636;border-left-color:#6f9cf0;color:#dbe6f7}
+html.ciemny .atlo{background:rgba(6,7,9,.74)}
+html.ciemny .arkusz{background:#1a1d22;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+html.ciemny .azamknij{background:#2b2f36;color:#d3d0c8}
+html.ciemny .aser span.brak{color:#6f747e}
+html.ciemny .awpis.pierwszy .adata{color:#15171b}
+html.ciemny .legenda{background:#1a1d22;border-color:#343841}
+html.ciemny .ss{border-left-color:var(--acc)}
+
+/* 2026-12-24 (Filip: „mniej AI-like, jakiś design”): karta treningowa — wąska
+   duża typografia, płaskie bloki bez ramek, jeden kolor akcji (jasny), zielony
+   tylko dla „zrobione”. Wyłącznie link zawodnika (html.ciemny). */
+html.ciemny{--waski:'Barlow Condensed','Archivo Narrow','Arial Narrow',sans-serif}
+html.ciemny .karta,html.ciemny .mini,html.ciemny .krok,html.ciemny .awpis,html.ciemny .konpoz{background:#17191c;border-color:transparent;border-radius:6px}
+html.ciemny .mini{padding:12px;gap:10px}
+html.ciemny .mini .minibtn{gap:10px}
+html.ciemny .mini.zrobione{background:#141b18;border-color:transparent}
+html.ciemny .mini.czesc{background:#1d1a14;border-color:transparent}
+html.ciemny .mini.pominiete,html.ciemny .konpoz.tak{background:#1f1716;border-color:transparent}
+html.ciemny .pole,html.ciemny .nwpis,html.ciemny .nota,html.ciemny .konpowod,html.ciemny .konuwaga{background:#0f1011;border-color:#3a3e46;border-radius:6px}
+html.ciemny .btn-ok,html.ciemny .btn-nie,html.ciemny .konskala button,html.ciemny .konodp button,html.ciemny .akcja,html.ciemny .knie,html.ciemny .rprzyciski button,html.ciemny .legenda,html.ciemny .pasek,html.ciemny .potw,html.ciemny .uwmini,html.ciemny .kser,html.ciemny .azamknij,html.ciemny .arkusz{border-radius:6px}
+html.ciemny .uwagi{border-radius:0 6px 6px 0;background:#141a24}
+/* sekcje: duży nagłówek z kreską, kolor sekcji tylko w znaczniku */
+html.ciemny .pvsec{font-family:var(--waski);font-size:24px;font-weight:700;letter-spacing:.02em;color:#f4f2ed!important;margin:30px 0 10px;padding-bottom:2px;border-bottom:2px solid #f4f2ed}
+html.ciemny .pvsec i{width:10px;height:10px;border-radius:0}
+html.ciemny .sektyt{gap:10px}
+html.ciemny .wszystko{min-height:36px;padding:0 12px;border-radius:6px;border-color:#3a3e46;color:#cfccc4;font-family:'Archivo',sans-serif;font-size:13px;font-weight:600}
+/* każda grupa ma kreskę po lewej: superseria (1a 1b) jedną wspólną, samo
+   ćwiczenie krótszą — nazwy zaczynają się w tej samej linii (Filip 2026-12-24) */
+html.ciemny .ss{position:relative;border-left:0;padding-left:11px;margin-bottom:10px}
+html.ciemny .ss::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--acc)}
+html.ciemny .ss.sam::before{top:15px;bottom:15px}
+html.ciemny .ss .mini,html.ciemny .ss .karta{margin-bottom:3px}
+html.ciemny .ss .mini:last-child,html.ciemny .ss .karta:last-child{margin-bottom:0}
+html.ciemny .odstep{display:none}
+/* numer bez kółka */
+html.ciemny .pvslot{width:30px;height:auto;min-height:22px;border-radius:0;background:transparent!important;color:#8f8b83!important;font-family:var(--waski);font-size:22px;font-weight:700;line-height:1;justify-content:flex-start}
+html.ciemny .pvslot.pelne{color:#43b987!important}
+html.ciemny .mdose{font-size:14px;font-weight:500;color:#cfccc4}
+html.ciemny .rpe,html.ciemny .pvintent{background:transparent;color:#e8c96a;padding:0;margin-left:8px;border-radius:0}
+html.ciemny .uwznak{color:#6f747e}
+html.ciemny .mini button.fajka::before{border-radius:6px;background:transparent;border-color:#3a3e46}
+html.ciemny .mini.zrobione button.fajka::before{background:#43b987;border-color:#43b987;color:#0f1011}
+html.ciemny .mini button.fajka{background:transparent}
+html.ciemny .wroc,html.ciemny .trbar .wstecz{color:#cfccc4}
+/* jeden kolor akcji */
+html.ciemny .zakoncz,html.ciemny .kok,html.ciemny .rprzyciski .pom{background:#f4f2ed;color:#0f1011;border-color:#f4f2ed;border-radius:6px;font-family:var(--waski);font-size:22px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+html.ciemny .zakoncz{min-height:56px}
+html.ciemny .zakoncz.pewny{background:#e8c96a;border-color:#e8c96a;color:#0f1011}
+html.ciemny .start{background:transparent;color:#f4f2ed;border:1px solid #3a3e46;border-radius:6px;font-family:var(--waski);font-size:20px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;min-height:50px}
+html.ciemny .ptor{height:4px;border-radius:0;background:#26292e}
+html.ciemny .ptor i{border-radius:0}
+html.ciemny .filmbtn,html.ciemny .histbtn{min-height:44px;padding:0 14px;gap:8px;border:1px solid #3a3e46;border-radius:6px;background:transparent;color:#f4f2ed;font-size:14px;font-weight:700}
+/* krok treningu: film i „Ostatnie treningi” w jednej linii (film miał margines z karty i stał 8 px niżej);
+   nazwa dnia stoi już w nagłówku strony nad paskiem, więc w pasku zostaje sam licznik serii */
+html.ciemny .klinki .filmbtn{margin-top:0}
+html.ciemny .trtyt b{display:none}
+html.ciemny .trtyt span{margin:0;font-size:15px;font-weight:700}
+html.ciemny .akcja{border-style:solid;border-color:#3a3e46;color:#cfccc4}
+html.ciemny .akcje.prawo{justify-content:flex-start}
+html.ciemny .konodp button{background:#17191c;border-color:#3a3e46}
+html.ciemny .konskala button{background:#17191c;border-color:#3a3e46}
+html.ciemny .kontyt{font-family:var(--waski);font-size:16px;letter-spacing:.08em;color:#8f8b83}
 @media (max-width:340px){
   .karta{padding:10px 8px}
   .sh,.sr{gap:4px;grid-template-columns:14px minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr) 44px 44px}
   .strony .sh,.strony .sr{gap:3px;grid-template-columns:12px minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,.7fr) 38px 38px}
 }
 </style>
+<!-- wąska czcionka nagłówków: tylko link zawodnika (ciemny motyw włącza ją w skrypcie) -->
+<link id="font_waski" rel="stylesheet" media="not all" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
 </head>
 <body>
-<div id="root"><div id="pasek" class="pasek" hidden></div><div id="lista"></div><div id="stopka" class="stopka"></div><div id="arkusz" hidden></div></div>
+<div id="root"><div id="niezap" class="pasek blad" hidden></div><div id="pasek" class="pasek" hidden></div><div id="lista"></div><div id="stopka" class="stopka"></div><div id="arkusz" hidden></div></div>
 <script>
 /* ---------------------------------------------------------------- protokół Streamlit
    Plain-JS component (bez Node i buildu). Kontrakt argumentów i operacji:
@@ -323,6 +505,10 @@ const S = {
   brudne: {},    // klucz karty → wpisane, jeszcze nie w kolejce
   ile: {},       // klucz karty → liczba wierszy ustawiona przez + / − seria
   otwarte: {}, sekOtw: {}, notOtw: {},
+  autoOk: {},
+  konPam: {},    // ctx → ekran „Zakończ trening” do odtworzenia (konZapisz)
+  niezap: [],    // wpisy odrzucone przez serwer, póki zawodnik nie zamknie: [{n, l, p}]
+  listy: {},     // ctx → karty, które telefon widział w tym treningu ostatnio
   nazwy: [],     // Baza ćwiczeń — podpowiedzi przy zamianie / dodaniu
   ed: {},        // klucz karty → {nowe, dawka, pewny} (formularz zamiany)
   dod: {},       // sekcja → {nowe, dawka} (formularz „+ ćwiczenie")
@@ -344,6 +530,9 @@ const S = {
   arkusz: null, arkuszSyg: "",   // okienko „Ostatnie treningi” (link zawodnika)
   offline: false,  // Streamlit zgłasza zerwane połączenie (disabled)
   pewnyKoniec: false, legenda: false,
+  motyw: "",       // „ciemny” = link zawodnika na Vercelu (host podaje motyw)
+  podglad: false,  // stary plan otwarty do obejrzenia — bez wpisywania
+  kon: null,       // ekran „Zakończ trening”: {poz: {klucz: {tak, powod}}, ocena, uwaga, brak}
   wysylka: false,  // link zawodnika: zawodnik kazał wysłać („Wyślij” przy poprawkach)
   zalatwione: new Set(),   // id potwierdzone albo odrzucone — nie wracają z localStorage
 };
@@ -361,6 +550,7 @@ const miejsceOp = (op) => op.typ === "usun" || op.typ === "dodaj" || op.typ === 
 const kartaOp = (op) => ctxKlucz(op) + "|" + op.i;
 const oczekujace = () => Object.keys(S.kolejka).length;
 const TYPY = new Set(["cwiczenie", "koniec", "usun", "dodaj", "zamien"]);
+const PODGLAD_AKCJE = new Set(["otworz", "zwin", "uwagi", "hist", "historia", "arkusz", "arkusz_zamknij", "notatka"]);
 const EDYCJE = new Set(["usun", "dodaj", "zamien"]);
 // zmiana rozpiski tego treningu czeka na zapis — do potwierdzenia lista jest
 // zablokowana: klucz karty to indeks, a po zapisie indeksy się przesuwają,
@@ -462,6 +652,17 @@ function domknij(k) {
   if (S.tr || !st) return false;
   const n = ileWierszy(k);
   const strony = !!(S.meta[k] || {}).strony;
+  // Filip 2026-12-24: u zawodnika wpisany ciężar = seria zrobiona, bez stukania ✓
+  // (powtórzenia z rozpiski); karta zwija się, gdy tak domknęły się wszystkie serie
+  if (S.rola === "zawodnik" && S.motyw === "ciemny") {
+    let zm = false;
+    for (let si = 0; si < n; si++) {
+      const s = st.serie[si];
+      if (s && !s.stan && txt(s.kg) && (!strony || txt(s.kg_l))) { odhacz(k, si); zm = true; }
+    }
+    if (zm && ileOk(k) === n && S.otwarte[k] && !S.notOtw[k] && !S.ed[k]) S.otwarte[k] = false;
+    return zm;
+  }
   for (let si = 0; si < n; si++) {
     const s = st.serie[si] || {};
     if (s.stan === "skip" || !txt(s.kg) || (strony && !txt(s.kg_l)) || !txt(s.reps)) return false;
@@ -591,10 +792,16 @@ function wczytajLS() {
 function doKolejki(op) {
   if (!(op && op.id && TYPY.has(op.typ) && !S.zalatwione.has(String(op.id))
       && Date.now() - (+op.t || 0) < TTL)) return;
+  // odłożony wpis (ćwiczenie usunięte) czeka pod własnym kluczem — bez tego co 10 s
+  // wracał z localStorage pod numer sąsiada (2026-12-24)
+  if (Object.values(S.kolejka).some((x) => String(x.id) === String(op.id))) return;
   const m = miejsceOp(op);
   if (!S.kolejka[m]) S.kolejka[m] = op;
   else if (String(S.kolejka[m].id) !== String(op.id)) S.kolejka[m + "#" + op.id] = op;
 }
+// to samo miejsce co kolejka (osoba|folder): ekran końca i „Nie zapisano”
+function naLS(co, v) { try { localStorage.setItem(LS.replace("outbox", co), JSON.stringify(v)); } catch (e) {} }
+function zLS(co) { try { return JSON.parse(localStorage.getItem(LS.replace("outbox", co)) || "null"); } catch (e) { return null; } }
 // klucz kolejki zawodnika = osoba|folder: po zmianie folderu albo nazwy przez
 // trenera wpisy bez zasięgu leżały pod starym kluczem i nikt ich nie wysyłał
 // (audyt SRV-03) — przy starcie przejmuję wpisy tego planu spod innych kluczy
@@ -621,16 +828,10 @@ function kolejkuj(k) {
   if (!karta || !st || !c) return;
   const op = { id: nowyId(), typ: "cwiczenie", t: Date.now(),
     plan_id: c.plan_id, sess_id: c.sess_id, wk: c.wk,
-    i: karta.i, exercise: karta.exercise || "",
-    // miejsce w planie: po zmianie nazwy / zamianie przez trenera wpis trafia
-    // tam, gdzie był (sekcja + numer), zamiast przepaść (V4-02)
-    section: karta.section || "", n: S.karty.length,
+    wpisane: wpisaneTxt(st, karta),      // do „Nie zapisano: …”, gdy serwer odrzuci
     notatka_baza: txt(S.notBaza[k] != null ? S.notBaza[k] : karta.notatka),
     serie: kopiaSerii(st.serie),
     baza: kopiaSerii(S.baza[k] || karta.serie),
-    // nazwy, które telefon widział w tym treningu — serwer nie wpisze serii
-    // do sąsiada po usunięciu i dodaniu ćwiczenia (SRV-04)
-    nazwy: ctxKlucz(c) === ctxKlucz(S.ctx) ? S.karty.map((x) => x.exercise || "") : undefined,
     d: dzisiaj(),          // data treningu, nie dotarcia na serwer (SRV-07)
     // null = notatki nie ruszam (nie nadpisuję wpisu zawodnika starszą wersją)
     notatka: st.notZm ? String(st.notatka || "") : null,
@@ -638,6 +839,7 @@ function kolejkuj(k) {
     // nazwa_baza — od czego zaczął telefon (serwer pomija nazwę równą bazie)
     nazwa: st.nazwaZm ? String(st.nazwa || "") : null,
     nazwa_baza: txt(S.nazwaBaza[k] != null ? S.nazwaBaza[k] : karta.nazwa) };
+  Object.assign(op, metryczka(karta, S.listy[ctxKlucz(c)]));
   const stara = S.kolejka[miejsceOp(op)];
   if (stara && stara.typ === "cwiczenie" && Array.isArray(stara.serie)) op.baza = bazaPo(op.baza, stara.serie, op.serie);
   if (stara) S.zalatwione.add(String(stara.id));   // zastąpiona — z localStorage też znika
@@ -659,6 +861,14 @@ function bazaPo(b0, poprz, moje) {
     out.push(o);
   }
   return out;
+}
+// „20 · 20 · 20” — ciężary wpisane w seriach; powtórzenia tylko inne niż w rozpisce
+function wpisaneTxt(st, karta) {
+  return st.serie.map((s, si) => {
+    const kg = txt(s.kg_l) ? [txt(s.kg) && "P " + txt(s.kg), "L " + txt(s.kg_l)].filter(Boolean).join(" ") : txt(s.kg);
+    const reps = txt(s.reps) === txt((karta.reps_plan || [])[si]) ? "" : txt(s.reps);
+    return [kg + (reps && "×" + reps), txt(s.rpe) && "RPE " + txt(s.rpe)].filter(Boolean).join(" ");
+  }).filter(Boolean).join(" · ");
 }
 function splucz() {
   let jest = false;
@@ -689,10 +899,27 @@ function planujWysylke() {
 }
 
 /* ---------------------------------------------------------------- rysowanie */
+// ciemny motyw: akcent sekcji jaśniejszy, tło kółka ciemne w tym samym odcieniu
+function sekMotyw(sek) {
+  if (S.motyw !== "ciemny") return sek;
+  const m = /oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/.exec(sek.acc || "");
+  if (!m) return sek;
+  return Object.assign({}, sek, { acc: `oklch(0.8 ${Math.min(+m[2], 0.12)} ${m[3]})`, tint: `oklch(0.33 0.055 ${m[3]})` });
+}
+// link zawodnika (Filip 2026-12-24): w wierszu „serie × powtórzenia RPE”; gdy
+// serie się różnią („1 × 5 @ RPE 9 + 2 × 7 @ RPE 8”) — każda w osobnej linii
+function htmlDawkaLinie(karta) {
+  const t = txt(karta.dawka_pelna) || [txt(karta.dawka), txt(karta.intent)].filter((x) => x && x !== "—").join(" · ");
+  return t.split(" + ").map((cz) => `<span class="dlin">`
+    + esc(cz).replace(/\s*@ RPE ([\d,.\-\/]+)/g, ' <span class="rpe">RPE $1</span>') + `</span>`).join("");
+}
+// w wierszu tylko tempo (sposób wykonania); Rest i Load po otwarciu ćwiczenia
+const tylkoTempo = (det) => String(det || "").split(" · ").filter((x) => /^Tempo /.test(x)).join(" · ");
 function htmlSlot(k, sek) {
   const pelne = ileOk(k) === ileWierszy(k);
-  const styl = pelne ? `background:${sek.acc};color:#fff` : `background:${sek.tint};color:${sek.acc}`;
+  const styl = pelne ? `background:${sek.acc};color:${S.motyw === "ciemny" ? "#15171b" : "#fff"}` : `background:${sek.tint};color:${sek.acc}`;
   const karta = S.meta[k];
+  if (S.motyw === "ciemny") return `<span class="pvslot${pelne ? " pelne" : ""}">${esc(karta.slot)}</span>`;
   return `<span class="pvslot" style="${esc(styl)}">${esc(karta.slot)}</span>`;
 }
 const IKONA_KOPIUJ = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"`
@@ -767,7 +994,7 @@ function htmlKarta(k, sek, wZwinietej) {
     + `<div class="glowa">${htmlSlot(k, sek)}`
     + `<div class="pvcol"><span class="pvname">${esc(karta.exercise)}</span>`
     + htmlNazwaWpis(k)
-    + `<span class="pvdose">${htmlDawka(karta, S.rola === "zawodnik")}</span>`
+    + `<span class="pvdose">${htmlDawka(karta, false)}</span>`
     + htmlOstatnio(k)
     + htmlDet(karta.det, "span", "det")
     + htmlUwagi(karta)
@@ -834,13 +1061,14 @@ const IKONA_HIST = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" 
 function htmlHistIkona(k) {
   if (S.rola !== "zawodnik" || !(S.meta[k].ostatnie || []).length) return "";
   return `<button type="button" class="histbtn" data-act="historia" data-k="${esc(k)}"`
-    + ` aria-haspopup="dialog" aria-label="Ostatnie treningi" title="Ostatnie treningi">${IKONA_HIST}</button>`;
+    + ` aria-haspopup="dialog" aria-label="Ostatnie treningi" title="Ostatnie treningi">${IKONA_HIST}`
+    + (S.motyw === "ciemny" ? " Ostatnie treningi" : "") + `</button>`;
 }
 // okienko: data jak kartka z kalendarza, serie × powtórzenia, kg, RPE w pigułce;
 // najnowszy trening w kolorze sekcji
 function renderArkusz() {
   const el = document.getElementById("arkusz"), k = S.arkusz, karta = k && S.meta[k];
-  const ost = (karta && karta.ostatnie) || [];
+  const ost = ((karta && karta.ostatnie) || []).slice(0, S.motyw === "ciemny" ? 3 : 4);
   if (!ost.length) {
     S.arkusz = null; S.arkuszSyg = "";
     if (!el.hidden) { el.hidden = true; el.innerHTML = ""; }
@@ -888,6 +1116,7 @@ try {
   parent.addEventListener("resize", ustawArkusz);
 } catch (e) {}
 function htmlFilm(karta) {
+  if (karta.film && S.rola === "zawodnik") return `<a class="filmbtn" href="${esc(karta.film)}" target="_blank" rel="noopener noreferrer">▶ Zobacz film</a>`;
   return karta.film ? `<a class="film" href="${esc(karta.film)}" target="_blank" rel="noopener noreferrer">▶ Zobacz film</a>` : "";
 }
 // formularz zamiany / usunięcia: inne ćwiczenie w tym miejscu (cały plan),
@@ -941,15 +1170,20 @@ function htmlMini(k, sek) {
   const stan = stanKarty(k), kl_ = stan ? " " + stan : "", zaw = S.rola === "zawodnik";
   // zawodnik: film w wierszu (kółko ▶ obok ✓), tempo i uwagi pod dawką — wcześniej
   // dopiero po stuknięciu w ćwiczenie (test linku 2026-10-09)
-  const film = zaw && karta.film ? `<a class="mfilm" href="${esc(karta.film)}" target="_blank" rel="noopener noreferrer"`
-    + ` aria-label="Film: ${esc(karta.exercise)}">▶</a>` : "";
+  // 2026-12-24: film, uwagi, Rest i Load dopiero po stuknięciu w ćwiczenie —
+  // wiersz ma być czytelny („nie nabite dużą ilością rzeczy”)
+  const film = "";
   const nw = karta.nazwa_wpis ? txt((S.stan[k] || {}).nazwa) : "";
-  const tresc = `${htmlSlot(k, sek)}<span class="pvcol"><span class="pvname">${esc(karta.exercise)}`
-    + (nw ? ` <span class="nazwaw">· ${esc(nw)}</span>` : "")
-    + (uwagiPlanu(karta) ? ` <span class="uwznak" aria-label="są uwagi">ⓘ</span>` : "")
+  const znak = uwagiPlanu(karta) || (zaw && karta.film)
+    ? ` <span class="uwznak" aria-label="${uwagiPlanu(karta) ? "są uwagi" : "jest film"}">ⓘ</span>` : "";
+  // ⓘ trzyma się ostatniego słowa nazwy — sam w nowej linii wyglądał jak błąd
+  const nazwa = txt(karta.exercise), ciecie = znak && !nw ? nazwa.lastIndexOf(" ") : -1;
+  const tresc = `${htmlSlot(k, sek)}<span class="pvcol"><span class="pvname">`
+    + (ciecie > 0 ? `${esc(nazwa.slice(0, ciecie))} <span class="nw">${esc(nazwa.slice(ciecie + 1))}${znak}</span>`
+      : esc(karta.exercise) + (nw ? ` <span class="nazwaw">· ${esc(nw)}</span>` : "") + znak)
     + (txt((S.stan[k] || {}).notatka) ? `<span class="notznak" aria-label="jest notatka">✎</span>` : "") + `</span>`
-    + `<span class="mdose">${htmlDawka(karta, zaw)}</span>`
-    + (zaw ? htmlDet(karta.det, "span", "mdet") : "")
+    + `<span class="mdose">${zaw ? htmlDawkaLinie(karta) : htmlDawka(karta, false)}</span>`
+    + (zaw ? htmlDet(tylkoTempo(karta.det), "span", "mdet") : "")
     + (karta.ostatnio && !sek.zwinieta && S.rola !== "zawodnik" ? `<span class="ost">Ostatnio ${esc(karta.ostatnio)}</span>` : "")
     + (S.odrz[k] ? `<span class="odrzmini">${esc(S.odrz[k])}</span>` : "")
     + `</span><span class="kropka" data-kropka="${esc(k)}"></span>`;
@@ -965,7 +1199,8 @@ function htmlMini(k, sek) {
   // z filmem: link obok przycisku (link w przycisku to zły HTML i stuknięcie w ▶ otwierało kartę)
   if (film) return `<div class="mini${kl_}"><button type="button" class="minibtn" data-act="otworz" ${dk}>`
     + tresc + licz + `</button>${film}</div>`;
-  return `<button type="button" class="mini${kl_}" data-act="otworz" ${dk}>` + tresc + licz + `</button>`;
+  return `<button type="button" class="mini${kl_}" data-act="otworz" ${dk}>` + tresc + licz
+    + (zaw && !licz ? `<span class="strz" aria-hidden="true">›</span>` : "") + `</button>`;
 }
 function wszystkoZrobione(ks) {
   return ks.every(rozstrzygnieta) && ks.some((k) => ileOk(k) > 0);
@@ -992,13 +1227,16 @@ function render() {
     const k = kl(karta);
     if (!S.stan[k]) { S.stan[k] = zSerwera(karta); S.baza[k] = kopiaSerii(karta.serie); }
   }
+  if (S.kon) { renderKoniec(); return; }
   if (S.tr) { renderTrening(); return; }
   let h = "";
   const gr = grupy();
-  if (S.rola === "zawodnik" && S.ctx && S.karty.length && S.status.stan !== "Zapisany") {
+  // bez „Zacznij trening”, gdy zakończony trening czeka w telefonie na zasięg
+  if (S.rola === "zawodnik" && !S.podglad && S.ctx && S.karty.length && S.status.stan !== "Zapisany"
+      && !S.kolejka["k|" + ctxKlucz(S.ctx)]) {
     // postęp: ile ćwiczeń już rozstrzygniętych (pasek dopiero po pierwszym)
     const wsz = S.karty.map(kl), zr = wsz.filter(rozstrzygnieta).length;
-    if (zr) h += `<div class="postep"><div class="ptor"><i style="width:${Math.round(100 * zr / wsz.length)}%"></i></div>`
+    if (wsz.some((k) => !S.autoOk[k] && rozstrzygnieta(k))) h += `<div class="postep"><div class="ptor"><i style="width:${Math.round(100 * zr / wsz.length)}%"></i></div>`
       + `<span>${zr} z ${wsz.length} ćwiczeń</span></div>`;
     h += `<button type="button" class="start" data-act="start">▶ Zacznij trening</button>`;
   }
@@ -1026,15 +1264,19 @@ function render() {
       if (g !== poprz) {
         if (wRamce) { h += `</div>`; wRamce = false; }
         if (poprz && (rozmiar[g] > 1 || rozmiar[poprz] > 1)) h += `<div class="odstep"></div>`;
-        if (rozmiar[g] > 1) { h += `<div class="ss" style="--acc:${esc(sek.acc)};--n:${rozmiar[g]}">`; wRamce = true; }
+        if (rozmiar[g] > 1 || S.motyw === "ciemny") {
+          h += `<div class="ss${rozmiar[g] > 1 ? "" : " sam"}" style="--acc:${esc(sek.acc)};--n:${rozmiar[g]}">`; wRamce = true;
+        }
       }
       poprz = g;
       // decyzja „w trakcie → otwarta” raz, przy pierwszym narysowaniu — wpisy
       // drugiej strony (ping) otwierały i zamykały karty trenerowi (V3-03)
       const o = ileOk(k);
       const po = S.otwNazwy[ctxKlucz(S.ctx)];
+      // „w trakcie” = są ✓ i zostały serie bez decyzji; ✓ + ✕ to ćwiczenie zamknięte —
+      // po powrocie do treningu stało otwarte jak niedokończone (ścieżka zawodnika 2026-12-24)
       if (S.otwarte[k] === undefined) S.otwarte[k] = po ? po.has(S.meta[k].exercise)
-        : (o > 0 && o < ileWierszy(k)) || (szer && !sek.zwinieta && o < ileWierszy(k));
+        : (o > 0 && !rozstrzygnieta(k)) || (szer && !sek.zwinieta && o < ileWierszy(k));
       const otw = S.otwarte[k];
       h += otw ? htmlKarta(k, sek, true) : htmlMini(k, sek);
       h += htmlEdCzeka((op) => op.typ !== "dodaj" && kartaOp(op) === k);
@@ -1220,7 +1462,7 @@ function renderTrening() {
     + `<button type="button" data-act="wyjdz">Wyjdź</button></div>`
     + htmlEtapy();
   if (S.timer) h += htmlPrzerwa();
-  h += S.cel ? htmlKrok(S.cel, !!S.timer) : `<div class="kkoniec">Wszystkie serie odhaczone 💪</div>`;
+  h += S.cel ? htmlKrok(S.cel, !!S.timer) : `<div class="kkoniec">Wszystkie serie odhaczone</div>`;
   const lista = document.getElementById("lista");
   lista.innerHTML = h;
   lista.classList.toggle("czeka", edycjaCzeka());
@@ -1283,9 +1525,125 @@ function koniecPrzerwy() {
   root.querySelectorAll(".krok.nast").forEach((el) => el.classList.remove("nast"));
   wysokosc();
 }
+/* ---------------------------------------------------------------- zakończenie treningu (zawodnik)
+   Filip 2026-12-24: jeden przycisk → pytanie „zrobiłeś wszystkie serie i
+   wpisałeś ciężary?”. „Tak” — nieodhaczone serie liczą się jako zrobione.
+   „Nie” — zaznacza, czego nie zrobił, i pisze dlaczego (reszta = zrobione).
+   Do tego ocena ciężkości sesji 1–10. Dopiero „Zatwierdź i wyślij” wysyła
+   trening (jedna wysyłka, jak dotąd). */
+const konNiezrobione = () => S.karty.map(kl).filter((k) => S.stan[k] && ileOk(k) < ileWierszy(k));
+// Main: zrobione (albo zaraz policzone jako zrobione) bez żadnego ciężaru — przypomnienie, nie blokada
+function konBezKg() {
+  const kon = S.kon || {}, zwin = new Set(S.sekcje.filter((x) => x.zwinieta).map((x) => x.key));
+  return S.karty.filter((karta) => !zwin.has(karta.section)).map(kl).filter((k) => {
+    const st = S.stan[k];
+    if (!st) return false;
+    const nie = kon.odp === "nie" && (kon.poz[k] || {}).tak;
+    const dolicze = !!kon.odp && !nie && ileOk(k) < ileWierszy(k);
+    if (!ileOk(k) && !dolicze) return false;
+    return !st.serie.some((x) => txt(x.kg) || txt(x.kg_l));
+  });
+}
+const konSkip = (k) => S.stan[k].serie.slice(0, ileWierszy(k)).some((s) => s.stan === "skip");
+function konOtworz() {
+  // wrócił do treningu, przeładował stronę albo trener zmienił listę ćwiczeń i znów kończy:
+  // odpowiedź, ocena, uwaga i powody zostają (nie wpisuje drugi raz)
+  const pam = S.konPam[ctxKlucz(S.ctx)] || {}, stare = {}, poz = {};
+  for (const x of pam.karty || []) { const karta = x.poz && kartaWpisu(metryczka(x, pam.karty), S.karty); if (karta) stare[kl(karta)] = x.poz; }
+  let odp = pam.odp || "";
+  for (const k of konNiezrobione()) {
+    const p = stare[k] || {};
+    // ✕ postawiony w trakcie treningu = już zaznaczone jako nie zrobione
+    const pomin = konSkip(k) && !p.skip;
+    poz[k] = { tak: pomin || !!p.tak, powod: p.powod || txt(S.stan[k].notatka) };
+    if (pomin) odp = "nie";
+  }
+  S.kon = { odp, poz, ocena: pam.ocena || +S.status.ocena || 0, uwaga: pam.uwaga || txt(S.status.uwaga), brak: "" };
+}
+// ekran końca w telefonie, osobno dla każdego treningu i tygodnia, do „Zatwierdź i wyślij”:
+// ginął po przeładowaniu, po „Wstecz” i po zmianie listy przez trenera (2026-12-24)
+function konZapisz() {
+  const kon = S.kon;
+  S.konPam[ctxKlucz(S.ctx)] = { t: Date.now(), odp: kon.odp, ocena: kon.ocena, uwaga: kon.uwaga,
+    karty: S.karty.map((x) => {
+      const p = kon.poz[kl(x)], st = S.stan[kl(x)];
+      return { i: x.i, exercise: x.exercise, dawka_pelna: x.dawka_pelna,
+        poz: p && { tak: p.tak, powod: p.powod === txt(st.notatka) ? "" : p.powod, skip: konSkip(kl(x)) } };
+    }) };
+  naLS("kon", S.konPam);
+}
+function renderKoniec() {
+  const kon = S.kon, lista = konNiezrobione(), bez = konBezKg();
+  for (const k of lista) if (!kon.poz[k]) kon.poz[k] = { tak: false, powod: txt(S.stan[k].notatka) };
+  konZapisz();
+  let h = `<div class="kon"><button type="button" class="wroc" data-act="kon_zamknij"><b>‹</b> Wróć do treningu</button>`
+    + `<div class="konpyt">Zrobiłeś wszystkie serie i wpisałeś ciężary?</div>`;
+  if (lista.length) h += `<div class="konodp" role="group" aria-label="Czy wszystko zrobione">`
+    + `<button type="button" class="${kon.odp === "tak" ? "on" : ""}" data-act="kon_odp" data-v="tak" aria-pressed="${kon.odp === "tak"}">Tak, wszystko</button>`
+    + `<button type="button" class="${kon.odp === "nie" ? "on" : ""}" data-act="kon_odp" data-v="nie" aria-pressed="${kon.odp === "nie"}">Nie wszystko</button></div>`;
+  if (lista.length && kon.odp === "nie") {
+    h += `<div class="kontyt">Zaznacz, czego nie zrobiłeś, i napisz dlaczego</div><div class="konlista">`
+      + lista.map((k) => {
+        const p = kon.poz[k], o = ileOk(k), n = ileWierszy(k), dk = `data-k="${esc(k)}"`;
+        const zle = kon.brak && p.tak && txt(p.powod).length < 3;
+        return `<div class="konpoz${p.tak ? " tak" : ""}"><button type="button" class="kontak" data-act="kon_tak" ${dk}`
+          + ` aria-pressed="${!!p.tak}"><span class="konbox">✓</span><span class="konnazwa">${esc(S.meta[k].exercise)}`
+          + (o ? `<small>odhaczone ${o} z ${n} serii</small>` : "") + `</span></button>`
+          + (p.tak ? `<textarea class="konpowod${zle ? " brak" : ""}" ${dk} data-kon="powod" rows="1" maxlength="300"`
+            + ` placeholder="Dlaczego?" aria-label="Dlaczego nie zrobione: ${esc(S.meta[k].exercise)}">${esc(p.powod)}</textarea>` : "")
+          + `</div>`;
+      }).join("") + `</div>`;
+  } else if (!lista.length) h += `<div class="konok">✓ Wszystkie serie odhaczone</div>`;
+  if (bez.length && (kon.odp || !lista.length)) h += `<div class="konhint">Bez wpisanego ciężaru: <b>${bez.map((k) => esc(S.meta[k].exercise)).join(", ")}</b>`
+    + ` — jeśli były z obciążeniem, wróć i wpisz.</div>`;
+  h += `<div class="kontyt">Jak ciężka była sesja?</div><div class="konskala" role="group" aria-label="Ciężkość sesji od 1 do 10">`;
+  for (let i = 1; i <= 10; i++) h += `<button type="button" class="${kon.ocena === i ? "on" : ""}" data-act="kon_ocena" data-v="${i}"`
+    + ` aria-pressed="${kon.ocena === i}">${i}</button>`;
+  h += `</div><div class="konopis"><span>bardzo lekko</span><span>maksymalnie</span></div>`
+    + `<textarea class="konuwaga" data-kon="uwaga" rows="1" maxlength="500" placeholder="Uwaga dla trenera (opcjonalnie)"`
+    + ` aria-label="Uwaga dla trenera">${esc(kon.uwaga)}</textarea>`
+    + (kon.brak ? `<div class="odrz">${esc(kon.brak)}</div>` : "")
+    + `<button type="button" class="zakoncz" data-act="kon_wyslij">Zatwierdź i wyślij</button></div>`;
+  const el = document.getElementById("lista");
+  el.innerHTML = h;
+  el.classList.remove("czeka");
+  root.querySelectorAll("textarea.konpowod,textarea.konuwaga").forEach(autoWys);
+  renderStopka();
+  aktualizujPasek();
+  wysokosc();
+  renderArkusz();
+  if (S.przewin) { S.przewin = false; naGore(); }
+}
+// góra całej strony: tam stoją „✓ zapisany”, brak zasięgu i „Nie zapisano”
+function naGore() {
+  setTimeout(() => { try { root.scrollIntoView({ block: "start" }); parent.scrollTo(0, 0); } catch (e) {} }, 40);
+}
+function konBrak() {
+  const kon = S.kon, lista = konNiezrobione();
+  if (lista.length && !kon.odp) return "Odpowiedz: zrobiłeś wszystko?";
+  if (lista.length && kon.odp === "nie") {
+    const zazn = lista.filter((k) => (kon.poz[k] || {}).tak);
+    if (!zazn.length) return "Zaznacz, czego nie zrobiłeś — albo wybierz „Tak, wszystko”.";
+    if (zazn.some((k) => txt(kon.poz[k].powod).length < 3)) return "Napisz krótko, dlaczego nie zrobiłeś zaznaczonych ćwiczeń.";
+  }
+  if (!kon.ocena) return "Oceń ciężkość sesji od 1 do 10.";
+  return "";
+}
+// tryb strony hosta (link na Vercelu chowa tygodnie i dni, gdy trwa trening albo zakończenie)
+function zglosTryb() {
+  const t = S.kon ? "koniec" : S.tr ? "trening" : "";
+  // bez isStreamlitMessage: w aplikacji Streamlita nikt tego nie czyta i nie ostrzega
+  if (t !== S.trybHosta) { S.trybHosta = t; try { parent.postMessage({ type: "aph:tryb", tryb: t }, "*"); } catch (e) {} }
+}
 function renderStopka() {
   const el = document.getElementById("stopka");
-  if (!S.ctx || !S.karty.length) { el.innerHTML = ""; return; }
+  zglosTryb();
+  if (!S.ctx || !S.karty.length || S.kon) { el.innerHTML = ""; return; }
+  if (S.podglad) {
+    el.innerHTML = S.status.stan === "Zapisany" ? `<div class="zapisany">✓ Zapisany${S.status.data ? " " + esc(S.status.data) : ""}</div>`
+      + (+S.status.ocena ? `<span class="ocena">ciężkość sesji ${+S.status.ocena}/10</span>` : "") : "";
+    return;
+  }
   if (S.tr && S.cel) {
     // w treningu „Zakończ” dopiero po ostatniej serii — stał tuż pod „✓ Zrobione”
     el.innerHTML = S.offline ? `<div class="maly">Brak zasięgu — wpisy czekają w telefonie</div>` : "";
@@ -1295,7 +1653,8 @@ function renderStopka() {
   let h;
   if (czeka) h = `<button type="button" class="zakoncz" disabled>${S.offline ? "W telefonie — wyślę po powrocie zasięgu" : "Zapisuję…"}</button>`;
   else if (S.status.stan === "Zapisany") {
-    h = `<div class="zapisany">✓ Zapisany${S.status.data ? " " + esc(S.status.data) : ""}</div>`;
+    h = `<div class="zapisany">✓ Zapisany${S.status.data ? " " + esc(S.status.data) : ""}</div>`
+      + (S.rola === "zawodnik" && +S.status.ocena ? `<span class="ocena">ciężkość sesji ${+S.status.ocena}/10</span>` : "");
     // zawodnik poprawił wpis po zapisie — poprawka też czeka w telefonie
     if (wstrzymane() && Object.values(S.kolejka).some((op) => ctxKlucz(op) === ctxKlucz(S.ctx)))
       h += `<button type="button" class="zakoncz" data-act="wyslij">Wyślij poprawki</button>`;
@@ -1334,7 +1693,19 @@ function aktualizujKropki() {
     el.className = c;
   });
 }
+// zawodnik: co serwer odrzucił — nazwa i wpisane liczby u góry, aż sam zamknie; na dole listy
+// nikt tego nie widział, a przy usuniętym treningu nie było nic (2026-12-24)
+function rysujNiezap() {
+  const el = document.getElementById("niezap"), n = S.podglad ? [] : S.niezap;
+  const h = !n.length ? "" : `<span>Nie zapisano: `
+    + n.slice().sort((x, y) => !!y.l - !!x.l).map((x) => esc(x.n) + (x.l ? ` (${esc(x.l)})` : "")).join(", ") + ". "
+    + [...new Set(n.map((x) => x.p || "Trener zmienił plan"))].map(esc).join(". ") + `.</span>`
+    + `<button type="button" data-act="niezap_ok" aria-label="Zamknij">✕</button>`;
+  if (S.niezapHtml !== h) { S.niezapHtml = h; el.innerHTML = h; }
+  el.hidden = !h;
+}
 function aktualizujPasek() {
+  rysujNiezap();
   const el = document.getElementById("pasek");
   const ops = Object.values(S.kolejka), n = ops.length;
   const dawno = ops.some((op) => Date.now() - (+op.t || 0) >= PASEK_MS);
@@ -1377,23 +1748,100 @@ function odswiezPodpowiedzi(k) {
 }
 
 /* ---------------------------------------------------------------- dane z Pythona */
+const nzw = (x) => txt(x).trim().toLowerCase();
+function nieZapisano(nazwa, powod) {      // dwa usunięte ćwiczenia = dwie nazwy na dole
+  const t = `Nie zapisano: ${nazwa || "ćwiczenie"} — ${powod}`;
+  if (!S.odrzKoniec.includes(t)) S.odrzKoniec += (S.odrzKoniec ? " · " : "") + t;
+}
+// Czyj to wpis (2026-12-24). Każde ćwiczenie, które telefon znał, bierze najwyżej jedną kartę:
+// o tej samej nazwie i dawce, potem o tej samej nazwie (po kolei), na końcu jedyną, której trener
+// zmienił nazwę (`bylo`). Nic nie pasuje = wpis czeka i serwer go odrzuca — nigdy nie przechodzi
+// na inne ćwiczenie. Serwer liczy tak samo: _trk_miejsce w vald/ui_training.py.
+const poKolei = (lista) => lista.slice().sort((x, y) => x.i - y.i);
+// `bez` = wpisy, których ćwiczenia nie ma już na liście: znane na końcu, bez dawki
+function metryczka(karta, lista, bez = []) {
+  const po = poKolei(lista), znane = po.concat(bez);
+  return { i: karta.i, exercise: karta.exercise || "", nazwy: znane.map((x) => x.exercise || ""),
+    dawki: po.map((x) => txt(x.dawka_pelna)).concat(bez.map(() => null)), nr: znane.indexOf(karta) };
+}
+const nieMaKarty = (op) => Array.isArray(op.dawki) && op.dawki[op.nr] == null;
+function kartaWpisu(op, lista) {
+  if (!nzw(op.exercise)) return lista.find((x) => x.i === op.i);
+  const wolne = poKolei(lista), stary = !Array.isArray(op.dawki);
+  const znane = (stary ? [op.exercise].concat(op.nazwy || []) : op.nazwy).map((n, j) => ({ n: nzw(n), d: stary ? null : op.dawki[j] }));
+  // wpis zapisany w telefonie przed tą zmianą: najbliższe o tej nazwie
+  if (stary) wolne.sort((x, y) => Math.abs(x.i - op.i) - Math.abs(y.i - op.i));
+  const nazwa = (x, z) => nzw(x.exercise) === z.n, dawna = (x, z) => (x.bylo || []).some((b) => nzw(b) === z.n);
+  for (const pasuje of [(x, z) => nazwa(x, z) && txt(x.dawka_pelna) === z.d, nazwa, dawna])
+    for (const z of znane) {
+      const te = z.karta ? [] : wolne.filter((x) => pasuje(x, z));
+      if (te.length && (te.length === 1 || pasuje !== dawna)) { z.karta = te[0]; wolne.splice(wolne.indexOf(te[0]), 1); }
+    }
+  return (znane[stary ? 0 : op.nr] || {}).karta;
+}
+const inneKarty = (s, n) => s.length !== n.length || s.some((x) => (kartaWpisu(metryczka(x, s), n) || {}).i !== x.i);
+// Niewysłane wpisy a zmiana rozpiski przez trenera (usunięte / dodane / przestawione
+// ćwiczenie). Klucz karty to numer ćwiczenia, więc wpisy stawały przy sąsiedzie i po
+// „Zatwierdź i wyślij” szły do planu pod jego nazwą (zmierzone 2026-12-24: po usunięciu
+// Bench press jego 60 kg stało przy Barbell RDL). Od dziś wpisy czekają w telefonie cały
+// trening, a plan odświeża się po powrocie do karty — to już nie sekundy, tylko godzina.
+// Wpis idzie za ćwiczeniem (kartaWpisu); gdy nie ma go na liście, czeka pod własnym
+// kluczem, a serwer odrzuca go z powodem.
+function przestawKolejke() {
+  if (!S.ctx || !S.karty.length) return;
+  const pre = "c|" + ctxKlucz(S.ctx) + "|", ruszone = [];
+  const moje = Object.entries(S.kolejka).filter(([m, op]) => m.startsWith(pre) && op.typ === "cwiczenie");
+  if (!moje.length) return;
+  const karty = new Map(moje.map(([, op]) => [op, kartaWpisu(op, S.karty)]));
+  const bez = poKolei([...karty.keys()].filter((op) => !karty.get(op)));
+  for (const [m, op] of moje) {
+    Object.assign(op, metryczka(karty.get(op) || op, S.karty, bez));         // numer z nowej listy
+    if (karty.get(op) && m === pre + op.i) continue;
+    delete S.kolejka[m];
+    ruszone.push(op);
+  }
+  for (const op of ruszone) { const m = pre + op.i; S.kolejka[!nieMaKarty(op) && !S.kolejka[m] ? m : m + "#" + op.id] = op; }
+  zapiszLS();
+}
 function wPolu() {
   const akt = document.activeElement;
   return !!akt && root.contains(akt) && (akt.tagName === "INPUT" || akt.tagName === "TEXTAREA")
     && document.hasFocus();
 }
 function zastosuj(a) {
+  let kon = null;
   if (ctxKlucz(a.ctx) !== ctxKlucz(S.ctx)) {
-    S.odrzKoniec = ""; S.pewnyKoniec = false;
+    S.odrzKoniec = ""; S.pewnyKoniec = false; S.kon = null;
     // trener wraca do zawodnika: rozpoczęte ćwiczenie od razu pod kciukiem,
     // a nie poza ekranem (audyt 2026-10-04); po zmianie wysokości ramki
     if (S.rola !== "zawodnik" && a.ctx) S.przewin = 300;
+  } else if (S.ctx && S.karty.length && inneKarty(S.karty, a.karty || [])) {
+    // druga strona zmieniła rozpiskę tego treningu: stan kart trzymany pod numerem
+    // ćwiczenia nie pasuje już do kart — wpisy „w trakcie” idą do kolejki jeszcze
+    // pod starą nazwą, reszta bierze się na nowo z danych (jak po zmianie z telefonu;
+    // po własnej zmianie z telefonu stan jest już wyczyszczony w przyjmij)
+    for (const k of Object.keys(S.odrz)) {
+      if (!S.odrz[k] || !k.startsWith(ctxKlucz(S.ctx) + "|")) continue;
+      // odrzucone, a ćwiczenie dalej jest: wpis wraca do kolejki; nie ma go: powód na dole
+      if ((a.karty || []).some((karta) => nzw(karta.exercise) === nzw(S.odrzNazwa[k]))) S.brudne[k] = true;
+      else nieZapisano(S.odrzNazwa[k], S.odrz[k]);
+    }
+    splucz();
+    if (Object.keys(S.stan).some((k) => k.startsWith(ctxKlucz(S.ctx) + "|"))) zapomnijCtx(S.ctx);
+    // krok prowadzenia idzie za ćwiczeniem, nie za numerem; usunięte = pierwsza niezrobiona seria (2026-12-24)
+    const robione = S.cel && S.karty.find((karta) => kl(karta) === S.cel.k);
+    const teraz = robione && kartaWpisu(metryczka(robione, S.karty), a.karty || []);
+    S.cel = teraz ? { k: kl(teraz), si: S.cel.si } : null;
+    kon = S.kon;                     // ekran końca zostaje otwarty, niżej z nową listą
+    S.kon = null;
   }
   S.ctx = a.ctx || null;
-  S.sekcje = a.sekcje || [];
+  S.sekcje = (a.sekcje || []).map(sekMotyw);
   S.karty = a.karty || [];
+  S.listy[ctxKlucz(S.ctx)] = S.karty;
   S.status = a.status || {};
   S.nazwy = Array.isArray(a.nazwy) ? a.nazwy : [];
+  przestawKolejke();
   for (const karta of S.karty) {
     const k = kl(karta);
     S.meta[k] = karta;
@@ -1416,7 +1864,29 @@ function zastosuj(a) {
     } else { S.stan[k] = zSerwera(karta); S.notBaza[k] = txt(karta.notatka); S.nazwaBaza[k] = txt(karta.nazwa); }
     S.baza[k] = kopiaSerii(karta.serie);
   }
+  autoOdhacz();
+  if (kon) { konOtworz(); if (kon.brak) S.kon.brak = konBrak(); }
   render();
+}
+// Filip 2026-12-24: Movement Prep i Plyo & Power u zawodnika odhaczone z automatu —
+// sam wpisuje dopiero Main (tam, gdzie jest ciężar). ✓ żyje tylko na ekranie:
+// samo otwarcie dnia niczego nie zapamiętuje, do wysyłki idzie z „Zatwierdź i
+// wyślij”. Zdjęte ✓ zostaje zdjęte (wpis w kolejce). „Zacznij trening” też je
+// zostawia: prowadzenie rusza od pierwszej serii Main, a nie od 20 stuknięć
+// „Zrobione” w rozgrzewce (przejście ścieżki zawodnika 2026-12-24); „‹ Cofnij”
+// z pierwszego kroku wraca do ostatniej serii Plyo, gdyby czegoś nie zrobił.
+function autoOdhacz() {
+  S.autoOk = {};
+  if (!(S.rola === "zawodnik" && S.motyw === "ciemny" && !S.podglad && S.ctx) || S.status.stan === "Zapisany"
+      || S.kolejka["k|" + ctxKlucz(S.ctx)]) return;
+  const zwin = new Set(S.sekcje.filter((x) => x.zwinieta).map((x) => x.key));
+  for (const karta of S.karty) {
+    const k = kl(karta), st = S.stan[k];
+    if (!zwin.has(karta.section) || !st || S.kolejka["c|" + k] || S.brudne[k] || S.odrz[k]) continue;
+    if (st.serie.some((x) => x.stan || txt(x.kg) || txt(x.kg_l)) || txt(st.notatka)) continue;
+    for (let si = 0, n = ileWierszy(k); si < n; si++) odhacz(k, si);
+    S.autoOk[k] = true;
+  }
 }
 // nowe dane rysuję dopiero, gdy kursor wyszedł z pola i palec z ekranu —
 // przerysowanie zabrałoby fokus albo zgubiło rozpoczęte stuknięcie
@@ -1431,9 +1901,13 @@ function przyjmij(a) {
   const ack = new Set((a.ack || []).map(String));
   const odrz = new Map((a.odrzucone || []).map((o) => [String(o.id), o.powod || "Nie zapisano"]));
   let zmiana = false, przerysuj = false;
+  const nie = [];
   for (const [m, op] of Object.entries(S.kolejka)) {
     const edycja = op.typ === "usun" || op.typ === "dodaj" || op.typ === "zamien";
-    const k = op.typ === "koniec" || op.typ === "dodaj" ? null : kartaOp(op);
+    let k = op.typ === "koniec" || op.typ === "dodaj" ? null : kartaOp(op);
+    // wpis ćwiczenia, którego nie ma już na liście (przestawKolejke): karta sąsiada zostaje w spokoju
+    const bezKarty = op.typ === "cwiczenie" && nieMaKarty(op);
+    if (bezKarty) k = null;
     if (ack.has(String(op.id)) || odrz.has(String(op.id))) S.zalatwione.add(String(op.id));
     if (ack.has(String(op.id))) {
       delete S.kolejka[m];
@@ -1449,13 +1923,25 @@ function przyjmij(a) {
     } else if (odrz.has(String(op.id))) {
       delete S.kolejka[m];
       zmiana = przerysuj = true;
+      if (S.rola === "zawodnik") {
+        // ćwiczenie dalej stoi na liście: powód serwera także przy nim, jak niżej
+        const jest = op.typ === "cwiczenie" && ctxKlucz(op) === ctxKlucz(a.ctx) && kartaWpisu(op, a.karty || []);
+        nie.push({ n: op.typ === "koniec" ? "" : op.exercise || "ćwiczenie", l: op.wpisane || "", p: jest ? odrz.get(String(op.id)) : "" });
+        if (!jest) continue;
+      }
       if (op.typ === "dodaj") S.odrzSek[op.section] = odrz.get(String(op.id));
       else if (edycja) { S.odrz[k] = odrz.get(String(op.id)); S.odrzNazwa[k] = op.exercise || ""; }
       // wpisy zostają na ekranie, karta otwarta z powodem — zwinięta karta
       // chowała komunikat, a pola były puste (audyt KOL-1)
       else if (k) { S.odrz[k] = odrz.get(String(op.id)); S.odrzNazwa[k] = op.exercise || ""; S.brudne[k] = false; S.otwarte[k] = true; }
+      else if (bezKarty) nieZapisano(op.exercise, odrz.get(String(op.id)));
       else S.odrzKoniec = odrz.get(String(op.id));
     }
+  }
+  if (nie.length) {
+    const cw = nie.filter((x) => x.n);
+    S.niezap.push(...(cw.length ? cw : [{ n: "zakończenie treningu" }]));
+    naLS("niezap", S.niezap);
   }
   S.blad = txt(a.blad);
   if (zmiana) zapiszLS();
@@ -1487,6 +1973,9 @@ window.addEventListener("message", (ev) => {
   const a = d.args || {};
   if (!S.gotowy) {
     S.rola = a.rola === "zawodnik" ? "zawodnik" : "trener";
+    S.motyw = a.motyw === "ciemny" ? "ciemny" : "";
+    document.documentElement.classList.toggle("ciemny", S.motyw === "ciemny");
+    document.getElementById("font_waski").media = S.motyw === "ciemny" ? "all" : "not all";
     if (S.rola !== "zawodnik") wczytajLS();
     // nowa ramka po restarcie serwera: styl treningu poprzedniej ramki został
     // w stronie i chował pigułki tygodni (OFF-A3); wraca niżej, jeśli trzeba
@@ -1498,10 +1987,19 @@ window.addEventListener("message", (ev) => {
     S.lsGotowy = true;
     LS = "aph.zaw.outbox." + (a.kolejka || a.ctx.plan_id);
     wczytajLS();
+    S.niezap = [].concat(zLS("niezap") || []);
+    S.konPam = zLS("kon") || {};
+    for (const x of Object.keys(S.konPam)) if (!(Date.now() - (S.konPam[x] || {}).t < TTL)) delete S.konPam[x];
     if (a.ctx && przygarnij(a.ctx.plan_id)) zapiszLS();
     if (S.gotowy && oczekujace()) SEND();
   }
   ustawOffline(!!d.disabled);
+  // stary plan do obejrzenia (link zawodnika → „Poprzednie plany”)
+  if (S.podglad !== !!a.podglad) {
+    S.podglad = !!a.podglad; S.fp = null;
+    document.documentElement.classList.toggle("podglad", S.podglad);
+    if (S.podglad) { S.kon = null; if (S.tr) trWyjdz(); }
+  }
   const przerysuj = przyjmij(a);
   const fp = JSON.stringify([a.ctx || null, a.sekcje || [], a.karty || [], a.status || {}]);
   if (fp !== S.fp || przerysuj) { S.fp = fp; S.odlozone = a; }
@@ -1592,6 +2090,16 @@ function fokus(sel) {
   const el = root.querySelector(sel);
   if (el) el.focus();
 }
+// Drugie stuknięcie zaraz po zmianie widoku trafiało w to, co stanęło pod palcem, często już
+// w drugim dokumencie (ramka ↔ strona zawodnika): odznaczało ćwiczenie, przełączało tydzień.
+// Czas ostatniej zmiany widoku jest wspólny, na stronie; tak samo w vercel/public/index.html (2026-12-24)
+const OKNO = (() => { try { return parent.document && parent; } catch (e) { return window; } })();
+const nowyWidok = () => { OKNO.__aphWidok = Date.now(); };
+for (const z of ["touchend", "mousedown", "click"]) document.addEventListener(z, (e) => {
+  if (Math.abs(Date.now() - (OKNO.__aphWidok || 0)) >= 400 || (z === "click" && !e.detail)) return;    // detail 0 = klawiatura
+  if (e.cancelable) e.preventDefault();
+  e.stopImmediatePropagation();
+}, { capture: true, passive: false });
 function zmienione(k) {
   S.odrz[k] = "";
   kolejkuj(k);
@@ -1602,6 +2110,8 @@ root.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
   if (!b || !root.contains(b) || b.disabled) return;
   if (edycjaCzeka() && b.dataset.act !== "ponow" && b.dataset.act !== "ed_anuluj") return;
+  // stary plan do obejrzenia: wolno tylko otwierać i zwijać
+  if (S.podglad && !PODGLAD_AKCJE.has(b.dataset.act)) return;
   const k = b.dataset.k, si = +b.dataset.si, s = b.dataset.s;
   if (b.dataset.act !== "koniec" && S.pewnyKoniec) { S.pewnyKoniec = false; renderStopka(); }
   const potw = S.potwCofnij;
@@ -1633,6 +2143,7 @@ root.addEventListener("click", (e) => {
       break;
     }
     case "start":
+      nowyWidok();
       trWejdz();
       break;
     case "wstecz": {
@@ -1650,6 +2161,7 @@ root.addEventListener("click", (e) => {
       break;
     }
     case "wyjdz":
+      nowyWidok();
       trWyjdz();
       render();
       break;
@@ -1678,8 +2190,9 @@ root.addEventListener("click", (e) => {
       zdejmijFokus();
       const ost = st.serie[n - 1];
       if (ost && (ost.stan || txt(ost.kg) || txt(ost.kg_l) || txt(ost.reps)) && S.minusK !== k) {
-        S.minusK = k; render(); break;     // ZAW-10
+        S.minusK = k; S.tPewny = Date.now(); render(); break;     // ZAW-10
       }
+      if (S.minusK === k && Date.now() - S.tPewny < 450) break;   // dwuklik to nie potwierdzenie
       S.minusK = null;
       S.ile[k] = n - 1;
       if (st.serie.length >= n) { st.serie.length = n - 1; przytnij(st); zmienione(k); }
@@ -1751,9 +2264,86 @@ root.addEventListener("click", (e) => {
       SEND();
       break;
     }
+    case "kon_zamknij":
+      nowyWidok();
+      zdejmijFokus();
+      S.kon = null;
+      S.przewin = false;
+      render();
+      break;
+    case "kon_odp":
+      if (!S.kon) break;
+      S.kon.odp = b.dataset.v === "tak" ? "tak" : "nie";
+      S.kon.brak = "";
+      render();
+      break;
+    case "kon_tak": {
+      if (!S.kon || !S.kon.poz[k]) break;
+      S.kon.poz[k].tak = !S.kon.poz[k].tak;
+      S.kon.brak = "";
+      // ten sam powód przy kolejnym ćwiczeniu (np. „zabrakło czasu”) — wpisany raz, do poprawienia
+      if (S.kon.poz[k].tak && !txt(S.kon.poz[k].powod)) {
+        const inne = Object.keys(S.kon.poz).filter((x) => x !== k && S.kon.poz[x].tak && txt(S.kon.poz[x].powod));
+        if (inne.length) S.kon.poz[k].powod = txt(S.kon.poz[inne[inne.length - 1]].powod);
+      }
+      render();
+      if (S.kon.poz[k].tak && !txt(S.kon.poz[k].powod)) fokus(`textarea.konpowod[data-k="${CSS.escape(k)}"]`);
+      break;
+    }
+    case "kon_ocena":
+      if (!S.kon) break;
+      S.kon.ocena = +b.dataset.v || 0;
+      if (S.kon.brak) S.kon.brak = konBrak();
+      render();
+      break;
+    case "kon_wyslij": {
+      if (!S.kon) break;
+      zdejmijFokus();
+      const brak = konBrak();
+      if (brak) { S.kon.brak = brak; render(); break; }
+      nowyWidok();
+      const kon = S.kon;
+      // zaznaczone jako nie zrobione: brakujące serie dostają ✕, powód idzie jako notatka
+      // ćwiczenia; reszta (albo wszystko przy „Tak, wszystko”) liczy się jako zrobiona
+      for (const kk of konNiezrobione()) {
+        const st = S.stan[kk], n = ileWierszy(kk), nie = kon.odp === "nie" && (kon.poz[kk] || {}).tak;
+        for (let i = 0; i < n; i++) {
+          const w = seria(st, i);
+          if (w.stan === "ok") continue;
+          if (nie) w.stan = "skip"; else { w.stan = ""; odhacz(kk, i); }
+        }
+        if (nie) { st.notatka = txt(kon.poz[kk].powod); st.notZm = true; }
+        przytnij(st);
+        S.odrz[kk] = "";
+        kolejkuj(kk);
+      }
+      // Prep i Plyo odhaczone z automatu idą do trenera razem z treningiem
+      for (const kk of S.karty.map(kl)) if (S.autoOk[kk] && !S.kolejka["c|" + kk]) kolejkuj(kk);
+      splucz();
+      S.kon = null;
+      delete S.konPam[ctxKlucz(S.ctx)];
+      naLS("kon", S.konPam);
+      zapamietajTrening(S.ctx);
+      if (S.tr) trWyjdz();
+      const c = S.ctx;
+      const op = { id: nowyId(), typ: "koniec", t: Date.now(), d: dzisiaj(),
+        plan_id: c.plan_id, sess_id: c.sess_id, wk: c.wk, ocena: kon.ocena, uwaga: txt(kon.uwaga) };
+      S.kolejka[miejsceOp(op)] = op;
+      S.odrzKoniec = "";
+      // wysłany trening to czysta lista — karty rozwinięte w trakcie nie zostają otwarte
+      for (const kk of S.karty.map(kl)) S.otwarte[kk] = false;
+      zapiszLS();
+      S.przewin = false;
+      render();
+      naGore();
+      SEND();
+      break;
+    }
     case "koniec": {
       zdejmijFokus();
       splucz();
+      // zawodnik: osobny ekran z pytaniem, niezrobionymi i oceną sesji
+      if (S.rola === "zawodnik") { nowyWidok(); konOtworz(); S.przewin = true; render(); break; }
       // pusty albo (u zawodnika) niedokończony trening — drugie stuknięcie potwierdza
       const pytaj = !!koniecPytanie();
       if (pytaj && !S.pewnyKoniec) { S.pewnyKoniec = Date.now(); renderStopka(); wysokosc(); break; }
@@ -1792,6 +2382,12 @@ root.addEventListener("click", (e) => {
       if (!txt(sr.reps)) { fokus(`input.pole[data-k="${CSS.escape(k)}"][data-si="${si}"][data-f="reps"]`); S.doDomkniecia.add(k); }
       break;
     }
+    case "niezap_ok":
+      nowyWidok();
+      S.niezap = [];
+      naLS("niezap", S.niezap);
+      aktualizujPasek();
+      break;
     case "ponow":
       splucz();
       SEND();
@@ -1817,6 +2413,7 @@ root.addEventListener("click", (e) => {
       render();
       break;
     case "arkusz_zamknij":
+      nowyWidok();
       S.arkusz = null;
       renderArkusz();
       break;
@@ -1833,6 +2430,7 @@ root.addEventListener("click", (e) => {
       if (S.ed[k]) fokus(`input.edp[data-k="${CSS.escape(k)}"][data-ed="nowe"]`);
       break;
     case "anuluj":
+      nowyWidok();
       S.ed[k] = null;
       render();
       break;
@@ -1842,6 +2440,7 @@ root.addEventListener("click", (e) => {
       // Filip 2026-10-01: sama dawka (np. seria na ISO) — nazwa pusta = to samo ćwiczenie
       if (!txt(ed.nowe) && !txt(ed.dawka)) { fokus(`input.edp[data-k="${CSS.escape(k)}"][data-ed="nowe"]`); return; }
       zdejmijFokus();
+      nowyWidok();
       S.ed[k] = null;
       S.odrz[k] = "";
       kolejkujEd({ id: nowyId(), typ: "zamien", t: Date.now(), plan_id: c.plan_id,
@@ -1852,8 +2451,10 @@ root.addEventListener("click", (e) => {
     case "usun": {
       const ed = S.ed[k], karta = S.meta[k], c = S.metaCtx[k];
       if (!ed || !karta) return;
-      if (!ed.pewny) { ed.pewny = true; render(); return; }   // drugie stuknięcie
+      if (!ed.pewny) { ed.pewny = true; S.tPewny = Date.now(); render(); return; }   // drugie stuknięcie
+      if (Date.now() - S.tPewny < 450) return;                // dwuklik to nie potwierdzenie
       zdejmijFokus();
+      nowyWidok();
       S.ed[k] = null;
       S.odrz[k] = "";
       kolejkujEd({ id: nowyId(), typ: "usun", t: Date.now(), plan_id: c.plan_id,
@@ -1868,6 +2469,7 @@ root.addEventListener("click", (e) => {
       fokus(`input.edp[data-s="${CSS.escape(s)}"][data-ed="nowe"]`);
       break;
     case "dodaj_anuluj":
+      nowyWidok();
       S.dod[s] = null;
       render();
       break;
@@ -1876,6 +2478,7 @@ root.addEventListener("click", (e) => {
       if (!d || !c) return;
       if (!txt(d.nowe)) { fokus(`input.edp[data-s="${CSS.escape(s)}"][data-ed="nowe"]`); return; }
       zdejmijFokus();
+      nowyWidok();               // formularz znika, a pod palec wchodzi „Zakończ trening” (tryb trenera, 2026-12-25)
       S.dod[s] = null;
       S.odrzSek[s] = "";
       kolejkujEd({ id: nowyId(), typ: "dodaj", t: Date.now(), plan_id: c.plan_id,
@@ -1887,12 +2490,20 @@ root.addEventListener("click", (e) => {
 });
 root.addEventListener("input", (e) => {
   const el = e.target, k = el.dataset && el.dataset.k;
+  if (el.dataset && el.dataset.kon) {             // ekran „Zakończ trening”
+    if (!S.kon) return;
+    if (el.dataset.kon === "uwaga") S.kon.uwaga = el.value;
+    else if (S.kon.poz[k]) { S.kon.poz[k].powod = el.value; el.classList.remove("brak"); }
+    konZapisz();
+    autoWys(el); wysokosc();
+    return;
+  }
   if (el.dataset && el.dataset.ed) {              // formularz zamiany / dodania
     const f = el.dataset.ed, cel = k ? S.ed[k] : S.dod[el.dataset.s];
     if (cel) cel[f] = el.value;
     return;
   }
-  if (!k || !S.stan[k]) return;
+  if (!k || !S.stan[k] || S.podglad) return;
   const st = S.stan[k];
   if (el.dataset.f === "nazwa") { st.nazwa = el.value; st.nazwaZm = true; }
   else if (el.dataset.f === "notatka") {
@@ -1918,6 +2529,7 @@ root.addEventListener("input", (e) => {
 // poprawka pola: do kolejki (i localStorage) od razu po wyjściu z pola,
 // wysyłka po ZWLOKA_MS — kolejne pola tej samej serii idą jedną wysyłką
 root.addEventListener("focusout", (e) => {
+  if (e.target.dataset && e.target.dataset.kon) return;
   const k = e.target.dataset && e.target.dataset.k;
   if (k && S.brudne[k]) { kolejkuj(k); planujWysylke(); }
   if (k && (e.target.classList.contains("pole") || e.target.classList.contains("nwpis"))) { S.doDomkniecia.add(k); setTimeout(sprobujDomknac, 60); }

@@ -16,8 +16,9 @@ import re
 import tempfile
 from pathlib import Path
 
-from .training import (ensure_sessions, normalize_slots, plan_end,
-                       week_params)
+from .exlib import film
+from .training import (ensure_sessions, nazwa_dnia, normalize_slots,
+                       plan_end, week_params)
 
 # Arial nie ma glifu ⚠ (wychodzi kwadracik) — podmiana przy renderze
 _GLIF = {"⚠": "(!)", "🎬": "", "✅": "", "→": "-", "≥": ">=", "≤": "<="}
@@ -48,6 +49,8 @@ def _txt(s: str) -> str:
         out = out.replace(bad, good)
     # reportlab parsuje markup: gołe "&" w "Clamshell up&down" udaje encję
     out = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d+);)", "&amp;", out)
+    # „<b>” albo „<x i >” w nazwie wywracało PDF lub znikało bez śladu
+    out = out.replace("<", "&lt;").replace(">", "&gt;")
     return " ".join(out.split())
 
 # Nagłówek planu: jak łączyć superserie + skala RPE i intensywność skoków
@@ -56,32 +59,29 @@ _WSTEP = ""
 
 # Skala RPE jako tabelka z gradientem (czerwień przy 10 -> jasne przy 1-4),
 # obok niej krótkie wskazówki. Bez długich myślników i AI-owego stylu.
-# Kolory RPE wg wzoru Filipa (zdjęcie tabeli): 10 czerwony, potem
-# pomarańcz, żółty, róż, fiolet, niebieski, turkus, zielony przy 1-4.
+# Skala tylko 10-6 (Filip 2026-12-24: „tabelkę RPE skróćmy do 6-10"); połówek
+# w planach nie używa, niższe wartości to pojedyncze serie. Kolory wg jego wzoru.
 _RPE = [("10", "Zero powtórzeń w rezerwie", "#D9655D"),
-        ("9,5", "Może jedno powtórzenie w rezerwie", "#E2954E"),
         ("9", "Jedno powtórzenie w rezerwie", "#E0A85C"),
-        ("8,5", "Jedno, może dwa powtórzenia w rezerwie", "#E0C263"),
         ("8", "Dwa powtórzenia w rezerwie", "#DD8CB6"),
-        ("7,5", "Dwa, może trzy powtórzenia w rezerwie", "#9C89C6"),
         ("7", "Trzy powtórzenia w rezerwie", "#7FA9DD"),
-        ("5-6", "Lekki wysiłek, 4-5 powtórzeń w rezerwie", "#80C9C1"),
-        ("1-4", "Bardzo lekki wysiłek", "#8DCA80")]
+        ("6", "Cztery powtórzenia w rezerwie", "#80C9C1")]
 _HDR = "#44603F"
 
-_SUPERSERIE = ("<b>Superserie.</b> Ćwiczenia oznaczone tą samą cyfrą "
-               "(1a/1b, 2a/2b) łączysz w superserię: 1a → ~30 sek przerwy "
-               "→ 1b → dłuższa przerwa 2-3 min. Długość przerwy dobieraj "
-               "do własnych odczuć.")
+# Notatki skrócone, sens bez zmian (Filip 2026-12-24)
+_SUPERSERIE = ("<b>Superserie.</b> Ćwiczenia z tą samą cyfrą (1a/1b) łączysz: "
+               "1a → ok. 30 sek przerwy → 1b → 2-3 min przerwy.<br/>"
+               "W blokach 3 i 4 przerwa może być krótsza, według odczuć.")
 
 _CIEZAR = ("<b>Ciężar.</b> RPE mówi, ile powtórzeń zostaje Ci w zapasie. "
-           "Dobierasz ciężar tak, żeby trafić w RPE zapisane przy serii.")
+           "Dobierz ciężar tak, żeby trafić w RPE przy serii.")
 
 # Intensywność skoków — ten sam blok w każdym planie
+_INT_TYTUL = "INTENSYWNOŚĆ SKOKÓW</b> (słowo w nawiasie przy nazwie skoku)<b>"
 _INT = [("easy", "60% intencji, niskie skoki, szybki kontakt z ziemią",
          "#8DCA80"),
         ("medium", "80% intencji", "#E0C263"),
-        ("high / max", "100%, szybko od ziemi, maksymalna wysokość",
+        ("high / max", "100% intencji, szybko od ziemi, maksymalna wysokość",
          "#D9655D")]
 
 
@@ -90,7 +90,7 @@ def _int_tabela():
     d = lambda t: f'<font color="#1A1A1A">{t}</font>'
     return {"wiersze": [[b(k), d(v)] for k, v, _ in _INT],
             "bg": [[hx, hx] for _, _, hx in _INT],
-            "kolw": [0.24, 0.76]}
+            "kolw": [0.16, 0.84]}
 
 
 def _rpe_tabela():
@@ -102,7 +102,7 @@ def _rpe_tabela():
     for rpe, zn, hx in _RPE:
         wiersze.append([b(rpe), d(zn)])
         bg.append([hx, hx])
-    return {"wiersze": wiersze, "bg": bg, "kolw": [0.09, 0.91]}
+    return {"wiersze": wiersze, "bg": bg, "kolw": [0.12, 0.88]}
 
 
 def _prep_tabela(rows):
@@ -134,9 +134,9 @@ def _legenda(prep_rows=None, cond_rows=None):
                          "tabela": _prep_tabela(cond_rows), "udzial": 0.38})
         return [{"tytul": "SKALA RPE", "tabela": _rpe_tabela(), "szer": 0.40,
                  "obok": [rzad if len(rzad) > 1 else rzad[0]]}]
-    return [{"tytul": "SKALA RPE", "tabela": _rpe_tabela(), "szer": 0.56,
+    return [{"tytul": "SKALA RPE", "tabela": _rpe_tabela(), "szer": 0.40,
              "obok": [_SUPERSERIE, _CIEZAR,
-                      {"tytul": "INTENSYWNOŚĆ SKOKÓW",
+                      {"tytul": _INT_TYTUL,
                        "tabela": _int_tabela()}]}]
 
 # Prep 2 (rozpiski klubowe) — własny blok z tygodniami, bo edytor rozpisuje
@@ -145,7 +145,6 @@ _SEC_BLOKI = (("Prep", "MOVEMENT PREP", True),
               ("Prep 2", "MOVEMENT PREP 2", False),
               ("Plyo & Power", "PLYO & POWER", False),
               ("Main", "MAIN STRENGTH", False))
-_LITERY = "ABCDEFGH"
 
 
 def _dawka(it: dict, wk: int) -> str:
@@ -213,7 +212,7 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
             wiersze = []
             for it in secit:
                 nazwa = (it.get("exercise") or "").strip()
-                url = url_map.get(nazwa.lower(), "")
+                url = film(url_map, nazwa)
                 if url:
                     # klucz MUSI być po _kap/_txt — szablon szuka linku po
                     # nazwie, którą drukuje. Bez tego „Bound & Land" (po _txt
@@ -228,9 +227,9 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
                      "rest": week_params(it, 1).get("rest", "")}
                 if prosty:
                     # blok prosty: cała dawka ląduje w kolumnie „serie ×
-                    # powtórzenia" (prep nie ma progresji tygodniowej)
-                    w["uw"] = _txt(_dawka(it, 1)) + (
-                        f" · {w['uw']}" if w["uw"] else "")
+                    # powtórzenia" (prep nie ma progresji tygodniowej),
+                    # uwagi we własnej kolumnie (Filip 2026-11-13)
+                    w["dawka"] = _txt(_dawka(it, 1))
                     w["tyg"] = []
                 else:
                     w["tyg"] = [_txt(_dawka(it, k))
@@ -240,10 +239,9 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
             if prosty:
                 blok["prosty"] = True
             bloki.append(blok)
-        litera = _LITERY[i] if i < len(_LITERY) else str(i + 1)
         # nagłówek = sama nazwa treningu, bez myślników i dopisków
-        # (Filip 2026-08-23); brak nazwy → „Trening A/B"
-        tytul_dnia = _txt(sess.get("title") or "") or f"Trening {litera}"
+        # (Filip 2026-08-23); dzień bez własnej nazwy tak jak w apce: „Day A"
+        tytul_dnia = _txt(nazwa_dnia(sess, i))
         # legenda (RPE + wskazówki) TYLKO nad pierwszym treningiem —
         # nie powtarzamy jej na stronie B, C…
         dzien = {"nr": tytul_dnia, "bloki": bloki}
@@ -254,7 +252,7 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
         dni.append(dzien)
 
     if not dni:
-        dni = [{"nr": "Trening A", "bloki": [
+        dni = [{"nr": "Day A", "bloki": [
             {"t": "PLAN", "prosty": True,
              "w": [{"nr": "", "cw": "Plan nie ma jeszcze treningów",
                     "uw": "", "tyg": [], "rest": ""}]}]}]

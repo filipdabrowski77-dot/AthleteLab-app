@@ -12,7 +12,9 @@ Pierwszy znaleziony plik wygrywa — pozwala działać identycznie lokalnie i na
 """
 from __future__ import annotations
 
+import json
 import os
+from datetime import date
 from pathlib import Path
 from typing import TypedDict
 
@@ -54,6 +56,12 @@ else:
 
 LIBRARY_PATH = LIBRARY_DIR / "library.parquet"
 
+# Z tymi plikami tools/api_to_dashboard.py czyta pulle: testy do pominięcia
+# i osoby, które w VALD nazywają się inaczej niż w apce.
+VALD_DATA_DIR = Path(__file__).resolve().parent.parent / "vald-api" / "data"
+BLACKLIST_FILE = "blacklist_trials.json"
+NAMES_FILE = "name_overrides.json"
+
 
 def _atomic_to_parquet(df: pd.DataFrame) -> None:
     """Zapis parquet ATOMOWO: temp + os.replace (atomic rename na tym samym FS).
@@ -65,6 +73,80 @@ def _atomic_to_parquet(df: pd.DataFrame) -> None:
     tmp = LIBRARY_PATH.with_suffix(".parquet.tmp")
     df.to_parquet(tmp, index=False)
     os.replace(tmp, LIBRARY_PATH)
+
+
+def _read_vald_json(fname: str) -> dict:
+    """Brak pliku = {}. Uszkodzony = ValueError, a nie {}: bez czarnej listy
+    import przywróciłby wszystkie skasowane dni."""
+    try:
+        return json.loads((VALD_DATA_DIR / fname).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise ValueError(f"uszkodzony plik {fname} ({e})") from e
+
+
+def _write_vald_json(fname: str, data: dict) -> None:
+    """Zapis atomowy, z kopią dzienną. Bez vald-api (chmura) nie ma importu,
+    więc nie ma czego zapisywać."""
+    if not VALD_DATA_DIR.is_dir():
+        return
+    path = VALD_DATA_DIR / fname
+    daily_backup(path)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _blacklisted(data: dict) -> set[str]:
+    """TestId wykluczone w całości (wpis z `no_repeats` dotyczy jednego kontaktu)."""
+    return {e.get("testId") for e in data.get("excluded", []) if e.get("no_repeats") is None}
+
+
+def blacklist_tests(entries: list[dict]) -> None:
+    """Dopisz testy do czarnej listy importu (te, których tam jeszcze nie ma)."""
+    data = _read_vald_json(BLACKLIST_FILE)
+    known = _blacklisted(data)
+    new = [e for e in entries if e["testId"] not in known]
+    if new:
+        data["excluded"] = [*data.get("excluded", []), *new]
+        _write_vald_json(BLACKLIST_FILE, data)
+
+
+def _blacklist_deleted(rows: pd.DataFrame, test_type: str) -> None:
+    """Testy kasowane w apce → czarna lista; bez tego następny import dopisuje je
+    z pulli z powrotem. Pole `day` mają tylko te wpisy: ręcznych (błędy pomiaru)
+    apka nie pokazuje jako skasowane i nie przywraca."""
+    if "TestId" not in rows.columns:
+        return
+    tests = rows.dropna(subset=["TestId", "Date"]).drop_duplicates("TestId")
+    blacklist_tests([
+        {"testId": tid, "athlete": " ".join(str(name).split()), "test_type": test_type,
+         "day": f"{day:%Y-%m-%d}", "reason": "skasowane w apce", "added_at": f"{date.today()}"}
+        for tid, name, day in zip(tests["TestId"], tests["Name"], pd.to_datetime(tests["Date"]))
+    ])
+
+
+def get_deleted_test_days(name: str) -> list[tuple[str, str]]:
+    """Dni skasowane w apce: [(YYYY-MM-DD, typ testu)], najnowsze pierwsze."""
+    clean = " ".join(str(name).split())
+    return sorted({
+        (e["day"], e["test_type"]) for e in _read_vald_json(BLACKLIST_FILE).get("excluded", [])
+        if e.get("day") and e.get("athlete") == clean
+    }, reverse=True)
+
+
+def unblacklist_test_day(name: str, test_type: str, day: str) -> list[dict]:
+    """Zdejmij skasowany dzień z czarnej listy. Zwraca zdjęte wpisy — testy wracają
+    dopiero z importem, a gdyby się nie udał, wpisy trzeba oddać (`blacklist_tests`)."""
+    key = (" ".join(str(name).split()), test_type, day)
+    data = _read_vald_json(BLACKLIST_FILE)
+    entries = data.get("excluded", [])
+    taken = [e for e in entries if (e.get("athlete"), e.get("test_type"), e.get("day")) == key]
+    if taken:
+        data["excluded"] = [e for e in entries if e not in taken]
+        _write_vald_json(BLACKLIST_FILE, data)
+    return taken
 
 
 class AthleteSummary(TypedDict):
@@ -83,7 +165,9 @@ def _resolve_vald_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
 
     Heurystyka: jeśli istnieje para (X, X.1), porównujemy max wartości po abs.
     Gdy X.1 ma 10× mniejsze max — uznajemy że X to "surowa" wartość, a X.1
-    jest "/BM" (lub innym podzieleniem). Wtedy DROP X i rename X.1 → X.
+    jest "/BM" (lub innym podzieleniem). Wtedy X bierze wartości z X.1.
+    Wiersz bez X.1 przeszedł tę zamianę już przy wcześniejszym zapisie (usunięcie
+    testu, zmiana nazwiska) i ma w X dobrą jednostkę — zostaje, jak jest.
 
     Bezpieczne dla innych przypadków: jeśli max'y są podobne (X.1 to po prostu
     duplikat danych) — nic nie robimy. Filtruje tylko jednoznaczne unit mismatch.
@@ -105,8 +189,7 @@ def _resolve_vald_duplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
             max_dup = float(v_dup.max())
             if max_base > 0 and max_dup / max_base < 0.1:
                 # X.1 jest rząd wielkości mniejsze → poprawna jednostka z headera
-                df = df.drop(columns=[base])
-                df = df.rename(columns={dup: base})
+                df = df.assign(**{base: df[dup].fillna(df[base])}).drop(columns=[dup])
         except Exception:
             continue
     return df
@@ -166,6 +249,10 @@ def save_to_library(df: pd.DataFrame) -> SaveStats:
     stats: SaveStats = {"total": 0, "added": 0, "replaced": 0, "same_day": 0}
     if df is None or df.empty:
         return stats
+    if "TestId" in df.columns:      # CSV mógł powstać, zanim test skasowano w apce
+        df = df[~df["TestId"].isin(_blacklisted(_read_vald_json(BLACKLIST_FILE)))]
+        if df.empty:
+            return stats
 
     df = df.copy()
     df["__saved_at__"] = pd.Timestamp.now()
@@ -288,6 +375,29 @@ def get_athlete_data(name: str) -> pd.DataFrame | None:
     return sub
 
 
+def _keep_vald_name(old: str, new: str) -> None:
+    """Import szuka osoby w VALD po nazwie z biblioteki, więc nowa nazwa musi
+    wskazywać tę z VALD; bez wpisu osoba po cichu przestaje dostawać nowe testy.
+    Skasowane dni też przechodzą na nową nazwę."""
+    names, blacklist = _read_vald_json(NAMES_FILE), _read_vald_json(BLACKLIST_FILE)
+    vald_name = names.pop(old, old)
+    names.pop(new, None)
+    if vald_name != new:
+        names[new] = vald_name
+    _write_vald_json(NAMES_FILE, names)
+    mine = [e for e in blacklist.get("excluded", []) if e.get("athlete") == old]
+    if mine:
+        for e in mine:
+            e["athlete"] = new
+        _write_vald_json(BLACKLIST_FILE, blacklist)
+
+
+def vald_names() -> dict[str, str]:
+    """{nazwa w VALD: nazwa w apce} osób, które mają testy w bibliotece."""
+    names = _read_vald_json(NAMES_FILE)
+    return {" ".join(names.get(a["name"], a["name"]).split()): a["name"] for a in get_athletes_summary()}
+
+
 def rename_athlete(old: str, new: str) -> int:
     """Zmień imię zawodnika we wszystkich wierszach biblioteki testów.
     Zwraca liczbę zmodyfikowanych wierszy. 0 gdy brak zmian (brak danych,
@@ -301,6 +411,8 @@ def rename_athlete(old: str, new: str) -> int:
         return 0
     mask = df["Name"].astype(str).map(lambda s: " ".join(s.split())) == old_clean
     n = int(mask.sum())
+    if n or get_deleted_test_days(old_clean):
+        _keep_vald_name(old_clean, new_clean)
     if n == 0:
         return 0
     df = df.copy()
@@ -344,6 +456,7 @@ def delete_athlete_test_type(name: str, test_type: str) -> int:
     n = int(mask.sum())
     if n == 0:
         return 0
+    _blacklist_deleted(df[mask], test_type)
     new = df[~mask].reset_index(drop=True)
     if new.empty:
         try:
@@ -401,6 +514,7 @@ def delete_athlete_test_day(name: str, test_type: str, day: str) -> int:
     n = int(mask.sum())
     if n == 0:
         return 0
+    _blacklist_deleted(df[mask], test_type)
     new = df[~mask].reset_index(drop=True)
     if new.empty:
         try:

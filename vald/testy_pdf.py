@@ -18,28 +18,37 @@ ma — wtedy `render_pdf` zwraca None i apka drukuje ten sam HTML z przeglądark
 from __future__ import annotations
 
 import html as _html
+import math
 import secrets
 
 import pandas as pd
 
 L_COLOR, R_COLOR, ZONE_COLOR = "#3B6FB0", "#E08A2B", "#3BA776"   # jak vald/viz.py
 
-RSI_MOD_DESC = ("Wskaźnik „atletyczności” skoku — im wyższy, tym lepiej. "
-                "Bierze pod uwagę, jak wysoko i jak szybko skoczyłeś.")
+RSI_MOD_DESC = ("Wskaźnik, który bierze pod uwagę wysokość i szybkość całego skoku. "
+                "Im wyższy, tym lepszy.")
 
 
 # ── formatowanie ──────────────────────────────────────────────────────────────
 def num(x: float, dec: int) -> str:
+    # połówki od zera, jak na stronie: 726,5 ms → 727 (samo formatowanie dawało 726)
+    x = math.copysign(math.floor(abs(x) * 10 ** dec + 0.5 + 1e-9) / 10 ** dec, x)
     return f"{x:.{dec}f}".replace(".", ",").replace("-", "−")
 
 
-def pct(new: float, old: float) -> str:
+def pct(new: float, old: float, dec: int) -> str:
     if not old:
         return "—"
-    # (nowa − stara) / |stara|: przy ujemnych metrykach (CM Depth, Ecc. Peak
-    # Velocity) znak zgodny z kafelkami apki (przegląd 2026-10-25)
-    p = (new - old) / abs(old) * 100
-    return ("+" if p >= 0 else "−") + num(abs(p), 1) + " %"
+    # (nowa − stara) / |stara|: przy liczbach ujemnych znak zmiany jak na wykresie;
+    # te same liczby na wykresie = bez zmiany, jak w wierszu Δ %
+    p = 0 if num(new, dec) == num(old, dec) else (new - old) / abs(old) * 100
+    return ("= " if round(abs(p), 1) == 0 else "+" if p > 0 else "−") + num(abs(p), 1) + " %"
+
+
+def _inne_warunki(warunki: dict | None, a, b) -> bool:
+    """Wyniki tych dwóch dni policzyły różne reguły (SJ z krzywą i bez niej):
+    zmiana % między nimi nic nie znaczy, więc jej nie ma. `warunki`: {dzień: reguła}."""
+    return bool(warunki) and warunki[a] != warunki[b]
 
 
 def dm(d) -> str:
@@ -144,7 +153,8 @@ def _ktore(n: int, vals: list[float], limit: int | None) -> set[int]:
 
 
 def chart(days, vals, dec, ids: _Ids, *, w=330, h=150, pad_top=26, pad_bot=58,
-          pad_x=26, neutral=False, delta_row=True, label_limit=None, date_limit=None) -> str:
+          pad_x=26, neutral=False, delta_row=True, label_limit=None, date_limit=None,
+          warunki: dict | None = None) -> str:
     n = len(vals)
     lo, hi = min(vals), max(vals)
     span = (hi - lo) or abs(hi) * 0.1 or 1
@@ -176,12 +186,13 @@ def chart(days, vals, dec, ids: _Ids, *, w=330, h=150, pad_top=26, pad_bot=58,
             parts.append(f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="middle" class="val{last}">{num(v, dec)}</text>')
         if i in daty:
             parts.append(f'<text x="{x:.1f}" y="{date_y}" class="date">{dm(d)}</text>')
-        if delta_row and i > 0 and vals[i - 1]:
-            p = (v - vals[i - 1]) / abs(vals[i - 1]) * 100
-            cls, arrow = ("up", "▲") if p >= 0 else ("down", "▼")
+        if delta_row and i > 0 and vals[i - 1] and not _inne_warunki(warunki, days[i - 1], d):
+            # te same liczby na wykresie = bez zmiany (jak w zatwierdzonym wzorze zbiorczy.py)
+            p = 0 if num(v, dec) == num(vals[i - 1], dec) else (v - vals[i - 1]) / abs(vals[i - 1]) * 100
+            cls, arrow = ("", "=") if round(abs(p), 1) == 0 else ("up", "▲") if p > 0 else ("down", "▼")
             cls = "" if neutral else cls
             parts.append(f'<text x="{x:.1f}" y="{h - 12}" class="chg {cls}">{arrow} {num(abs(p), 1)} %</text>')
-    if delta_row:
+    if delta_row and not (warunki and all(_inne_warunki(warunki, a, b) for a, b in zip(days, days[1:]))):
         parts.append(f'<text x="{xs[0]:.1f}" y="{h - 12}" class="chg">Δ %</text>')
     parts.append("</svg>")
     return "".join(parts)
@@ -278,7 +289,7 @@ def _esc(s: str) -> str:
 
 
 def card_line(title, desc, s: pd.Series, unit, ids: _Ids, *, dec=None, neutral=False,
-              w=215, h=215, limit: int = 7) -> str:
+              w=215, h=215, limit: int = 7, warunki: dict | None = None) -> str:
     days, vals = list(s.index), [float(v) for v in s.values]
     dec = auto_dec(vals) if dec is None else dec
     opis = f'<div class="cdesc">{_esc(desc)}</div>' if desc else '<div class="cdesc"></div>'
@@ -289,13 +300,16 @@ def card_line(title, desc, s: pd.Series, unit, ids: _Ids, *, dec=None, neutral=F
       <div class="hero"><span class="big">{num(vals[0], dec)}</span><span class="unit">{_esc(unit)}</span></div>
       <div class="delta">{dmy(days[0])} · pierwszy test</div>
     </div>"""
+    # zmiana od poprzedniego testu, tak samo jak w panelu (Filip 2026-12-24)
+    od = ("" if _inne_warunki(warunki, days[-2], days[-1])
+          else f' · od {dm(days[-2])}: <b>{pct(vals[-1], vals[-2], dec)}</b>')
     return f"""
     <div class="card">
       <div class="ctitle">{_esc(title)}</div>{opis}
       <div class="hero"><span class="big">{num(vals[-1], dec)}</span><span class="unit">{_esc(unit)}</span></div>
-      <div class="delta">{dmy(days[-1])} · od {dm(days[0])}: <b>{pct(vals[-1], vals[0])}</b></div>
+      <div class="delta">{dmy(days[-1])}{od}</div>
       {chart(days, vals, dec, ids, w=w, h=h, neutral=neutral, delta_row=len(vals) <= limit,
-             label_limit=limit, date_limit=limit)}
+             label_limit=limit, date_limit=limit, warunki=warunki)}
     </div>"""
 
 
@@ -305,7 +319,7 @@ def card_lr(title, sl: pd.Series, sr: pd.Series, unit, *, dec=None) -> str:
         return ""
     days, lv, rv = list(both.index), list(both["L"]), list(both["R"])
     dec = auto_dec(lv + rv) if dec is None else dec
-    od = (f' · od {dm(days[0])}: lewa <b>{pct(lv[-1], lv[0])}</b> · prawa <b>{pct(rv[-1], rv[0])}</b>'
+    od = (f' · od {dm(days[-2])}: lewa <b>{pct(lv[-1], lv[-2], dec)}</b> · prawa <b>{pct(rv[-1], rv[-2], dec)}</b>'
           if len(days) > 1 else " · pierwszy test")
     return f"""
     <div class="card">
@@ -413,14 +427,15 @@ def _bloki_sekcji(sec: dict, ids: _Ids, ylim: float) -> list[list[tuple[float, s
                 x = row[0]
                 body = card_line(x["title"], x.get("desc", ""), x["s"], x.get("unit", ""), ids,
                                  dec=x.get("dec"), neutral=x.get("neutral", False), w=700, h=300,
-                                 limit=14)
+                                 limit=14, warunki=x.get("warunki"))
                 wys = _TILE_MM if len(x["s"]) == 1 else _GRID1_MM
                 out.append((wys + (_H2_MM if i == 0 else 0),
                             (h2 if i == 0 else "") + f'<div class="grid1">{body}</div>'))
         else:
             for i in range(0, len(lines), 3):
                 body = "".join(card_line(x["title"], x.get("desc", ""), x["s"], x.get("unit", ""), ids,
-                                         dec=x.get("dec"), neutral=x.get("neutral", False), limit=6)
+                                         dec=x.get("dec"), neutral=x.get("neutral", False), limit=6,
+                                         warunki=x.get("warunki"))
                                for x in lines[i:i + 3])
                 # rząd samych kafelków z jedną sesją jest niski (bez wykresu)
                 wys = _TILE_MM if all(len(x["s"]) == 1 for x in lines[i:i + 3]) else _GRID3_MM
@@ -453,7 +468,7 @@ def _bloki_sekcji(sec: dict, ids: _Ids, ylim: float) -> list[list[tuple[float, s
 def build_report_html(period: str, sections: list[dict], header: str = "") -> str:
     """Cały wydruk: sekcje testów → strony A4.
 
-    sections: [{"title", "sub", "lines": [{"title","desc","unit","dec","s","neutral"}],
+    sections: [{"title", "sub", "lines": [{"title","desc","unit","dec","s","neutral","warunki"}],
                 "lr": [{"title","unit","dec","l","r"}],
                 "asyms": [{"title","sub","s"}], "asym_sub"}]
     Asymetrie wszystkich sekcji mają wspólną skalę (jak w PDF-ach)."""

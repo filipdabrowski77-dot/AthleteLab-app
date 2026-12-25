@@ -7,11 +7,13 @@ Uruchomienie:
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import subprocess
 import threading
 import time
+import traceback
 from pathlib import Path
 
 import pandas as pd
@@ -21,25 +23,25 @@ from vald.metrics import (
     ASYM_GREEN,
     ASYM_YELLOW,
     METRICS_BY_TEST,
-    MetricDef,
-    asymmetry_flag,
     match_column,
     resolve_metrics,
 )
 from vald.library import (
     LIBRARY_DIR,
     LIBRARY_PATH,
+    blacklist_tests,
     delete_athlete,
     delete_athlete_test_day,
-    delete_athlete_test_series,
     delete_athlete_test_type,
-    delete_athlete_trial,
     get_athlete_data,
     get_athlete_test_days,
     get_athlete_test_type_counts,
     get_athletes_summary,
+    get_deleted_test_days,
     rename_athlete,
     save_to_library,
+    unblacklist_test_day,
+    vald_names,
 )
 from vald.profiles import (
     coach_of,
@@ -50,21 +52,17 @@ from vald.profiles import (
     rename_profile,
     save_profile,
     save_test_note,
+    set_hidden,
+    zmien_vald,
 )
+from vald.shell import _przepnij_osobe, dymek
+from vald.training import get_all_plans
 from vald.parser import (
     ATHLETE_CANDIDATES,
     DATE_CANDIDATES,
     PERFORMANCE_FROM_MAX_PATTERNS,
-    SIDE_SUFFIX,
     detect_test_type_df,
     find_column,
-)
-from vald.viz import (
-    FLAG_COLORS,
-    asymmetry_vertical_column,
-    key_metrics_timeline_chart,
-    metric_sparkline,
-    metric_trend_chart,
 )
 
 # Aktywne typy testów na dashboardzie — inne (SJ, IMTP, DJ, SLHJ, SQT, RSAIP,
@@ -95,79 +93,6 @@ TABLE_TAB_LABEL = "COMPARISON TABLE"
 
 FLAG_EMOJI = {"green": "🟢", "orange": "🟡", "red": "🔴", "gray": "⚪"}
 
-# Kluczowe metryki — zestaw najważniejszych przy pierwszym rzucie oka, per test_type.
-KEY_TILES: dict[str, list[str]] = {
-    "CMJ": [
-        "Jump Height",
-        "RSI-mod",
-        "Ecc. Peak Velocity",
-        "CM Depth",
-        "Ecc. Duration",
-        "Contraction Time",
-    ],
-    "SJ": [
-        "Jump Height",
-        "Concentric Peak Power / BM",
-        "Concentric Peak Force",
-        "Concentric RFD 100",
-    ],
-    "HOP": [
-        "Best RSI",
-        "Mean RSI",
-        "Best Jump Height",
-        "Best Contact Time",
-        "Mean Contact Time",
-    ],
-    "DJ": [],   # rendering custom przez _render_dj_special_key_tiles (analog HOP)
-    "IMTP": [
-        "Peak Force",
-        "Peak Force / BM",
-        "Force @ 100ms / BM",
-        "Force @ 200ms / BM",
-    ],
-    "RSAIP": [],  # rendering custom przez _render_rsaip_key_tiles (L|R obok siebie)
-    "RSKIP": [],  # ten sam rendering co RSAIP (analog test, knee zamiast ankle)
-}
-
-# Strategy/Asymmetry agregacja per dzień testowy:
-# - asymmetry → mean ze wszystkich rep'ów dnia
-# - strategy → mean z TOP N rep'ów po primary metric (CMJ:JH N=3, HOP:RSI N=5)
-#   Eliminuje warmup; standard zgodny z naukową metodologią S&C.
-STRATEGY_TOP_N_BY_TEST: dict[str, int] = {
-    "CMJ": 3,
-    "SJ":  3,
-    "HOP": 5,
-    "DJ":  3,   # 3 drop jumpy z najwyższym RSI (Flight/Contact) per test
-    "IMTP": 3,
-    "RSAIP": 3,
-    "RSKIP": 3,
-}
-
-
-# Główna metryka per test_type — używana jako kryterium "najlepszy skok"
-# (all-time best, ranking testów w pickerze itp.).
-# Kolor akcentu per typ testu — szybka identyfikacja wzrokowa w Overview
-# (pasek na karcie, nagłówek). Stonowane, spójne z paletą Slate.
-TEST_ACCENT: dict[str, str] = {
-    "CMJ":   "oklch(0.56 0.15 248)",   # blue (główny akcent)
-    "SJ":    "#7c6ff0",                # violet
-    "HOP":   "oklch(0.64 0.15 162)",   # green
-    "DJ":    "#e58c3a",                # orange
-    "IMTP":  "#5b7ba6",                # steel blue
-    "RSAIP": "#14b8a6",                # teal
-    "RSKIP": "#d97706",                # amber
-}
-
-PRIMARY_METRIC_LABEL: dict[str, str] = {
-    "CMJ": "Jump Height",
-    "SJ": "Jump Height",
-    "HOP": "Best RSI",              # w HOP główny wskaźnik to RSI, nie wysokość
-    "DJ":  "Best RSI",              # DJ analogicznie — RSI = reaktywność
-    "IMTP": "Peak Force",
-    "RSAIP": "Peak Force",          # analog IMTP, per noga
-    "RSKIP": "Peak Force",          # analog RSAIP, kolano zamiast kostka
-}
-
 # Dodatkowe metryki pokazywane obok głównej w bannerze "All-time best".
 ALL_TIME_BEST_SIDE_LABELS: dict[str, list[str]] = {
     "CMJ": ["RSI-mod"],
@@ -188,6 +113,8 @@ ALL_TIME_BEST_SIDE_LABELS: dict[str, list[str]] = {
 RSI_ZONES_MALE = [
     {
         "name": "Low",
+        "krotko": "siła i plyometria o niskiej intensywności",
+        "opis": "Zawodnik nieprzygotowany na plyometrię o średniej intensywności. Najpierw siła i technika plyometrii o niskiej intensywności.",
         "label": "< 2.4",
         "lo": None, "hi": 2.4,
         "summary": "Low reactive strength ability",
@@ -198,6 +125,8 @@ RSI_ZONES_MALE = [
     },
     {
         "name": "Moderate",
+        "krotko": "plyometria o średniej intensywności, RSI do poprawy",
+        "opis": "Zawodnik przygotowany na plyometrię o średniej intensywności. Siła reaktywna to obszar do poprawy.",
         "label": "2.4 – 2.9",
         "lo": 2.4, "hi": 2.9,
         "summary": "Moderate reactive strength ability",
@@ -207,6 +136,8 @@ RSI_ZONES_MALE = [
     },
     {
         "name": "Well established",
+        "krotko": "plyometria intensywna",
+        "opis": "Plyometria intensywna jest odpowiednia.",
         "label": "2.9 – 3.3",
         "lo": 2.9, "hi": 3.3,
         "summary": "Well established reactive strength ability",
@@ -215,6 +146,8 @@ RSI_ZONES_MALE = [
     },
     {
         "name": "High",
+        "krotko": "coraz mniejszy zysk z treningu; czy wyższy RSI coś da?",
+        "opis": "U części zawodników trening daje tu coraz mniejszy zysk. Warto ocenić, czy wyższa siła reaktywna poprawi wynik sportowy.",
         "label": "3.3 – 3.7",
         "lo": 3.3, "hi": 3.7,
         "summary": "High level of reactive strength",
@@ -225,6 +158,8 @@ RSI_ZONES_MALE = [
     },
     {
         "name": "World class",
+        "krotko": "mały zapas do poprawy",
+        "opis": "Ograniczone możliwości dalszej poprawy siły reaktywnej.",
         "label": "> 3.7",
         "lo": 3.7, "hi": None,
         "summary": "World class reactive strength levels",
@@ -243,6 +178,8 @@ RSI_ZONES_MALE = [
 RSI_ZONES_FEMALE = [
     {
         "name": "Low",
+        "krotko": "siła i plyometria o niskiej intensywności",
+        "opis": "Zawodnik nieprzygotowany na plyometrię o średniej intensywności. Najpierw siła i technika plyometrii o niskiej intensywności.",
         "label": "< 2.2",
         "lo": None, "hi": 2.2,
         "summary": "Low reactive strength ability",
@@ -253,6 +190,8 @@ RSI_ZONES_FEMALE = [
     },
     {
         "name": "Moderate",
+        "krotko": "plyometria o średniej intensywności, RSI do poprawy",
+        "opis": "Zawodnik przygotowany na plyometrię o średniej intensywności. Siła reaktywna to obszar do poprawy.",
         "label": "2.2 – 2.6",
         "lo": 2.2, "hi": 2.6,
         "summary": "Moderate reactive strength ability",
@@ -262,6 +201,8 @@ RSI_ZONES_FEMALE = [
     },
     {
         "name": "Well established",
+        "krotko": "plyometria intensywna",
+        "opis": "Plyometria intensywna jest odpowiednia.",
         "label": "2.6 – 2.9",
         "lo": 2.6, "hi": 2.9,
         "summary": "Well established reactive strength ability",
@@ -270,6 +211,8 @@ RSI_ZONES_FEMALE = [
     },
     {
         "name": "High",
+        "krotko": "coraz mniejszy zysk z treningu; czy wyższy RSI coś da?",
+        "opis": "U części zawodników trening daje tu coraz mniejszy zysk. Warto ocenić, czy wyższa siła reaktywna poprawi wynik sportowy.",
         "label": "2.9 – 3.2",
         "lo": 2.9, "hi": 3.2,
         "summary": "High level of reactive strength",
@@ -280,6 +223,8 @@ RSI_ZONES_FEMALE = [
     },
     {
         "name": "World class",
+        "krotko": "mały zapas do poprawy",
+        "opis": "Ograniczone możliwości dalszej poprawy siły reaktywnej.",
         "label": "> 3.2",
         "lo": 3.2, "hi": None,
         "summary": "World class reactive strength levels",
@@ -470,6 +415,7 @@ def _current_athlete_sex() -> str:
 EUR_ZONES = [
     {
         "name": "Inwersja / brak SSC",
+        "krotko": "plyometria ekstensywna, mechanika SSC; bez ciężkiej siły",
         "label": "< 1.00",
         "sub_label": "SJ ≥ CMJ",
         "lo": None, "hi": 1.00,
@@ -481,6 +427,7 @@ EUR_ZONES = [
     },
     {
         "name": "Poniżej normy",
+        "krotko": "plyometria fast i slow SSC, speed-strength; siła w tle",
         "label": "1.00 – 1.09",
         "sub_label": "CMJ 0–9% > SJ",
         "lo": 1.00, "hi": 1.10,
@@ -492,9 +439,10 @@ EUR_ZONES = [
     },
     {
         "name": "Norma",
+        "krotko": "siła maksymalna, ballistic; plyometria na podtrzymanie",
         "label": "1.10 – 1.25",
         "sub_label": "CMJ 10–25% > SJ",
-        "lo": 1.10, "hi": 1.25,
+        "lo": 1.10, "hi": 1.255,      # pokazane 1,25 to jeszcze norma
         "desc": "Efektywne wykorzystanie slow SSC. McGuigan 2006.",
         "focus": "Siła maksymalna, ballistic, strength-speed. Plyometria "
                  "jako utrzymanie.",
@@ -503,9 +451,10 @@ EUR_ZONES = [
     },
     {
         "name": "Wysoki – weryfikacja",
+        "krotko": "sprawdź SJ na krzywej; czysty → siła maks. + RFD",
         "label": "> 1.25",
         "sub_label": "CMJ > 25% > SJ",
-        "lo": 1.25, "hi": None,
+        "lo": 1.255, "hi": None,
         "desc": "Możliwy artefakt słabego SJ (RFD, muscle slack).",
         "focus": "Najpierw weryfikacja jakości SJ (force-time). Jeśli SJ "
                  "czysty → siła maksymalna + RFD koncentryczne.",
@@ -546,6 +495,7 @@ def _eur_zone(eur: float) -> dict | None:
 DSI_ZONES = [
     {
         "name": "Ballistic deficit",
+        "krotko": "plyometria reaktywna, jump squats 30–40 % 1RM, high pull",
         "label": "< 0.60",
         "sub_label": "CMJ < 60% IMTP",
         "lo": None, "hi": 0.60,
@@ -557,6 +507,7 @@ DSI_ZONES = [
     },
     {
         "name": "Zbalansowany",
+        "krotko": "ciężko 5–8RM + ballistic, trening kontrastowy",
         "label": "0.60 – 0.80",
         "sub_label": "CMJ 60–80% IMTP",
         "lo": 0.60, "hi": 0.80,
@@ -568,6 +519,7 @@ DSI_ZONES = [
     },
     {
         "name": "Strength deficit",
+        "krotko": "siła maks.: squat, deadlift 80–95 % 1RM, 3–6 powt.",
         "label": "> 0.80",
         "sub_label": "CMJ > 80% IMTP",
         "lo": 0.80, "hi": 1.00,
@@ -579,6 +531,7 @@ DSI_ZONES = [
     },
     {
         "name": "Invalid",
+        "krotko": "powtórz IMTP po familiaryzacji",
         "label": "> 1.00",
         "sub_label": "CMJ PF > IMTP PF",
         "lo": 1.00, "hi": None,
@@ -1145,6 +1098,14 @@ st.markdown(
         --aph-tint:    #f2f1ec;
         --aph-line-h:  #d8d5cc;
         --aph-shadow:  0 1px 3px rgba(28,27,24,.06);
+        --aph-cien:    0 1px 2px rgba(28,27,24,.05), 0 9px 16px -11px rgba(28,27,24,.3);
+        --aph-hov:     #f4f3ef;
+        --aph-hair:    #eeece6;
+        --aph-faint:   #b8b4aa;
+        /* listy rozwijane i małe okna: ciemny tryb (vald/wyglad.py) podmienia same zmienne */
+        --aph-pop-ink: #0E0E10;
+        --aph-pop-bg:  #FFFFFF;
+        --aph-pop-hov: rgba(14, 14, 16, 0.08);
 
         /* brand + state */
         --aph-accent:        oklch(0.56 0.15 248);  /* blue — używaj oszczędnie */
@@ -1179,6 +1140,9 @@ st.markdown(
       /* mniej pustego pasa nad treścią — więcej widać na ekranie
          (Filip 2026-09-01) */
       .stApp .block-container { padding-top: 1.2rem !important; }
+      /* niewidoczne ramki skryptów (hasło, ikonka) bez odstępu: część znika po pierwszym
+         kliknięciu i cała strona podskakiwała o 32 px */
+      .stApp .block-container [data-testid="stElementContainer"]:has(> iframe[title="st.iframe"][scrolling="no"]:not([height])) { position: absolute; }
       .stApp::before { content: none !important; }   /* zabija ewentualne pseudo-bg */
 
       /* Sidebar (gdyby był używany) — panel cream */
@@ -1804,19 +1768,12 @@ st.markdown(
          jest tylko w trybie przeglądania → w trybie Manage brak overlaya,
          Edit/Delete klikalne normalnie. (st.container(border=True) renderuje się
          jako stVerticalBlock w tej wersji Streamlita.) */
-      /* Przyciski Testy|Plany na kafelku — przygaszone, pełna widoczność
-         na hover karty (etap 1 wg Filipa: wybór panelu per osoba). */
+      /* Przyciski na kafelku (tryb „Edycja”) */
       [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .aph-v2-athlete-card-head)
         .stButton button {
-        opacity: 0.35;
-        transition: opacity .15s ease;
         padding: 6px 10px !important;
         min-height: 0 !important;
         font-size: 12.5px !important;
-      }
-      [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .aph-v2-athlete-card-head):hover
-        .stButton button {
-        opacity: 1;
       }
       [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .aph-card-open-mode) {
         position: relative;
@@ -3038,7 +2995,7 @@ st.markdown(
       body [data-baseweb="menu"] *,
       body [data-baseweb="list"],
       body [data-baseweb="list"] * {
-        color: #0E0E10 !important;
+        color: var(--aph-pop-ink) !important;
       }
       body [data-baseweb="popover"],
       body [data-baseweb="popover"] [role="listbox"],
@@ -3046,7 +3003,7 @@ st.markdown(
       body [data-baseweb="popover"] > div > div,
       body [data-baseweb="menu"],
       body [data-baseweb="list"] {
-        background: #FFFFFF !important;
+        background: var(--aph-pop-bg) !important;
         border: 1px solid rgba(14, 14, 16, 0.08) !important;
         border-radius: 12px !important;
         box-shadow: 0 12px 32px -16px rgba(14, 14, 16, 0.28) !important;
@@ -3068,9 +3025,9 @@ st.markdown(
       body [data-baseweb="menu"] [role="option"],
       body [data-baseweb="menu"] li,
       body [data-baseweb="list"] li {
-        background: #FFFFFF !important;
-        background-color: #FFFFFF !important;
-        color: #0E0E10 !important;
+        background: var(--aph-pop-bg) !important;
+        background-color: var(--aph-pop-bg) !important;
+        color: var(--aph-pop-ink) !important;
         font-family: "Archivo", sans-serif !important;
         /* Cały tekst widoczny — bez ellipsis '...' */
         white-space: nowrap !important;
@@ -3085,7 +3042,7 @@ st.markdown(
         white-space: nowrap !important;
         overflow: visible !important;
         text-overflow: clip !important;
-        color: #0E0E10 !important;
+        color: var(--aph-pop-ink) !important;
         background: transparent !important;
         background-color: transparent !important;
       }
@@ -3098,9 +3055,9 @@ st.markdown(
       body [data-baseweb="menu"] [role="option"][aria-selected="true"],
       body [data-baseweb="menu"] [role="option"]:focus,
       body [data-baseweb="menu"] li:hover {
-        background: rgba(14, 14, 16, 0.08) !important;
-        background-color: rgba(14, 14, 16, 0.08) !important;
-        color: #0E0E10 !important;
+        background: var(--aph-pop-hov) !important;
+        background-color: var(--aph-pop-hov) !important;
+        color: var(--aph-pop-ink) !important;
       }
       /* Hover children — żeby nie nadpisali parenta */
       body [data-baseweb="popover"] [role="option"]:hover *,
@@ -3109,21 +3066,21 @@ st.markdown(
       body [data-baseweb="menu"] [role="option"][aria-selected="true"] * {
         background: transparent !important;
         background-color: transparent !important;
-        color: #0E0E10 !important;
+        color: var(--aph-pop-ink) !important;
       }
       /* Fallback: any role=listbox renderowany w body root */
       body div[role="listbox"],
       body ul[role="listbox"],
       body div[role="listbox"] *,
       body ul[role="listbox"] * {
-        background: #FFFFFF !important;
-        color: #0E0E10 !important;
+        background: var(--aph-pop-bg) !important;
+        color: var(--aph-pop-ink) !important;
       }
       body div[role="listbox"] [role="option"]:hover,
       body ul[role="listbox"] [role="option"]:hover,
       body [role="listbox"] [aria-selected="true"] {
-        background: rgba(14, 14, 16, 0.08) !important;
-        background-color: rgba(14, 14, 16, 0.08) !important;
+        background: var(--aph-pop-hov) !important;
+        background-color: var(--aph-pop-hov) !important;
       }
       /* ─── DEFENSIVE SWEEP: BaseWeb dropdown options ───────────────────
          BaseWeb steruje hover/keyboard-focus przez ATTRIBUTES (data-highlighted,
@@ -3134,7 +3091,7 @@ st.markdown(
       body [role="listbox"] [role="option"] *,
       body [data-baseweb="select-dropdown"] [role="option"],
       body [data-baseweb="select-dropdown"] [role="option"] * {
-        color: #0E0E10 !important;
+        color: var(--aph-pop-ink) !important;
       }
       body [role="listbox"] [role="option"]:hover,
       body [role="listbox"] [role="option"][aria-selected="true"],
@@ -3143,9 +3100,9 @@ st.markdown(
       body [data-baseweb="select-dropdown"] [role="option"]:hover,
       body [data-baseweb="select-dropdown"] [role="option"][aria-selected="true"],
       body [data-baseweb="select-dropdown"] [role="option"][data-highlighted="true"] {
-        background: rgba(14, 14, 16, 0.08) !important;
-        background-color: rgba(14, 14, 16, 0.08) !important;
-        color: #0E0E10 !important;
+        background: var(--aph-pop-hov) !important;
+        background-color: var(--aph-pop-hov) !important;
+        color: var(--aph-pop-ink) !important;
       }
       /* Children — żeby nie pomalowały się na dark przez własne BaseWeb style */
       body [role="listbox"] [role="option"]:hover *,
@@ -3157,18 +3114,18 @@ st.markdown(
       body [data-baseweb="select-dropdown"] [role="option"][data-highlighted="true"] * {
         background: transparent !important;
         background-color: transparent !important;
-        color: #0E0E10 !important;
+        color: var(--aph-pop-ink) !important;
       }
       /* Popover (st.popover "More" menu w hero) — tło białe, ink text */
       body [data-testid="stPopover"],
       body [data-testid="stPopover"] *,
       body div[role="dialog"][aria-modal="false"],
       body div[role="dialog"][aria-modal="false"] * {
-        color: #0E0E10 !important;
+        color: var(--aph-pop-ink) !important;
       }
       body [data-testid="stPopover"] > div,
       body div[role="dialog"][aria-modal="false"] > div {
-        background: #FFFFFF !important;
+        background: var(--aph-pop-bg) !important;
         border: 1px solid rgba(14, 14, 16, 0.10) !important;
         border-radius: 12px !important;
         box-shadow: 0 12px 32px -12px rgba(14, 14, 16, 0.28) !important;
@@ -3246,6 +3203,11 @@ st.markdown(
       [role="dialog"] h3 {
         font-family: var(--aph-display) !important;
         color: var(--aph-ink) !important;
+      }
+      /* jedno pismo także w oknach (Streamlit wstawia w nie Source Sans) */
+      [data-testid="stDialog"] :is([data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] p,
+        input, textarea, [data-baseweb="select"] div, [data-baseweb="tag"] span) {
+        font-family: var(--aph-text) !important;
       }
       /* Dialog backdrop (overlay) */
       [data-baseweb="modal"] [aria-label="modal-overlay"] {
@@ -3541,7 +3503,14 @@ _VALD_FORCEDECKS_ROOT = Path(__file__).resolve().parent
 
 # Jeden pull naraz — chroni przed kolizją ręcznego przycisku z auto-refreshem
 # w tle (dwa równoległe Rscripty piszące do tych samych CSV = korupcja delty).
-_REFRESH_LOCK = threading.Lock()
+# W cache_resource, bo app.py wykonuje się od nowa przy każdym odświeżeniu strony
+# i zwykła zmienna dawała za każdym razem nową, wolną blokadę.
+@st.cache_resource(show_spinner=False)
+def _refresh_lock():
+    return threading.Lock()
+
+
+_REFRESH_LOCK = _refresh_lock()
 
 
 def _rscript_path() -> str | None:
@@ -3620,13 +3589,16 @@ def _run_vald_api_refresh_inner(*, full: bool = False) -> tuple[bool, str]:
     except subprocess.TimeoutExpired:
         return False, "❌ Rscript timeout (>5 min)."
 
-    # Krok 2: Python pivot
+    # Krok 2: Python pivot — tylko osoby, które są w Performance testing (Filip 2026-12-23)
+    osoby = [a["name"] for a in get_athletes_summary()]
+    if not osoby:
+        return True, "\n".join(log_parts)
     py_script = _VALD_FORCEDECKS_ROOT / "tools" / "api_to_dashboard.py"
     venv_py = _VALD_FORCEDECKS_ROOT / ".venv" / "bin" / "python"
     py_bin = str(venv_py) if venv_py.exists() else "python"
     try:
         p = subprocess.run(
-            [py_bin, str(py_script)],
+            [py_bin, str(py_script), "--osoby", *osoby],
             cwd=_VALD_FORCEDECKS_ROOT,
             capture_output=True, text=True, timeout=180,
         )
@@ -3646,13 +3618,15 @@ def _run_vald_api_refresh_inner(*, full: bool = False) -> tuple[bool, str]:
     return True, "\n".join(log_parts)
 
 
-def _do_auto_import_csv(log_parts: list[str]) -> None:
-    """Wczytaj wszystkie CSV z dashboard_csv/ i zapisz do library.parquet
-    (z dedupe po Name+Date). Modyfikuje log_parts in-place."""
+def _do_auto_import_csv(log_parts: list[str], osoba: str | None = None) -> None:
+    """Wczytaj wszystkie CSV z dashboard_csv/ (albo tylko jednej osoby) i zapisz
+    do library.parquet (z dedupe po Name+Date). Modyfikuje log_parts in-place."""
     dashboard_csv_dir = _VALD_API_DATA_DIR / "dashboard_csv"
     if not dashboard_csv_dir.exists():
         return
     csvs = sorted(dashboard_csv_dir.glob("*.csv"))
+    if osoba:
+        csvs = [p for p in csvs if p.stem == _nazwa_csv(osoba)]
     log_parts.append(f"\n=== Auto-import do library.parquet ({len(csvs)} CSV) ===")
     try:
         frames = []
@@ -3677,20 +3651,28 @@ def _do_auto_import_csv(log_parts: list[str]) -> None:
         log_parts.append(f"❌ Auto-import error: {e}")
 
 
-def _run_pivot_and_import() -> tuple[bool, str]:
-    """Szybki pipeline — tylko Python pivot + auto-import (bez R API pulla).
+def _run_pivot_and_import(osoba: str) -> tuple[bool, str]:
+    """Szybki pipeline — tylko Python pivot + auto-import (bez R API pulla), tylko tej osoby.
     Używane po dodaniu nowego zawodnika żeby pobrać jego HISTORYCZNE testy
     z istniejących plików ~/Desktop/vald-api/data/. ~10s zamiast 2 min."""
     log_parts: list[str] = []
     if not _VALD_API_ROOT.exists():
         return False, f"❌ Brak {_VALD_API_ROOT} — działa tylko lokalnie."
+    if not _REFRESH_LOCK.acquire(timeout=300):     # trwa pobieranie w tle: poczekaj, aż skończy
+        return False, "⏳ Pobieranie z VALD dalej trwa — spróbuj za chwilę."
+    try:
+        return _run_pivot_and_import_inner(osoba, log_parts)
+    finally:
+        _REFRESH_LOCK.release()
 
+
+def _run_pivot_and_import_inner(osoba: str, log_parts: list[str]) -> tuple[bool, str]:
     py_script = _VALD_FORCEDECKS_ROOT / "tools" / "api_to_dashboard.py"
     venv_py = _VALD_FORCEDECKS_ROOT / ".venv" / "bin" / "python"
     py_bin = str(venv_py) if venv_py.exists() else "python"
     try:
         p = subprocess.run(
-            [py_bin, str(py_script)],
+            [py_bin, str(py_script), "--osoby", osoba],
             cwd=_VALD_FORCEDECKS_ROOT,
             capture_output=True, text=True, timeout=180,
         )
@@ -3704,14 +3686,15 @@ def _run_pivot_and_import() -> tuple[bool, str]:
     except subprocess.TimeoutExpired:
         return False, "❌ api_to_dashboard.py timeout (>3 min)."
 
-    _do_auto_import_csv(log_parts)
+    _do_auto_import_csv(log_parts, osoba)
     return True, "\n".join(log_parts)
 
 
 def _get_vald_profile_options() -> list[tuple[str, str]]:
     """Zwróć listę zawodników z VALD API (najnowszy folder z profiles.csv):
-    [(display_label, normalized_name), ...]. Wyklucza tych już w dashboardzie
-    (library.parquet + athletes_meta.json).
+    [(display_label, normalized_name), ...]. Bez osób, które są już w Performance
+    testing, także pod innym nazwiskiem niż w VALD (dodane drugi raz zabrałyby
+    sobie testy); kto ma tylko profil (np. z planów), jest na liście.
     Pusta lista gdy brak pullu (np. Streamlit Cloud bez lokalnego folderu vald-api)."""
     if not _VALD_API_DATA_DIR.exists():
         return []
@@ -3742,10 +3725,8 @@ def _get_vald_profile_options() -> list[tuple[str, str]]:
     prof["full_name"] = prof["full_name"].map(lambda s: " ".join(s.split()))
     prof = prof[prof["full_name"] != ""].copy()
 
-    # Wyklucz tych już w dashboardzie
-    already_in = set(list_profile_names())
-    already_in.update(a["name"] for a in get_athletes_summary())
-    prof = prof[~prof["full_name"].isin(already_in)]
+    w_apce = vald_names()
+    prof = prof[~prof["full_name"].isin({*w_apce, *w_apce.values()})]
     prof = prof.sort_values("full_name").reset_index(drop=True)
 
     return [(name, name) for name in prof["full_name"].tolist()]
@@ -3896,6 +3877,18 @@ def _report_dialog(name: str) -> None:
     if not date_col:
         st.info("Brak dat w danych.")
         return
+    nie, sj_naj = set(), {}
+    if "TrialId" in df.columns:        # wydruk liczy te same próby co ekran
+        try:
+            from vald import pt_dane
+            nie, sj_naj = pt_dane.do_wydruku(name)
+        except Exception:
+            logging.getLogger("vald.pt").exception("wydruk: %s", name)
+            st.error("Nie udało się przygotować wydruku.")
+            return
+    pelne = detect_test_type_df(df)    # lista metryk ze wszystkich prób, wartości bez „nie licz”
+    if nie:
+        df = df[~df["TrialId"].isin(nie)]
     # ta sama detekcja co zakładki strony (w bibliotece hop ma Test Type „HJ”,
     # porównanie z „HOP” gubiło 10/5 Hop Test — przegląd 2026-10-25);
     # SL CMJ bez wydruku (L/P z jednego dnia, inny układ)
@@ -3921,12 +3914,12 @@ def _report_dialog(name: str) -> None:
         extras: dict[str, str] = {}
         if tt in ("CMJ", "SJ"):
             taken = {match_column(sub, m) for m in METRICS_BY_TEST.get(tt, []) if not m.asymmetry}
-            extras = {k: v for k, v in _report_extra_columns(sub, taken).items()
+            extras = {k: v for k, v in _report_extra_columns(pelne[tt], taken).items()
                       if k not in line_opts}
         asym_opts = _report_asym_options(sub, tt)
         st.markdown(
             f"<div style='font-family:var(--aph-text); font-size:12px; "
-            f"font-weight:700; color:{_PDF_TEST_ACCENT.get(tt, '#2F6BD8')}; "
+            f"font-weight:700; color:var(--aph-pdf-test, {_PDF_TEST_ACCENT.get(tt, '#2F6BD8')}); "
             f"margin:10px 0 2px;'>{tt}</div>",
             unsafe_allow_html=True,
         )
@@ -3969,7 +3962,7 @@ def _report_dialog(name: str) -> None:
     # podpis wyboru: plik/wydruk pokazujemy tylko dla zestawu, z którego powstał
     # (przegląd 2026-10-25: po zmianie metryk albo „Pomiń dni” zostawał stary PDF)
     sig = repr((name, sel_tests, {t: (v["lines"], v["asym"]) for t, v in selections.items()},
-                sorted(pomin)))
+                sorted(pomin), sorted(nie), sorted(sj_naj.items()), st.session_state.get("_pt_odcisk")))
     if st.button("Drukuj PDF", type="primary", key="rpt_generate",
                  use_container_width=True):
         with st.spinner("Buduję PDF…"):
@@ -4041,12 +4034,22 @@ def _report_dialog(name: str) -> None:
                         mcol = match_column(sub, m) if m else None
                         if not mcol:
                             continue
+                        warunki = None
                         if tt in ("CMJ", "SJ"):
                             # reguły PDF-ów „Testy”: wynik = najlepszy dnia,
                             # strategia (metryki bez kierunku) = średnia dnia
                             how = ("mean" if m.neutral_direction
                                    else "max" if m.higher_better else "min")
-                            s = _report_day_value_series(sub, mcol, date_col, how)
+                            skoki = sub
+                            if tt == "SJ" and sj_naj and how != "mean":
+                                skoki = sub[sub["TrialId"].isin(list(sj_naj))]
+                                warunki = {d: None if sj_naj[t] is None else sj_naj[t] <= pt_dane._DIP_MAX    # niesprawdzony, bez dipu, z dipem
+                                           for d, t in zip(pd.to_datetime(skoki[date_col]).dt.normalize(), skoki["TrialId"])}
+                            s = _report_day_value_series(skoki, mcol, date_col, how)
+                            if warunki is not None:
+                                s = s[s > 0]        # RFD ≤ 0 to nie wynik (tak samo panel)
+                            if lbl in ("Ecc. Peak Velocity", "CM Depth"):
+                                s = s.abs()         # w VALD ujemne; bez minusa, jak na stronie: więcej = szybciej, głębiej
                             if how == "mean":
                                 srednie.append(_TESTY_PL.get(lbl, lbl))
                         else:
@@ -4059,7 +4062,7 @@ def _report_dialog(name: str) -> None:
                                 "title": _TESTY_PL.get(lbl, lbl),
                                 "desc": _tp.RSI_MOD_DESC if lbl == "RSI-mod" else "",
                                 "unit": m.unit or "", "s": s,
-                                "neutral": m.neutral_direction,
+                                "neutral": m.neutral_direction, "warunki": warunki,
                             })
 
                 for lbl in sel["asym"]:
@@ -4091,6 +4094,13 @@ def _report_dialog(name: str) -> None:
                 if lines or lrs or asyms:
                     if tt in ("CMJ", "SJ"):
                         opis = "najlepszy skok dnia"
+                        if tt == "SJ" and sj_naj:            # dip widać dopiero na krzywej z Huba
+                            w = sub[sub["TrialId"].isin(list(sj_naj))]
+                            dip = {d: sj_naj[t] for d, t in zip(pd.to_datetime(w[date_col]).dt.date, w["TrialId"])}
+                            bez = [f"{d:%d.%m}" for d in sorted(dip) if dip[d] is None]
+                            opis = ("najwyższy skok dnia · dip niesprawdzony" if len(bez) == len(dip)
+                                    else "najwyższy skok bez dipu albo z najmniejszym dipem"
+                                    + (" · dip niesprawdzony: " + ", ".join(bez) if bez else ""))
                         if srednie:
                             opis += " · " + ", ".join(srednie) + ": średnia dnia"
                     else:
@@ -4141,7 +4151,7 @@ def _report_dialog(name: str) -> None:
                          height=720, scrolling=True)
 
 
-@st.dialog("👤 Profil zawodnika")
+@st.dialog("Profil zawodnika")
 def _athlete_profile_dialog(prefill_name: str = "") -> None:
     """Modal z formularzem profilu. Jeśli prefill_name istnieje — edycja
     (nawet gdy profil jeszcze pusty, tj. zawodnik ma tylko testy bez metadanych)."""
@@ -4152,11 +4162,15 @@ def _athlete_profile_dialog(prefill_name: str = "") -> None:
         name = st.text_input(
             "Imię i nazwisko *",
             value=prefill_name,
-            help="Zmiana imienia przepnie wszystkie testy tego zawodnika w bazie.",
+            help="Zmiana imienia przepnie wszystkie testy i plany tego zawodnika.",
             key="dlg_name_input",
         )
     else:
-        vald_options = _get_vald_profile_options()
+        try:
+            vald_options, w_apce = _get_vald_profile_options(), vald_names()
+        except ValueError as e:
+            st.error(f"Nie dodam zawodnika: {e}")
+            return
         # Toggle: pick z VALD vs wpisz ręcznie (gdy zawodnik świeżo dodany w VALD
         # i nie jest jeszcze w lokalnym profiles.csv — incremental pull go pomija).
         manual_entry = st.toggle(
@@ -4247,12 +4261,13 @@ def _athlete_profile_dialog(prefill_name: str = "") -> None:
                             type="primary",
                             key=f"btn_confirm_del_{ttype}",
                         ):
-                            removed = delete_athlete_test_type(prefill_name, ttype)
-                            st.session_state.pop(confirm_key, None)
-                            for k in ("data", "data_max", "data_avg"):
-                                st.session_state.pop(k, None)
-                            st.success(f"Usunięto {removed} rep'ów {ttype}")
-                            st.rerun()
+                            removed = _skasuj_testy(prefill_name, ttype)
+                            if removed is not None:
+                                st.session_state.pop(confirm_key, None)
+                                for k in ("data", "data_max", "data_avg"):
+                                    st.session_state.pop(k, None)
+                                st.success(f"Usunięto {removed} rep'ów {ttype}")
+                                st.rerun()
                     else:
                         if cols[1].button(
                             "🗑️ Usuń wszystko",
@@ -4286,17 +4301,16 @@ def _athlete_profile_dialog(prefill_name: str = "") -> None:
                                     type="primary",
                                     key=f"btn_confirm_del_day_{ttype}_{day_str}",
                                 ):
-                                    removed = delete_athlete_test_day(
-                                        prefill_name, ttype, day_str,
-                                    )
-                                    st.session_state.pop(day_confirm_key, None)
-                                    for k in ("data", "data_max", "data_avg"):
-                                        st.session_state.pop(k, None)
-                                    st.success(
-                                        f"Usunięto sesję {ttype} z {day_str} "
-                                        f"({removed} rep'ów)"
-                                    )
-                                    st.rerun()
+                                    removed = _skasuj_testy(prefill_name, ttype, day_str)
+                                    if removed is not None:
+                                        st.session_state.pop(day_confirm_key, None)
+                                        for k in ("data", "data_max", "data_avg"):
+                                            st.session_state.pop(k, None)
+                                        st.success(
+                                            f"Usunięto sesję {ttype} z {day_str} "
+                                            f"({removed} rep'ów)"
+                                        )
+                                        st.rerun()
                             else:
                                 if day_cols[1].button(
                                     "🗑️",
@@ -4320,6 +4334,10 @@ def _athlete_profile_dialog(prefill_name: str = "") -> None:
             st.error("Wybór płci jest wymagany.")
             return
 
+        if not is_edit and w_apce.get(new_name, new_name) != new_name:
+            st.error(f"⚠️ **{new_name}** jest już w apce jako **{w_apce[new_name]}**.")
+            return
+
         old_name = " ".join(prefill_name.split()) if prefill_name else ""
         is_rename = is_edit and old_name and new_name != old_name
 
@@ -4332,9 +4350,19 @@ def _athlete_profile_dialog(prefill_name: str = "") -> None:
                     f"⚠️ Zawodnik **{new_name}** już istnieje w bazie."
                 )
                 return
-            # Przepnij testy + profil pod nową nazwę
-            n_moved = rename_athlete(old_name, new_name)
-            rename_profile(old_name, new_name)
+            # Przepnij testy + profil + plany pod nową nazwę
+            try:
+                get_all_plans()      # brak sieci wychodzi tutaj, zanim cokolwiek ruszone
+                n_moved = rename_athlete(old_name, new_name)
+            except (ValueError, OSError, RuntimeError) as e:
+                st.error(f"Nie zmieniłem nazwiska: {e}")
+                return
+            try:           # nowy widok testów i decyzje o próbach idą za osobą
+                from vald import pt_dane
+                pt_dane.zmien_nazwe(old_name, new_name)
+            except Exception:
+                import logging
+                logging.getLogger("vald.pt").exception("zmiana nazwiska: %s", new_name)
             # KRYTYCZNE: usuń stary per-athlete CSV (Name=old wbity w każdy wiersz).
             # Bez tego przy następnym refreshu _do_auto_import_csv wczytuje WSZYSTKIE
             # *.csv — stary plik (old) + nowy (new) mają różny Name dla tych samych
@@ -4356,11 +4384,21 @@ def _athlete_profile_dialog(prefill_name: str = "") -> None:
                 # zawierają starą nazwę i sprawiłyby błąd w tabeli porównawczej.
                 st.session_state["data_max"] = None
                 st.session_state["data_avg"] = None
+            # profil i plany są we wspólnym magazynie — na końcu, żeby zerwana sieć
+            # nie zostawiła w połowie tego, co wyżej
+            rename_profile(old_name, new_name)
+            zmien_vald(old_name, new_name)
+            _przepnij_osobe(old_name, new_name)     # plany (też w koszu), „Do rozpisania”, wyniki na linku
 
+        # dodawany ma już profil z planów: puste pola formularza go nie czyszczą
+        byl = {} if is_edit else get_profile(new_name) or {}
         save_profile(
             new_name,
-            sport=sport, injury=injury, goals=goals, notes=notes, sex=sex,
+            sport=sport or byl.get("sport", ""), injury=injury or byl.get("injury", ""),
+            goals=goals or byl.get("goals", ""), notes=notes or byl.get("notes", ""), sex=sex,
         )
+        if not is_edit:
+            set_hidden(new_name, False)     # dodany od nowa wraca też do Podopiecznych
         st.session_state["profile_just_saved"] = new_name
         # Dla NOWEGO zawodnika (nie edycji) — flaga do auto-pivotu po rerunie,
         # żeby pobrać jego historyczne testy z VALD CSV bez klikania Quick refresh.
@@ -4484,6 +4522,7 @@ def main() -> None:
     if qp_athlete and not st.session_state.get("_qp_athlete_consumed"):
         st.session_state["_qp_athlete_consumed"] = True
         st.session_state["_pending_athlete_open"] = " ".join(str(qp_athlete).split())
+        st.session_state["app_mode"] = "tests"      # bez tego link zostawał na Starcie
         try:
             del st.query_params["athlete"]
         except Exception:
@@ -4521,6 +4560,8 @@ def main() -> None:
     if st.session_state.get("app_mode") == "gym":
         _render_gym_mode()
         return
+    from vald import wyglad
+    st.html(wyglad.css(rama=st.session_state.get("app_mode") == "tests"))
     qp_tab_main = str(st.query_params.get("tab") or "").upper()
     if qp_tab_main and not st.session_state.get("_qp_tab_consumed"):
         st.session_state["_qp_tab_consumed"] = True
@@ -4529,11 +4570,10 @@ def main() -> None:
             del st.query_params["tab"]
         except Exception:
             pass
-    # Top bar: samo „⋯" — wyszukiwarka zawodników zdjęta (Filip
-    # 2026-08-30: nieużywana, zajmowała pas na każdej stronie)
-    # Pasek ⋯ (sync VALD) tylko w Performance testing — Training Plans
-    # zaczyna się od razu tytułem (Filip 2026-09-01)
     _mode_top = st.session_state.get("app_mode", "home")
+    # komunikaty sprzed st.rerun() (vald.shell.dymek) — na każdym ekranie i raz
+    for _d in st.session_state.pop("_dymek", []):
+        st.toast(**_d)
     # Start / Training Plans / Baza ćwiczeń: powłoka z paczki Claude Design
     # (views/app_shell) — jeden komponent rysuje sidebar i strony,
     # Python podaje dane i obsługuje akcje. Performance testing zostaje
@@ -4552,55 +4592,6 @@ def main() -> None:
                 _s.invalidate()
                 st.rerun()
         return
-    # Performance testing: „← Start" po lewej paska (Filip 2026-09-02 —
-    # powrót do menu bez sidebaru), „⋯" po prawej jak dotąd
-    # W profilu zawodnika górnego paska nie ma — „Start” i sync VALD siedzą
-    # w nagłówku zawodnika (Filip 2026-10-25: nic osobno, nie zajmuje miejsca)
-    _profil_open = _mode_top == "tests" and bool(
-        st.session_state.get("loaded_from_library")
-        or st.session_state.get("_pending_athlete_open")
-    )
-    _back_col, _, util_col = (st.columns([0.9, 8.3, 0.7],
-                                         vertical_alignment="center")
-                              if _mode_top == "tests" and not _profil_open
-                              else (None, None, None))
-    if _back_col is not None:
-        st.markdown(
-            """<style>.stApp .st-key-pt_back_home button{
-            min-height:34px!important;height:34px!important;padding:0 12px!important;
-            border-radius:9px!important;border:1px solid var(--aph-line)!important;
-            background:#fff!important;font-size:13px!important;font-weight:600!important;
-            color:var(--aph-ink)!important;white-space:nowrap!important}
-            .stApp .st-key-pt_back_home button:hover{border-color:#a09c92!important;
-            background:#f4f2ee!important}</style>""",
-            unsafe_allow_html=True)
-        if _back_col.button("← Start", key="pt_back_home"):
-            st.session_state["app_mode"] = "home"
-            st.rerun()
-
-    if util_col is not None:
-        # Minimalizm (decyzja Filipa 2026-08-23): w pasku tylko „⋯" —
-        # sync (z datą ostatniej synchronizacji), Full re-pull i log
-        # siedzą w środku. Atrapa profilu „FK Filip K. ▾" usunięta
-        # (nic nie robiła, zaśmiecała pasek).
-        if _VALD_API_ROOT.exists():
-            last_sync_dt = _last_api_pull_at()
-            relative = (
-                _humanize_since(last_sync_dt)
-                if last_sync_dt is not None else "brak pulla"
-            )
-            with util_col.popover("⋯", use_container_width=False):
-                _vald_sync_menu(relative)
-
-    # Cienka szara linia separator między top bar a content — taka sama jak
-    # border-bottom pod tabs CMJ/HOP. Daje wizualne oddzielenie strefy brand
-    # od strefy content (hero + reszta).
-    if _mode_top == "tests" and not _profil_open:
-        st.markdown(
-            '<hr class="aph-v2-topbar-divider"/>',
-            unsafe_allow_html=True,
-        )
-
     # ── Sidebar w stylu konsoli trenera: sekcje, pozycje z podtytułem,
     #    aktywna podświetlona obwódką (wzór: screeny AthleteHub, 2026-08-30;
     #    bez emotek — decyzja Filipa) ──────────────────────────────────────
@@ -4619,104 +4610,22 @@ def main() -> None:
             ("TRENING", _trening),
             ("ZAWODNICY", [("athletes", "Podopieczni", "")])]
     with st.sidebar:
-        st.markdown(
-            "<div style='display:flex; align-items:center; gap:10px; "
-            "margin:2px 0 10px;'>"
-            "<div style='width:36px; height:36px; border-radius:10px; "
-            "background:var(--aph-ink); color:#ffffff; "
-            "font-family:var(--aph-display); font-size:19px; "
-            "line-height:36px; text-align:center; "
-            "flex:0 0 36px;'>A</div>"
-            "<div style='font-family:var(--aph-display); font-size:13.5px; "
-            "letter-spacing:0.01em; color:var(--aph-ink); "
-            "line-height:1.25;'>Athletic<br/>Performance Hub</div>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            """<style>
-            [data-testid="stSidebar"] [class*="st-key-nav_"] button {
-                justify-content: flex-start !important;
-                align-items: flex-start !important;
-                border: 1px solid transparent !important;
-                background: transparent !important;
-                box-shadow: none !important;
-                padding: 10px 12px !important;
-                border-radius: 12px !important;
-                min-height: 56px;
-            }
-            [data-testid="stSidebar"] [class*="st-key-nav_"] button
-                [data-testid="stMarkdownContainer"] { text-align: left; }
-            [data-testid="stSidebar"] [class*="st-key-nav_"] button p {
-                font-size: 12px !important; line-height: 1.35 !important;
-                color: var(--aph-mute) !important; margin: 0 !important;
-            }
-            [data-testid="stSidebar"] [class*="st-key-nav_"] button strong {
-                font-size: 14px; color: var(--aph-ink);
-            }
-            [data-testid="stSidebar"] [class*="st-key-nav_"] button:hover {
-                border-color: var(--aph-line) !important;
-                background: var(--aph-card) !important;
-            }
-            /* dwa glowne moduly (Filip 2026-09-01): pelne karty */
-            [data-testid="stSidebar"] .st-key-nav_training button,
-            [data-testid="stSidebar"] .st-key-nav_tests button {
-                background: #fff !important;
-                border: 1px solid #d8d5cc !important;
-                box-shadow: 0 1px 2px rgba(28,27,24,.05) !important;
-                min-height: 72px; padding: 14px 14px !important;
-            }
-            [data-testid="stSidebar"] .st-key-nav_training button strong,
-            [data-testid="stSidebar"] .st-key-nav_tests button strong {
-                font-size: 15.5px; font-weight: 800;
-                letter-spacing: -0.01em;
-            }
-            [data-testid="stSidebar"] .st-key-nav_training button:hover,
-            [data-testid="stSidebar"] .st-key-nav_tests button:hover {
-                border-color: #a09c92 !important;
-                transform: translateY(-1px);
-            }
-            /* Start = ta sama karta, tylko nizsza — bez niej wyglada jak
-               martwy tekst i nie widac, ze wraca do panelu glownego
-               (Filip 2026-09-02: „nie moge wejsc z powrotem do panelu") */
-            [data-testid="stSidebar"] .st-key-nav_home button {
-                background: #fff !important;
-                border: 1px solid #d8d5cc !important;
-                box-shadow: 0 1px 2px rgba(28,27,24,.05) !important;
-                min-height: 60px; padding: 11px 14px !important;
-            }
-            [data-testid="stSidebar"] .st-key-nav_home button strong {
-                font-size: 14.5px; font-weight: 800;
-                letter-spacing: -0.01em;
-            }
-            [data-testid="stSidebar"] .st-key-nav_home button:hover {
-                border-color: #a09c92 !important;
-                transform: translateY(-1px);
-            }
-            </style>""",
-            unsafe_allow_html=True,
-        )
-        _mode_nav = "training" if mode == "exlib" else mode
-        st.markdown(
-            f"<style>[data-testid='stSidebar'] .st-key-nav_{_mode_nav} button{{"
-            f"border-color:var(--aph-accent)!important;"
-            f"background:#EDF3FC!important;}}</style>",
-            unsafe_allow_html=True,
-        )
+        # wygląd menu: vald/wyglad.py (taki sam jak w powłoce)
+        st.html(wyglad.menu(mode, bool(st.session_state.get("navtools_otw"))))
+        if st.button("**Athletic**\n\n**Performance Hub**", key="marka", use_container_width=True):
+            st.session_state["app_mode"] = "home"
+            st.rerun()
         for _sekcja, _pozycje in _NAV:
-            st.markdown(
-                f"<div style='font-family:var(--aph-text); font-size:10.5px;"
-                f"font-weight:700; letter-spacing:0.08em; "
-                f"text-transform:uppercase; color:var(--aph-mute); "
-                f"margin:10px 0 2px;'>{_sekcja}</div>",
-                unsafe_allow_html=True,
-            )
+            st.markdown(f"<div class='rsek'>{_sekcja}</div>", unsafe_allow_html=True)
             for _m, _tytul, _pod in _pozycje:
                 if st.button(f"**{_tytul}**\n\n{_pod}", key=f"nav_{_m}",
                              use_container_width=True):
                     # klik w moduł wraca tam, gdzie w nim byłem (Filip
                     # 2026-09-05: „zostajesz w tym samym momencie") — otwarty
-                    # plan zamyka dopiero „← Plany" na jego ekranie
+                    # plan zamyka dopiero „← Plany" na jego ekranie. Podopieczni
+                    # zawsze od listy (Filip 2026-12-23)
+                    if _m == "athletes":
+                        st.session_state.pop("profil_osoby", None)
                     st.session_state["app_mode"] = _m
                     st.rerun()
             # TOOLS zaraz pod Podopiecznymi, przed Pomocą — jak w powłoce
@@ -4726,20 +4635,8 @@ def main() -> None:
                 from vald.shell import _narzedzia, _sciaga_duza
                 _tools = _narzedzia()
                 if _tools:
-                    st.markdown(
-                        "<style>[data-testid='stSidebar'] .st-key-navtools_tog button{"
-                        "justify-content:space-between!important;border:none!important;"
-                        "background:transparent!important;box-shadow:none!important;"
-                        "min-height:30px!important;padding:4px 6px!important;margin-top:6px;"
-                        "border-radius:6px!important}"
-                        "[data-testid='stSidebar'] .st-key-navtools_tog button:hover{background:#f4f3ef!important}"
-                        "[data-testid='stSidebar'] .st-key-navtools_tog button p{"
-                        "font-family:var(--aph-text);font-size:10.5px!important;font-weight:700;"
-                        "letter-spacing:0.08em;text-transform:uppercase;color:var(--aph-mute)!important;"
-                        "margin:0!important}</style>",
-                        unsafe_allow_html=True)
                     _otw = bool(st.session_state.get("navtools_otw"))
-                    if st.button(f"Tools {'▾' if _otw else '▸'}", key="navtools_tog",
+                    if st.button("Tools", key="navtools_tog",
                                  use_container_width=True):
                         st.session_state["navtools_otw"] = not _otw
                         st.rerun()
@@ -4748,6 +4645,11 @@ def main() -> None:
                         if st.button(f"**{_n['tytul']}**\n\n", key=f"nav_tool_{_n['id']}",
                                      use_container_width=True):
                             _sciaga_duza(_n["id"])
+        ciemny = wyglad.tryb() == "ciemny"
+        with st.container(key="nav_wyglad"):
+            if st.button("**Jasny**" if ciemny else "**Ciemny**", key="nav_tryb", use_container_width=True):
+                wyglad.przelacz()
+                st.rerun()
 
     # Jeśli ostatni pull się nie powiódł — pokaż dialog z logiem (zamiast
     # rozszerzonego st.expander który rozsuwał layout)
@@ -4757,12 +4659,8 @@ def main() -> None:
 
     # Otwarcie zawodnika z gridu empty_state — ustawiamy session_state przed renderem.
     if "_pending_athlete_open" in st.session_state:
-        pending = st.session_state.pop("_pending_athlete_open")
-        st.session_state["loaded_from_library"] = pending
-        data = get_athlete_data(pending)
-        st.session_state["data"] = (
-            data if data is not None and not data.empty else None
-        )
+        st.session_state["loaded_from_library"] = st.session_state.pop("_pending_athlete_open")
+        st.session_state.pop("_pt_odcisk", None)
 
     # Toast po zapisie profilu (z dialogu dodawania/edycji)
     if "profile_just_saved" in st.session_state:
@@ -4776,7 +4674,7 @@ def main() -> None:
         with st.spinner(
             f"Pobieram testy {pivot_name} z VALD…"
         ):
-            success, log = _run_pivot_and_import()
+            success, log = _run_pivot_and_import(pivot_name)
         if success:
             # Po imporcie — od razu otwórz dashboard zawodnika
             st.session_state["_pending_athlete_open"] = pivot_name
@@ -4787,6 +4685,14 @@ def main() -> None:
             with st.expander("Log", expanded=True):
                 st.code(log or "(brak outputu)", language="text")
 
+    # biblioteka zmienia się też pod otwartym profilem („Sync teraz”, import w tle, druga karta)
+    if st.session_state.get("loaded_from_library"):
+        odcisk = (st.session_state["loaded_from_library"],
+                  LIBRARY_PATH.stat().st_mtime_ns if LIBRARY_PATH.exists() else None)
+        if st.session_state.get("_pt_odcisk") != odcisk:
+            data = get_athlete_data(odcisk[0])
+            st.session_state["data"] = data if data is not None and not data.empty else None
+            st.session_state["_pt_odcisk"] = odcisk
     df: pd.DataFrame | None = st.session_state.get("data")
     if df is None or df.empty:
         selected_name = st.session_state.get("loaded_from_library")
@@ -4833,6 +4739,10 @@ def _clear_per_athlete_state() -> None:
         st.session_state.pop(k, None)
 
 
+def _nazwa_csv(name: str) -> str:
+    return "".join(c if c.isalnum() or c in " -_" else "_" for c in str(name))
+
+
 def _delete_athlete_csv(name: str) -> None:
     """Usuń CSV zawodnika z ~/Desktop/vald-api/data/dashboard_csv/.
     Bez tego przy następnym auto-imporcie CSV wraca do library jako zombie.
@@ -4842,8 +4752,7 @@ def _delete_athlete_csv(name: str) -> None:
     csv_dir = _VALD_API_DATA_DIR / "dashboard_csv"
     if not csv_dir.exists():
         return
-    safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in str(name))
-    for fname in {f"{safe}.csv", f"{name}.csv"}:
+    for fname in {f"{_nazwa_csv(name)}.csv", f"{name}.csv"}:
         candidate = csv_dir / fname
         if candidate.exists():
             try:
@@ -4865,10 +4774,10 @@ def _vald_sync_menu(relative: str) -> None:
             success, log = _run_vald_api_refresh(full=False)
         st.session_state["_last_pull_log"] = log
         if success:
-            st.toast("Sync OK — odśwież (Cmd+R)", icon="✅")
+            dymek("Sync OK", icon="✅")
         else:
-            st.toast("Sync nieudany — zobacz log (⋯)", icon="❌")
             st.session_state["_last_pull_failed"] = True
+        st.rerun()
     if st.button(
         "Full re-pull (historia, ~1–5 min)",
         key="btn_full_sync_vald_api",
@@ -4878,10 +4787,10 @@ def _vald_sync_menu(relative: str) -> None:
             success, log = _run_vald_api_refresh(full=True)
         st.session_state["_last_pull_log"] = log
         if success:
-            st.toast("Full re-pull OK — odśwież (Cmd+R)", icon="✅")
+            dymek("Full re-pull OK", icon="✅")
         else:
-            st.toast("Full re-pull nieudany", icon="❌")
             st.session_state["_last_pull_failed"] = True
+        st.rerun()
     if st.session_state.get("_last_pull_log"):
         if st.button("Pokaż log ostatniego pulla",
                      key="btn_show_pull_log",
@@ -4983,7 +4892,10 @@ def _render_athlete_hero(
         ".stApp .aphx{display:flex;align-items:center;gap:14px;min-width:0}"
         ".stApp .aphx-id{display:flex;flex-direction:column;gap:3px;min-width:0}"
         # więcej miejsca w nagłówku (Filip 2026-10-26: „jest za mało przestrzeni”)
-        ".stApp .st-key-aph_hero{padding:14px 20px !important;margin-bottom:16px !important}"
+        ".stApp .st-key-aph_hero{padding:14px 20px !important;margin-bottom:0 !important;"
+        "box-shadow:var(--aph-cien) !important}"
+        # ujemny margines Streamlita ucinał awatar i podpis na dole karty
+        ".stApp .st-key-aph_hero [data-testid='stMarkdownContainer']{margin-bottom:0 !important}"
         # grupy ikon zajmowały po 266 px (flex 1 1 128px na wrapperze) i spychały
         # imię na środek — wrappery tylko na szerokość ikon, imię bierze resztę
         ".stApp .st-key-aph_hero>[data-testid='stLayoutWrapper']{flex:0 0 auto !important;"
@@ -4992,31 +4904,38 @@ def _render_athlete_hero(
         "{margin-left:auto !important}"
         ".stApp .st-key-aph_hero>[data-testid='stElementContainer']{flex:1 1 0% !important;"
         "min-width:200px !important;width:auto !important}"
-        ".stApp .st-key-aph_hero_nav{flex-wrap:nowrap !important}"
-        ".stApp .st-key-aph_hero_nav button{min-height:0 !important;padding:2px !important;"
-        "color:#898781 !important}"
-        ".stApp .aphx-av{position:relative;width:44px;height:44px;border-radius:12px;"
-        "background:var(--aph-ink);color:#fff !important;display:grid;place-items:center;"
-        "font-family:var(--aph-display);font-size:15px;flex:0 0 44px}"
+        ".stApp .st-key-aph_hero_nav{gap:2px !important}"
+        ".stApp .st-key-aph_hero_actions{gap:8px !important}"
+        ".stApp .aphx-av{position:relative;width:44px;height:44px;border-radius:13px;"
+        "background:var(--aph-ini);color:var(--aph-ini-t) !important;display:grid;place-items:center;"
+        "font-family:var(--aph-text);font-weight:700;font-size:15px;flex:0 0 44px}"
         ".stApp .aphx-dot{position:absolute;right:-3px;top:-3px;width:12px;height:12px;"
-        "border-radius:99px;border:2px solid var(--aph-card,#fff);background:#3BA776}"
-        ".stApp .aphx-dot.stale,.stApp .aphx-dot.overdue{background:#c9c6bd}"
+        "border-radius:99px;border:2px solid var(--aph-card);background:#3BA776}"
+        ".stApp .aphx-dot.stale,.stApp .aphx-dot.overdue{background:var(--aph-faint)}"
         ".stApp .aphx-dot.unknown{display:none}"
-        ".stApp .aphx-name{font-family:var(--aph-display);font-size:28px;letter-spacing:-0.02em;"
+        ".stApp .aphx-name{font-family:var(--aph-text);font-weight:800;font-size:28px;letter-spacing:-0.015em;"
         "color:var(--aph-ink) !important;line-height:1.1}"
-        ".stApp .aphx-meta{font-size:12.5px;color:#898781 !important}"
-        "@media (max-width:640px){.stApp .aphx-name{font-size:22px}"
-        ".stApp .aphx-av{width:38px;height:38px;flex-basis:38px}}"
-        ".stApp .st-key-aph_hero_actions button{width:32px;height:32px;min-height:0 !important;"
-        "padding:0 !important;border-radius:10px !important;border:1px solid #e1e0d9 !important;"
+        ".stApp .aphx-meta{font-size:12.5px;color:var(--aph-dim) !important}"
+        "@media (max-width:900px){.stApp .aphx-name{font-size:22px}}"
+        "@media (max-width:640px){"
+        ".stApp .aphx-av{width:38px;height:38px;flex-basis:38px}"
+        # telefon: ikony w jednym rzędzie, pod nimi imię
+        ".stApp .st-key-aph_hero>[data-testid='stElementContainer']{order:3;flex:1 1 100% !important}}"
+        ".stApp .st-key-aph_hero_nav button,.stApp .st-key-aph_hero_actions button{width:36px !important;"
+        "height:36px !important;min-height:0 !important;padding:0 !important;justify-content:center !important;"
+        "border-radius:10px !important;border:1px solid var(--aph-line) !important;"
         "background:transparent !important;box-shadow:none !important}"
-        ".stApp .st-key-aph_hero_actions button:hover{border-color:var(--aph-ink) !important}"
+        ".stApp .st-key-aph_hero_nav button{border-color:transparent !important}"
+        ".stApp .st-key-aph_hero_nav button:hover,.stApp .st-key-aph_hero_actions button:hover{"
+        "background:var(--aph-tint) !important;border-color:var(--aph-line-h) !important}"
+        ".stApp .st-key-aph_hero_actions [data-testid='stPopover']>div{border:0 !important;"
+        "background:transparent !important;box-shadow:none !important}"
+        ".stApp .st-key-aph_hero_actions [data-testid='stPopoverButton']>div:last-child:not(:first-child)"
+        "{display:none}"
         # kontener nie przyjmuje width="content" — szerokość grup z CSS
         ".stApp .st-key-aph_hero_actions,.stApp .st-key-aph_hero_nav{flex:0 0 auto !important;"
         "width:auto !important;flex-wrap:nowrap !important}"
         ".stApp .st-key-aph_hero_actions{margin-left:auto !important}"
-        ".stApp .st-key-aph_hero_actions [data-testid='stPopover'] button{width:auto !important;"
-        "padding:0 6px !important}"
         "</style>",
         unsafe_allow_html=True,
     )
@@ -5050,157 +4969,105 @@ def _render_athlete_hero(
                 with st.popover(":material/sync:", help="Synchronizacja VALD"):
                     _ls = _last_api_pull_at()
                     _vald_sync_menu(_humanize_since(_ls) if _ls is not None else "brak pulla")
+            # wybrana pozycja zamyka menu: przesunięte o jeden element to dla Streamlita nowe menu
+            if any(st.session_state.get(k) for k in ("btn_normy", "btn_notatka", "btn_usun_dzien")):
+                st.session_state["_menu_nr"] = st.session_state.get("_menu_nr", 0) + 1
+            if st.session_state.get("_menu_nr", 0) % 2:
+                st.empty()
             with st.popover(":material/more_horiz:", help="Więcej"):
+                sekcje = _normy_sekcje(splits or {})
+                if sekcje and st.button("Normy", key="btn_normy", use_container_width=True):
+                    st.session_state["_profile_dialog_splits"] = _normy_proby(name, splits)
+                    _athlete_profile_view_dialog(sekcje)
+                if splits:
+                    if st.button("Notatka", key="btn_notatka", use_container_width=True):
+                        _test_note_dialog(name, splits)
+                # także bez testów: ostatni skasowany dzień przywraca się w tym samym oknie
+                if st.button("Usuń dzień testowy", key="btn_usun_dzien", use_container_width=True):
+                    _usun_dzien_dialog(name, splits or {})
                 _render_hero_delete_button(name)
 
 
-def _inline_sparkline_svg(
-    y_vals: list[float],
-    color: str = "var(--aph-ink)",
-    fill_alpha: float = 0.14,
-    h: int = 40,
-    dates: list | None = None,
-    unit: str = "",
-) -> str:
-    """Inline SVG sparkline z gradient fill + halo na ostatnim punkcie.
-    Per punkt invisible <circle> z <title> — daje native browser tooltip
-    z datą i wartością na hover.
-    Format: viewBox 0 0 200 h, preserveAspectRatio='none' żeby rozciągał się
-    na pełną szerokość kontenera."""
-    if not y_vals or len(y_vals) < 2:
-        msg = "—" if not y_vals else "1 sesja"
-        return (
-            f"<div style='height:{h}px; font-family:var(--aph-mono); "
-            f"font-size:10px; color:var(--aph-mute); display:grid; "
-            f"place-items:center; letter-spacing:.12em;'>{msg}</div>"
-        )
-    import secrets
-    w = 200
-    n = len(y_vals)
-    step = w / (n - 1)
-    y_min, y_max = min(y_vals), max(y_vals)
-    rng = (y_max - y_min) or 1.0
-    pts = [
-        (i * step, h - ((y - y_min) / rng) * (h - 8) - 4)
-        for i, y in enumerate(y_vals)
-    ]
-    d_line = " ".join(
-        ("M" if i == 0 else "L") + f" {x:.1f} {y:.1f}"
-        for i, (x, y) in enumerate(pts)
-    )
-    d_fill = (
-        f"M 0 {h} "
-        + " ".join(f"L {x:.1f} {y:.1f}" for x, y in pts)
-        + f" L {w} {h} Z"
-    )
-    last_x, last_y = pts[-1]
-    grad_id = f"sg{secrets.token_hex(4)}"
+def _pt_nowsze(name: str) -> str | None:
+    """Dzień testów, które są w pullach VALD, a nie ma ich w bibliotece."""
+    from vald import pt_dane
+    try:
+        return pt_dane.nowsze_w_vald(name)
+    except Exception:                  # np. pull właśnie się zapisuje — panel rysuję i tak
+        logging.getLogger("vald.pt").exception("nowsze testy w VALD: %s", name)
+        return None
 
-    # Per-point hover groups — każdy punkt to <g> z:
-    #   - widoczna mała kropka (r=2, opacity 0.7)
-    #   - hot-zone hit circle r=8 transparent (cursor:crosshair)
-    #   - hover-highlight: większa kropka r=4 opacity=0 → 1 on hover
-    #   - hover-value: <text> z wartością opacity=0 → 1 on hover
-    #   - <title> fallback (native browser tooltip dla accessibility)
-    # CSS hover handler w globalnym bloku APH v2 (.aph-spark-hover-group).
-    hover_groups = []
-    for i, (x, y) in enumerate(pts):
-        raw_val = y_vals[i]
-        v_str = _fmt_pl(raw_val, 2)
-        date_str = ""
-        if dates is not None and i < len(dates):
-            try:
-                date_str = dates[i].strftime("%d.%m")
-            except Exception:
-                date_str = ""
-        full_unit_str = f"{v_str}{(' ' + unit) if unit else ''}".strip()
-        title_str = (
-            f"{dates[i].strftime('%Y-%m-%d')} · {full_unit_str}"
-            if dates is not None and i < len(dates) and hasattr(dates[i], "strftime")
-            else full_unit_str
-        )
 
-        # Pozycja tekstu: nad punktem gdy jest w dolnej połowie wykresu (więcej miejsca),
-        # pod gdy w górnej. Edge cases dla x — anchor start/end żeby tekst nie wyciekał.
-        text_y = y - 10 if y > h * 0.45 else y + 16
-        if x < 28:
-            anchor, text_x = "start", x
-        elif x > w - 28:
-            anchor, text_x = "end", x
+def _pt_widok(name: str) -> None:
+    """Testy zawodnika (views/pt_panel) — jedyny widok wyników (Filip 2026-12-23)."""
+    from vald import pt_dane, wyglad, zalecenia
+    from views.pt_panel import pt_panel
+    try:
+        sex = _current_athlete_sex()
+        dane = pt_dane.zbuduj(
+            name, strefy_rsi=_get_rsi_zones(sex), strefy_eur=EUR_ZONES,
+            strefy_dsi=DSI_ZONES, plec={"male": "M", "female": "K"}.get(sex.lower()),
+            notatki=(get_profile(name) or {}).get("test_notes"),
+        )
+        dane = {**dane, "trener": zalecenia.dla_trenera(dane)}
+        sygnatura = pt_dane.sygnatura(dane)
+    except Exception:
+        logging.getLogger("vald.pt").exception("widok testów: %s", name)
+        st.error("Nie udało się pokazać testów.")
+        with st.expander("Log"):
+            st.code(traceback.format_exc(), language="text")
+        return
+
+    nowsze = _pt_nowsze(name)
+    # import testu nie dał (np. na czarnej liście) — do następnego pulla nie pytać w kółko
+    wczytane, pull = st.session_state.setdefault("_pt_wczytane", {}), (nowsze, _last_api_pull_at())
+    if nowsze and wczytane.get(name) != pull:
+        with st.container(key="pt_wczytaj", horizontal=True,
+                          vertical_alignment="center", gap="small"):
+            st.markdown(f"W VALD: testy z {nowsze[8:10]}.{nowsze[5:7]}", width="content")
+            wczytaj = st.button("Wczytaj", key="btn_pt_wczytaj")
+        if wczytaj:
+            przed = pt_dane.id_testow(name)
+            with st.spinner("Wczytuję testy z VALD…"):
+                ok, log = _run_pivot_and_import(name)
+            if ok and "❌ Auto-import error" not in log:
+                zostalo = _pt_nowsze(name)
+                if zostalo == nowsze:
+                    wczytane[name] = pull
+                if zostalo != nowsze or pt_dane.id_testow(name) - przed:      # testy naprawdę doszły
+                    st.session_state["_pending_athlete_open"] = name
+                    st.rerun()
+            st.error("Nie udało się wczytać testów.")
+            with st.expander("Log"):
+                st.code(log or "(brak outputu)", language="text")
+
+    if not dane["testy"]:
+        st.info("Brak testów.")
+        return
+    # ?tab=CMJ (skonsumowane w main) → trasa startowa panelu
+    tab = st.session_state.pop("_pending_tab", None)
+    tab = {"HOP": "HJ"}.get(tab, tab)
+    if tab in dane["testy"]:
+        st.session_state["_pt_start"] = (name, f"#/test/{tab}/wyniki", str(time.time_ns()))
+    start = st.session_state.get("_pt_start") or ("", None, "")
+    start = start if start[0] == name else ("", None, "")
+    # pasek przewijania zawsze na miejscu: gdy raz był, a raz nie, panel przy oknie ~880 px przełączał układ w kółko
+    st.html('<style>.stApp [data-testid="stMain"]{overflow-y:scroll}</style>')
+    ev = pt_panel(dane, sygnatura=sygnatura, start=start[1], nonce=start[2], tryb=wyglad.tryb(),
+                  key="pt_panel_" + re.sub(r"\W+", "_", name))
+    # komponent zwraca ostatnią akcję przy każdym przebiegu — wykonać raz na seq
+    if (ev and ev.get("akcja") in ("proba", "kafel")
+            and ev.get("seq") != st.session_state.get("_pt_seq")):
+        st.session_state["_pt_seq"] = ev.get("seq")
+        try:
+            if ev["akcja"] == "kafel":
+                pt_dane.ustaw_kafel(name, str(ev.get("id")), bool(ev.get("ukryty")))
+            else:
+                pt_dane.ustaw_probe(name, str(ev.get("id")), bool(ev.get("liczona")))
+        except (ValueError, OSError) as e:
+            st.error(f"Nie zapisałem: {e}")
         else:
-            anchor, text_x = "middle", x
-
-        # Stale-visible kropka (r=2 opacity 0.7) — zachowuje obecny look.
-        # Ostatni punkt nie ma — ma halo niżej.
-        static_dot = (
-            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='2' fill='{color}' opacity='0.7'/>"
-            if i < len(pts) - 1 else ""
-        )
-
-        hover_groups.append(
-            f"<g class='aph-spark-hover-group'>"
-            f"{static_dot}"
-            # Hot-zone (transparent, łapie hover)
-            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='10' "
-            f"fill='transparent' class='aph-spark-hot'>"
-            f"<title>{title_str}</title></circle>"
-            # Hover highlight kropka (visible on parent hover)
-            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='4.5' fill='{color}' "
-            f"class='aph-spark-hl' opacity='0'/>"
-            # Hover value label (visible on parent hover)
-            f"<text x='{text_x:.1f}' y='{text_y:.1f}' "
-            f"text-anchor='{anchor}' class='aph-spark-val' opacity='0'>"
-            f"{full_unit_str}</text>"
-            # Date subtitle (drugi line pod value)
-            f"<text x='{text_x:.1f}' y='{text_y + (12 if y < h * 0.45 else -12):.1f}' "
-            f"text-anchor='{anchor}' class='aph-spark-date' opacity='0'>"
-            f"{date_str}</text>"
-            f"</g>"
-        )
-    hover_html = "".join(hover_groups)
-
-    return (
-        f"<svg viewBox='0 0 {w} {h}' width='100%' height='{h}' "
-        f"preserveAspectRatio='none' style='overflow:visible; display:block;'>"
-        f"<defs><linearGradient id='{grad_id}' x1='0' x2='0' y1='0' y2='1'>"
-        f"<stop offset='0%' stop-color='{color}' stop-opacity='{fill_alpha}'/>"
-        f"<stop offset='100%' stop-color='{color}' stop-opacity='0'/>"
-        f"</linearGradient></defs>"
-        f"<path d='{d_fill}' fill='url(#{grad_id})'/>"
-        f"<path d='{d_line}' fill='none' stroke='{color}' stroke-width='1.5' "
-        f"stroke-linecap='round' stroke-linejoin='round'/>"
-        f"<circle cx='{last_x:.1f}' cy='{last_y:.1f}' r='3.5' fill='{color}'/>"
-        f"<circle cx='{last_x:.1f}' cy='{last_y:.1f}' r='6' fill='none' "
-        f"stroke='{color}' stroke-opacity='0.25'/>"
-        f"{hover_html}"
-        f"</svg>"
-    )
-
-
-def _fmt_pl(v: float, max_decimals: int = 1) -> str:
-    """Format liczb dla wartości w kartach: stripped trailing zeros + PL przecinek.
-    Default = 1 cyfra po przecinku (Filip: w CMJ key metrics 2 cyfry urywały
-    'cm' i robiły layout glitch, plus mniej szumu wizualnego)."""
-    if abs(v) >= 1000:
-        return f"{v:.0f}"
-    s = f"{v:.{max_decimals}f}".rstrip("0").rstrip(".")
-    return s.replace(".", ",")
-
-
-def _auto_decimals(v: float) -> int:
-    """Liczba miejsc po przecinku dobrana do rzędu wielkości metryki.
-
-    Chroni MAŁE metryki (RSI-mod ~0,5 m/s, ratio ×BW, prędkości) przed
-    zawyżeniem z zaokrąglenia do 1 cyfry — np. RSI-mod 0,77 → "0,8" to +4%,
-    a 0,073 → "0,1" to aż +37%. Duże metryki (Jump Height, moc, czasy w ms)
-    zostają na 1 cyfrze, żeby nie psuć layoutu kafelków (skrót wartości
-    + jednostka muszą zmieścić się w jednej linii)."""
-    if pd.isna(v):
-        return 1
-    a = abs(v)
-    if a >= 10:
-        return 1
-    return 2
+            st.rerun()
 
 
 def _render_hero_delete_button(name: str) -> None:
@@ -5218,22 +5085,12 @@ def _render_hero_delete_button(name: str) -> None:
             st.rerun()
     else:
         if st.button(
-            "🗑 Delete", key=f"btn_del_hero_{name}",
+            "Usuń zawodnika", key=f"btn_del_hero_{name}",
             use_container_width=True,
             help="Usuń zawodnika (kliknij 2× aby potwierdzić)",
         ):
             st.session_state[confirm_key] = True
             st.rerun()
-
-
-def _two_line_name(name: str) -> str:
-    """Imię w 1. linii, reszta (nazwisko) w 2. — by długie nazwiska nie psuły
-    layoutu kafelka. Zwraca html-escaped string z '\\n' (CSS white-space:pre-line)."""
-    import html as _html
-    parts = str(name).split()
-    if len(parts) <= 1:
-        return _html.escape(str(name))
-    return _html.escape(parts[0]) + "\n" + _html.escape(" ".join(parts[1:]))
 
 
 def _show_empty_state() -> None:
@@ -5251,8 +5108,6 @@ def _show_empty_state() -> None:
                     if int(a.get("n_tests") or 0) > 0
                     and (coach_of(a["name"]) or "filip") == _akt_trener]
 
-    # Wyszukiwarka jest już w top bar (global search) — zostawiamy tylko
-    # "Dodaj zawodnika" button po prawej + cienka linia separator (jak tabs).
     if not all_athletes:
         # rozróżniamy pustą bazę od „baza pełna, ale nie moi zawodnicy" —
         # inaczej drugi trener dostawał radę, żeby zsynchronizować VALD
@@ -5266,43 +5121,27 @@ def _show_empty_state() -> None:
             _athlete_profile_dialog()
         return
 
-    # Header row rostera. Sync API mieszka WYŁĄCZNIE w top barze ([⟳ Sync ·
-    # X temu] + ⋯) — wcześniej roster miał trzeci przycisk 'Refresh API'
-    # i osobny blok 'LAST API SYNC' (ta sama info w 3 miejscach).
-    n_ath = len(all_athletes)
     manage_mode = st.session_state.get("roster_manage_mode", False)
-    title_col, sp_col, manage_col, add_col = st.columns(
-        [2.1, 3.7, 1.3, 1.6], vertical_alignment="center",
-    )
-    with title_col:
-        # Podtytuł tylko w trybie Manage (instrukcja); normalnie sam tytuł —
-        # 'tap a card to open' było oczywistym szumem.
-        sub_html = ""      # bez instrukcji — przyciski mówią same za siebie
-        st.markdown(
-            f"<div class='aph-roster-title'>Athletes "
-            f"<span class='aph-roster-count'>{n_ath}</span></div>{sub_html}",
-            unsafe_allow_html=True,
-        )
-    with sp_col:
-        pass
-    with manage_col:
-        if st.button(
-            "✓ Gotowe" if manage_mode else "⚙ Manage",
-            key="roster_manage_toggle", use_container_width=True,
-            type="primary" if manage_mode else "secondary",
-        ):
+    with st.container(key="aph_lista", horizontal=True, vertical_alignment="center", gap="small"):
+        if st.button(":material/home:", key="pt_lista_start", help="Start", type="tertiary"):
+            st.session_state["app_mode"] = "home"
+            st.rerun()
+        st.markdown("<div class='aph-roster-title'>Performance testing</div>",
+                    unsafe_allow_html=True, width="content")
+        if st.button("\\+ Dodaj zawodnika", type="primary", key="empty_add_athlete"):
+            _athlete_profile_dialog()
+        if st.button("Gotowe" if manage_mode else "Edycja", key="roster_manage_toggle",
+                     type="primary" if manage_mode else "secondary"):
             st.session_state["roster_manage_mode"] = not manage_mode
             # Wyczyść ewentualne wiszące potwierdzenia usunięcia
             for k in [kk for kk in st.session_state
                       if kk.startswith("empty_confirm_del_")]:
                 st.session_state.pop(k, None)
             st.rerun()
-    with add_col:
-        if st.button("+ Dodaj zawodnika", type="primary",
-                     key="empty_add_athlete", use_container_width=True):
-            _athlete_profile_dialog()
-
-    st.markdown('<hr class="aph-v2-thin-divider"/>', unsafe_allow_html=True)
+        if _VALD_API_ROOT.exists():
+            with st.popover(":material/sync:", help="Synchronizacja VALD"):
+                _ls = _last_api_pull_at()
+                _vald_sync_menu(_humanize_since(_ls) if _ls is not None else "brak pulla")
 
     # Grid 4 kolumny — bardziej zwarty layout (Filip preferuje mniejsze kafle)
     n_cols = 4
@@ -5316,37 +5155,18 @@ def _show_empty_state() -> None:
             name = a["name"]
             with cols[c]:
                 with st.container(border=True):
-                    profile = get_profile(name)
-                    sport = (profile or {}).get("sport", "")
-                    initials = _get_initials(name)
-                    if a.get("profile_only") and not sport:
-                        sport_html = (
-                            "<div class='aph-v2-athlete-tag pending'>"
-                            "Profil bez testów</div>"
-                        )
-                    elif sport:
-                        sport_html = (
-                            f"<div class='aph-v2-athlete-sport'>"
-                            f"<span class='aph-v2-sport-dot'></span>"
-                            f"<span class='aph-v2-sport-text'>{sport}</span>"
-                            f"</div>"
-                        )
-                    else:
-                        sport_html = ""
-
+                    sport = (get_profile(name) or {}).get("sport") or ""
                     st.markdown(
-                        f"""
-                        <div class='aph-v2-athlete-card-head'>
-                          <div class='aph-v2-athlete-mini-avatar'>{initials}</div>
-                          <div class='aph-v2-athlete-name'>{_two_line_name(name)}</div>
-                        </div>
-                        {sport_html}
-                        """,
+                        f"<div class='aph-v2-athlete-card-head{'' if manage_mode else ' aph-card-open-mode'}'>"
+                        f"<div class='aph-v2-athlete-mini-avatar'>{_get_initials(name)}</div>"
+                        f"<div class='aph-v2-athlete-name'>{name}{f'<small>{sport}</small>' if sport else ''}</div>"
+                        f"{'' if manage_mode else '<span class=aph-v2-athlete-chevron>›</span>'}</div>",
                         unsafe_allow_html=True,
                     )
 
                     # Jedno wejście per osoba: Testy. Rozpiski otwiera się
                     # z Training Plans, a nie stąd (Filip 2026-09-02).
+                    # Przycisk leży niewidoczny na całym kafelku.
                     # W trybie Manage: Edit + Delete jak dotąd.
                     if not manage_mode:
                         if st.button("Testy", key=f"open_{name}",
@@ -5356,13 +5176,13 @@ def _show_empty_state() -> None:
                             st.rerun()
                     else:
                         btn_edit, btn_del = st.columns(2)
-                        if btn_edit.button("Edit", key=f"edit_{name}",
+                        if btn_edit.button("Edytuj", key=f"edit_{name}",
                                            use_container_width=True):
                             _athlete_profile_dialog(name)
 
                         confirm_key = f"empty_confirm_del_{name}"
                         if st.session_state.get(confirm_key):
-                            if btn_del.button("Confirm", key=f"del_yes_{name}",
+                            if btn_del.button("Potwierdź", key=f"del_yes_{name}",
                                               use_container_width=True,
                                               help="Potwierdź usunięcie",
                                               type="primary"):
@@ -5372,7 +5192,7 @@ def _show_empty_state() -> None:
                                 st.session_state.pop(confirm_key, None)
                                 st.rerun()
                         else:
-                            if btn_del.button("Delete", key=f"del_{name}",
+                            if btn_del.button("Usuń", key=f"del_{name}",
                                               use_container_width=True,
                                               help="Usuń zawodnika (kliknij 2× żeby potwierdzić)"):
                                 st.session_state[confirm_key] = True
@@ -5386,16 +5206,7 @@ def _render(df: pd.DataFrame) -> None:
     # kafelki i wykresy były rozciągnięte (Filip 2026-10-25).
     st.markdown(
         "<style>.main .block-container,[data-testid='stMainBlockContainer'],"
-        "[data-testid='block-container']{max-width:1240px !important;}"
-        # karta głównej metryki i przycisk notatki w jednym stylu z kafelkami
-        ".stApp [class*='st-key-explorer_']{background:var(--aph-card,#fff);"
-        "border:1px solid #e1e0d9;border-radius:12px;padding:14px 16px 6px;}"
-        ".stApp [class*='st-key-btn_test_note_'] button{background:transparent !important;"
-        "border:1px solid #e1e0d9 !important;border-radius:999px !important;"
-        "box-shadow:none !important;min-height:0 !important;padding:7px 14px !important;}"
-        ".stApp [class*='st-key-btn_test_note_'] button p{font-size:13px !important;"
-        "font-weight:600 !important;color:#52514e !important;}"
-        "</style>",
+        "[data-testid='block-container']{max-width:1240px !important;}</style>",
         unsafe_allow_html=True,
     )
 
@@ -5444,1430 +5255,112 @@ def _render(df: pd.DataFrame) -> None:
     )
     _render_data_status_banner()
 
-    # Zakładki na pełną szerokość — NORMS już w górnym pasku (po prawej od banera).
-    # Zawsze pokazujemy Overview + każdy typ testu jako tab — nawet gdy 1 typ.
-    # Wcześniej dla 1 typu był surowy `st.markdown("#### CMJ — Counter Movement Jump")`
-    # heading bez tabs — Filip raportował niespójność wizualną z widokiem 2+ typów.
-    tab_keys = [k for k in ENABLED_TEST_TYPES if k in splits]
+    _pt_widok(loaded_name)
 
-    # Mixed case labels (mockup style)
-    _MIXED_TAB_LABEL = {"CMJ": "CMJ", "SLJ": "SL CMJ", "HOP": "10/5 Hop Test", "SJ": "SJ", "DJ": "Drop Jump", "IMTP": "IMTP", "RSAIP": "RSAIP", "RSKIP": "RSKIP"}
-
-    if tab_keys:
-        # 🚀 WŁASNE taby (przyciski) zamiast st.tabs — st.tabs renderuje
-        # WSZYSTKIE panele przy każdym rerunie (Overview+7 testów naraz =
-        # dziesiątki wykresów w tle → "apka zamula"). Teraz renderuje się
-        # WYŁĄCZNIE aktywny widok. Bonus: deep-link ?tab= to zwykłe
-        # ustawienie stanu, a stan taba przeżywa rerun po kliku w picker.
-        entries: list[tuple[str, str]] = (
-            [("Overview", "__overview__")]
-            + [(_MIXED_TAB_LABEL.get(k, k), k) for k in tab_keys]
-        )
-        valid_keys = {k for _, k in entries}
-
-        # Deep-link ?tab= skonsumowany w main() → _pending_tab (bez wyścigu
-        # z rerunem otwierania atlety)
-        pend = st.session_state.pop("_pending_tab", None)
-        if pend in valid_keys or pend in tab_keys:
-            st.session_state["active_test_tab"] = pend
-        if st.session_state.get("active_test_tab") not in valid_keys:
-            st.session_state["active_test_tab"] = "__overview__"
-        active = st.session_state["active_test_tab"]
-
-        # Pasek tabów + NORMS po prawej. Tabbar = kontener flex-row
-        # (st.columns rozstrzelało taby na całą szerokość i łamało wiersz).
-        tabs_col, norms_col = st.columns([6, 1], vertical_alignment="top")
-        with norms_col:
-            _render_norms_chip(splits, key_suffix="_global")
-        with tabs_col:
-            active_safe = "ov" if active == "__overview__" else active
-            st.markdown(
-                f"<style>.stApp .st-key-tabbtn_{active_safe} button{{"
-                f"color:var(--aph-ink)!important; "
-                f"box-shadow:inset 0 -3px 0 var(--aph-accent)!important;}}</style>",
-                unsafe_allow_html=True,
-            )
-            with st.container(key="aph_tabbar"):
-                for lbl, key in entries:
-                    safe_key = "ov" if key == "__overview__" else key
-                    if st.button(lbl, key=f"tabbtn_{safe_key}"):
-                        st.session_state["active_test_tab"] = key
-                        st.rerun()
-
-        # Render TYLKO aktywnego widoku
-        if active == "__overview__":
-            _render_overview_tab(splits, date_col)
-        else:
-            _render_test_view(
-                splits[active], active, athlete_col, date_col, splits=splits,
-            )
-
-        # Deep-link ?norms=1 — otwórz dialog NORMS od razu (audyt/screeny,
-        # linki). Konsumowane raz.
-        if (st.query_params.get("norms")
-                and not st.session_state.get("_qp_norms_consumed")):
-            st.session_state["_qp_norms_consumed"] = True
-            try:
-                del st.query_params["norms"]
-            except Exception:
-                pass
-            test_keys_n = [
-                t for t in ENABLED_TEST_TYPES
-                if t != "SLJ" and t in splits and not splits[t].empty
-            ]
-            if test_keys_n:
-                has_eur = (
-                    "CMJ" in splits and not splits["CMJ"].empty
-                    and "SJ" in splits and not splits["SJ"].empty
-                )
-                sections = test_keys_n + (["EUR"] if has_eur else []) + ["DSI"]
-                st.session_state["_profile_dialog_splits"] = splits
-                _athlete_profile_view_dialog(sections)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Overview — skrót cross-test: personal bests + EUR
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _render_overview_tab(
-    splits: dict[str, pd.DataFrame], date_col: str | None = None,
-) -> None:
-    """Zakładka Overview — ogólny obraz zawodnika cross-test.
-    Personal bests POGRUPOWANE per typ testu, każda metryka w bordered kafelku.
-    Wartości brane z TEGO SAMEGO NAJLEPSZEGO SKOKU (max Jump Height / Best RSI),
-    nie peak per metryka osobno — dzięki czemu liczby są spójne (z jednego skoku).
-
-    Pod sekcjami: wskaźnik EUR (gdy zawodnik ma i CMJ i SJ)."""
-
-    # ── Gęsty kokpit zamiast sekwencji wielkich trophy-kart ─────────────
-    # 1 wiersz statystyk cross-test + grid kompaktowych kart per test
-    # (primary liczba + 2-3 sekundarne z TEGO SAMEGO najlepszego repa).
-
-    def _num_at(row: pd.Series, col: str) -> float:
-        v = pd.to_numeric(pd.Series([row.get(col)]), errors="coerce").iloc[0]
-        return float(v) if pd.notna(v) else float("nan")
-
-    def _fmt(v: float, dec: int) -> str:
-        return "—" if pd.isna(v) else f"{v:.{dec}f}".replace(".", ",")
-
-    # ── Statystyki cross-test ────────────────────────────────────────────
-    frames = [
-        splits[tt] for tt in ENABLED_TEST_TYPES
-        if tt in splits and not splits[tt].empty
-    ]
-    if not frames:
-        st.info("Brak danych do podsumowania.")
-        return
-    all_rows = pd.concat(frames, ignore_index=True, sort=False)
-    dts = pd.to_datetime(all_rows.get("Date"), errors="coerce").dropna()
-    n_tests = (
-        all_rows["TestId"].nunique() if "TestId" in all_rows.columns
-        else len(all_rows)
-    )
-    n_days = dts.dt.date.nunique() if not dts.empty else 0
-    if not dts.empty:
-        span_d = max((dts.max() - dts.min()).days, 0)
-        span_txt = f"{span_d} dni" if span_d < 62 else f"{span_d // 30} mies."
-        last_dt = dts.max()
-        ago = (pd.Timestamp.now() - last_dt).days
-        last_txt = "dziś" if ago <= 0 else ("wczoraj" if ago == 1 else f"{ago} dni temu")
-        last_sub = last_dt.strftime("%d %b %Y")
-    else:
-        span_txt, last_txt, last_sub = "—", "—", ""
-
-    # Kolor świeżości ostatniego testu: zielony ≤7d, bursztyn ≤30d, czerwony dalej
-    if not dts.empty:
-        _ago_d = (pd.Timestamp.now() - dts.max()).days
-        last_color = (
-            "var(--aph-good)" if _ago_d <= 7
-            else "#d97706" if _ago_d <= 30 else "var(--aph-bad)"
-        )
-    else:
-        last_color = "var(--aph-mute)"
-
-    stat_items = [
-        ("Tests", f"{n_tests}", "", "var(--aph-ink)"),
-        ("Test days", f"{n_days}", "", "var(--aph-ink)"),
-        ("Span", span_txt, "", "var(--aph-ink)"),
-        ("Last test", last_txt, last_sub, last_color),
-    ]
-    stats_html = "".join(
-        f"<div style='flex:1; min-width:120px; background:var(--aph-tint); "
-        f"border-radius:12px; padding:10px 14px;'>"
-        f"<div style='font-family:var(--aph-text); font-size:10px; "
-        f"font-weight:600; letter-spacing:0.06em; text-transform:uppercase; "
-        f"color:var(--aph-mute);'>{lbl}</div>"
-        f"<div style='font-family:var(--aph-display); font-size:21px; "
-        f"color:{vcol}; margin-top:2px; letter-spacing:-0.01em;'>{val}</div>"
-        + (f"<div style='font-family:var(--aph-text); font-size:10.5px; "
-           f"color:var(--aph-mute);'>{sub}</div>" if sub else "")
-        + "</div>"
-        for lbl, val, sub, vcol in stat_items
-    )
-    st.markdown(
-        f"<div style='display:flex; gap:10px; flex-wrap:wrap; "
-        f"margin:2px 0 16px;'>{stats_html}</div>",
-        unsafe_allow_html=True,
-    )
-
-    # ── Karta per test — build data ──────────────────────────────────────
-    def _card_for(tt: str, sub: pd.DataFrame) -> dict | None:
-        """primary (val, unit, label) + rows [(label, val)] + meta stopki.
-        Wszystkie sekundarne z TEGO SAMEGO repa co primary (spójna kinematyka)."""
-        d = sub.copy()
-        d["_dt"] = pd.to_datetime(d.get("Date"), errors="coerce")
-        n_days_t = d["_dt"].dt.date.nunique()
-
-        def _best(col: str):
-            vals = pd.to_numeric(d.get(col, pd.Series(dtype=float)), errors="coerce")
-            if vals.isna().all():
-                return None
-            bi = vals.idxmax()
-            return d.loc[bi], float(vals.loc[bi])
-
-        card = {"tt": tt, "rows": [], "n_days": n_days_t, "date": ""}
-
-        def _trend(col: str, dec: int) -> str:
-            """Mały wykres najlepszego wyniku dnia (styl PDF „Testy”); od 2 dni."""
-            v = pd.to_numeric(d.get(col, pd.Series(dtype=float)), errors="coerce")
-            ok = v.notna() & d["_dt"].notna()
-            per_day = v[ok].groupby(d["_dt"].dt.date[ok]).max().sort_index()
-            if len(per_day) < 2:
-                return ""
-            from vald import testy_pdf as _tp
-            # viewBox ≈ szerokość karty (~240 px) — napisy w skali 1:1
-            return "<div class='tpdf' style='margin-top:6px'>" + _tp.chart(
-                list(per_day.index), [float(x) for x in per_day.values], dec, _tp._Ids(),
-                w=240, h=106, pad_top=18, pad_bot=56, pad_x=22, delta_row=True,
-                label_limit=4, date_limit=5,
-            ) + "</div>"
-
-        if tt in ("CMJ", "SJ"):
-            hit = _best("Jump Height (Imp-Mom) [cm] ")
-            if not hit:
-                return None
-            row, jh = hit
-            card.update(pv=_fmt(jh, 1), pu="cm", pl="Jump Height")
-            if tt == "CMJ":
-                card["rows"] = [
-                    ("RSI-mod", _fmt(_num_at(row, "RSI-modified (Imp-Mom)"), 2)),
-                    ("Peak Power / BM", _fmt(_num_at(row, "Peak Power / BM [W/kg] "), 1) + " W/kg"),
-                    ("Contraction Time", _fmt(_num_at(row, "Contraction Time [ms] "), 0) + " ms"),
-                ]
-                card["trend"] = _trend("Jump Height (Imp-Mom) [cm] ", 1)   # Filip 2026-10-26
-            else:
-                # SJ nie eksportuje 'Concentric Peak Power / BM' — moc względna
-                # siedzi w 'Peak Power / BM [W/kg] ' (jak w CMJ).
-                card["rows"] = [
-                    ("Peak Power / BW", _fmt(_num_at(row, "Peak Power / BM [W/kg] "), 1) + " W/kg"),
-                    ("Conc. Peak Force / BM", _fmt(_num_at(row, "Concentric Peak Force / BM"), 1) + " N/kg"),
-                ]
-        elif tt == "HOP":
-            hit = _best("RSI (Flight/Contact Time)")
-            if not hit:
-                return None
-            row, rsi = hit
-            card.update(pv=_fmt(rsi, 2), pu="", pl="Best RSI")
-            card["rows"] = [
-                ("Jump Height @ best", _fmt(_num_at(row, "Jump Height (Flight Time)"), 1) + " cm"),
-                ("Contact Time @ best", _fmt(_num_at(row, "Contact Time [ms] "), 0) + " ms"),
-            ]
-        elif tt == "DJ":
-            # Najlepsze AKTUALNE RSI (ostatni dzień testu) + trend najlepszego
-            # RSI per dzień; czas kontaktu i wysokość z tego samego skoku.
-            # Bez listy RSI per wysokość (Filip 2026-10-26): VALD zapisuje
-            # zmierzoną wysokość każdego zeskoku (25,7 / 30,4 cm…), więc grupy
-            # po zaokrągleniu robiły z jednej sesji 8 wierszy.
-            vals = pd.to_numeric(
-                d.get("RSI (Flight Time/Contact Time)", pd.Series(dtype=float)),
-                errors="coerce",
-            )
-            ok = vals.notna() & d["_dt"].notna()
-            if not ok.any():
-                return None
-            day = d["_dt"].dt.date
-            per_day = vals[ok].groupby(day[ok]).max().sort_index()
-            bi = vals[ok & (day == per_day.index[-1])].idxmax()
-            row, rsi = d.loc[bi], float(vals.loc[bi])
-            hv = _dj_height_series(d).loc[bi]
-            card.update(
-                pv=_fmt(rsi, 2), pu="",
-                pl=f"Best RSI · drop {_dj_height_label(hv)}" if pd.notna(hv) else "Best RSI",
-            )
-            ct = _num_at(row, "Contact Time [ms] ")
-            if pd.notna(ct) and ct < 5:
-                ct *= 1000   # VALD DJ: Contact Time w sekundach mimo „[ms]”
-            card["rows"] = [
-                ("Contact Time", _fmt(ct, 0) + " ms"),
-                ("Jump Height", _fmt(_num_at(row, "Jump Height (Flight Time)"), 1) + " cm"),
-            ]
-            card["trend"] = _trend("RSI (Flight Time/Contact Time)", 2)
-        elif tt == "IMTP":
-            hit = _best("Peak Vertical Force")
-            if not hit:
-                return None
-            row, pf = hit
-            card.update(pv=_fmt(pf, 0), pu="N", pl="Peak Force")
-            card["rows"] = [
-                ("Peak Force / BW", _fmt(_num_at(row, "Peak Vertical Force / BW"), 2) + " × BW"),
-                ("Force @ 200ms / BM", _fmt(_num_at(row, "Force at 200ms / BM"), 1) + " N/kg"),
-            ]
-        elif tt in ("RSAIP", "RSKIP"):
-            if "TrialLimb" not in d.columns:
-                return None
-            # Peak Force / BW (względna) zamiast absolutnych N — porównywalna
-            # między zawodnikami i w czasie (Filip). Fallback na N gdy /BW brak.
-            REL_COL, ABS_COL = "Peak Vertical Force / BW", "Peak Vertical Force"
-            use_rel = REL_COL in d.columns and pd.to_numeric(
-                d[REL_COL], errors="coerce",
-            ).notna().any()
-            col = REL_COL if use_rel else ABS_COL
-            unit = "× BW" if use_rel else "N"
-            dec = 2 if use_rel else 0
-            side_best: dict[str, float] = {}
-            for side in ("Left", "Right"):
-                s = d[d["TrialLimb"] == side]
-                vals = pd.to_numeric(s.get(col, pd.Series(dtype=float)), errors="coerce")
-                if not vals.isna().all():
-                    side_best[side] = float(vals.max())
-            if not side_best:
-                return None
-            top_side = max(side_best, key=side_best.get)
-            card.update(
-                pv=_fmt(side_best[top_side], dec), pu=unit,
-                pl=f"Peak Force / BW · {'L' if top_side == 'Left' else 'R'}"
-                   if use_rel else
-                   f"Peak Force · {'L' if top_side == 'Left' else 'R'}",
-            )
-            for side in ("Left", "Right"):
-                if side in side_best:
-                    card["rows"].append(
-                        (f"Peak Force {'L' if side == 'Left' else 'R'}",
-                         _fmt(side_best[side], dec) + f" {unit}"),
-                    )
-            if len(side_best) == 2:
-                l, r = side_best["Left"], side_best["Right"]
-                asym = (r - l) / max(l, r) * 100.0
-                dom = "R" if asym > 0 else "L"
-                card["rows"].append(("Asymmetry", f"{abs(asym):.1f}%".replace(".", ",") + f" {dom}"))
-        else:
-            return None
-
-        # Data PB do stopki (z primary repa gdy dostępna)
+    # Deep-link ?norms=1 — otwórz dialog NORMS od razu (audyt/screeny,
+    # linki). Konsumowane raz.
+    if (st.query_params.get("norms")
+            and not st.session_state.get("_qp_norms_consumed")):
+        st.session_state["_qp_norms_consumed"] = True
         try:
-            ts = pd.to_datetime(row.get("Date"), errors="coerce")
-            if pd.notna(ts):
-                card["date"] = ts.strftime("%d %b %Y")
+            del st.query_params["norms"]
         except Exception:
             pass
-        return card
-
-    cards: list[dict] = []
-    for tt in ENABLED_TEST_TYPES:
-        if tt in splits and not splits[tt].empty:
-            c = _card_for(tt, splits[tt])
-            if c:
-                cards.append(c)
-
-    if not cards:
-        st.info("Brak danych do podsumowania.")
-        return
-
-    st.markdown(
-        "<div style='font-family:var(--aph-display); font-size:20px; "
-        "letter-spacing:-0.02em; color:var(--aph-ink); margin:0 0 10px;'>"
-        "Personal bests</div>",
-        unsafe_allow_html=True,
-    )
-
-    cards_html = []
-    for c in cards:
-        acc = TEST_ACCENT.get(c["tt"], "var(--aph-accent)")
-        rows_html = "".join(
-            f"<div style='display:flex; justify-content:space-between; "
-            f"align-items:baseline; gap:8px; padding:4.5px 0; "
-            f"border-top:1px solid var(--aph-line-2);'>"
-            f"<span style='font-family:var(--aph-text); font-size:11.5px; "
-            f"color:var(--aph-dim);'>{lbl}</span>"
-            f"<span style='font-family:var(--aph-text); font-size:12.5px; "
-            f"font-weight:700; color:var(--aph-ink); white-space:nowrap; "
-            f"font-variant-numeric:tabular-nums;'>{val}</span>"
-            f"</div>"
-            # Wiersz bez danych ("— W/kg") = szum — pomijamy w całości
-            for lbl, val in c["rows"] if not str(val).startswith("—")
-        )
-        foot_bits = []
-        if c["date"]:
-            foot_bits.append(c["date"])
-        foot_bits.append(f"{c['n_days']} dni test.")
-        cards_html.append(
-            f"<div style='background:var(--aph-card); border:1px solid var(--aph-line); "
-            f"border-top:3px solid {acc}; "
-            f"border-radius:14px; padding:12px 14px; box-shadow:var(--aph-shadow); "
-            f"display:flex; flex-direction:column;'>"
-            f"<div style='display:flex; align-items:center; gap:7px;'>"
-            f"<span style='width:8px; height:8px; border-radius:99px; "
-            f"background:{acc}; display:inline-block; flex-shrink:0;'></span>"
-            f"<span style='font-family:var(--aph-text); font-size:11px; "
-            f"letter-spacing:0.08em; text-transform:uppercase; font-weight:700; "
-            f"color:{acc};'>{c['tt']}</span></div>"
-            f"<div style='margin:8px 0 2px;'>"
-            f"<span style='font-family:var(--aph-display); font-size:32px; "
-            f"color:var(--aph-ink); letter-spacing:-0.02em; line-height:1;'>{c['pv']}</span>"
-            f"<span style='font-family:var(--aph-text); font-size:13px; font-weight:600; "
-            f"color:{acc}; margin-left:5px;'>{c['pu']}</span></div>"
-            f"<div style='font-family:var(--aph-text); font-size:11px; "
-            f"color:var(--aph-dim); margin-bottom:8px;'>{c['pl']}</div>"
-            f"<div>{rows_html}</div>"
-            f"{c.get('trend', '')}"
-            f"<div style='font-family:var(--aph-text); font-size:10.5px; "
-            f"color:var(--aph-mute); margin-top:auto; padding-top:8px;'>"
-            f"{' · '.join(foot_bits)}</div>"
-            f"</div>"
-        )
-    if any(c.get("trend") for c in cards):
-        from vald import testy_pdf as _tp
-        st.markdown(_tp.SCREEN_CSS, unsafe_allow_html=True)   # osobno: :has(style) chowa blok
-    st.markdown(
-        f"<div style='display:grid; "
-        f"grid-template-columns:repeat(auto-fill, minmax(235px, 1fr)); "
-        f"gap:12px;'>{''.join(cards_html)}</div>",
-        unsafe_allow_html=True,
-    )
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Widok dla jednego typu testu — 4 zakładki (Perf/Strat/Asym/Tabela)
-# ─────────────────────────────────────────────────────────────────────────────
-
-# Single leg CMJ — te same metryki co CMJ, lewa i prawa obok siebie z jednego
-# dnia (Filip 2026-10-25). Jednostki z definicji VALD (result_definitions).
-_SLJ_METRYKI: list[tuple[str, str | None, str, str]] = [
-    ("Jump Height", "Jump Height (Imp-Mom) [cm] ", "cm", "Wynik"),
-    ("RSI-mod", None, "m/s", "Wynik"),          # liczone: JH / Contraction Time
-    ("Ecc. Peak Velocity", "Eccentric Peak Velocity [m/s] ", "m/s", "Strategia"),
-    ("CM Depth", "Countermovement Depth [cm] ", "cm", "Strategia"),
-    ("Ecc. Duration", "Eccentric Duration [ms] ", "ms", "Strategia"),
-    ("Contraction Time", "Contraction Time [ms] ", "ms", "Strategia"),
-    ("Ecc. Mean Force", "Eccentric Mean Force", "N", "Ekscentryka"),
-    ("Ecc. Decel Impulse", "Eccentric Deceleration Impulse", "N s", "Ekscentryka"),
-    ("Ecc. Decel RFD", "Eccentric Deceleration RFD", "N/s", "Ekscentryka"),
-    ("F@V=0", "Force at Zero Velocity / BM [N/kg] ", "N/kg", "Ekscentryka"),
-    ("Conc. Mean Force", "Concentric Mean Force", "N", "Koncentryka"),
-    ("Concentric Impulse", "Concentric Impulse", "N s", "Koncentryka"),
-    ("P1 Conc. Impulse", "P1 Concentric Impulse", "N s", "Koncentryka"),
-    ("P2 Conc. Impulse", "P2 Concentric Impulse", "N s", "Koncentryka"),
-    ("Peak Landing Force", "Peak Landing Force", "N", "Lądowanie"),
-    ("Landing Stiffness", "Landing Stiffness", "N/m", "Lądowanie"),
-]
-_SLJ_FAZY = {"Wynik": "var(--aph-ink)", "Strategia": "#898781", "Ekscentryka": "#14B8A6",
-             "Koncentryka": "#3BA776", "Lądowanie": "#7C6FF0"}
-
-
-def _slj_strona(day_rows: pd.DataFrame, strona: str) -> dict[str, float]:
-    """Najlepszy skok danej nogi w dniu (max Jump Height) → wartości metryk.
-    RSI-mod liczony jak w CMJ: wysokość [m] / czas skurczu [s]."""
-    rows = day_rows[day_rows.get("TrialLimb").astype(str) == strona]
-    jh = "Jump Height (Imp-Mom) [cm] "
-    if rows.empty or jh not in rows.columns:
-        return {}
-    v = pd.to_numeric(rows[jh], errors="coerce")
-    if v.notna().sum() == 0:
-        return {}
-    best = rows.loc[v.idxmax()]
-    out: dict[str, float] = {}
-    for lbl, col, _u, _f in _SLJ_METRYKI:
-        if col is None:
-            j = pd.to_numeric(best.get(jh), errors="coerce")
-            ct = pd.to_numeric(best.get("Contraction Time [ms] "), errors="coerce")
-            if pd.notna(j) and pd.notna(ct) and ct > 0:
-                out[lbl] = float(j) / 100 / (float(ct) / 1000)
-        elif col in rows.columns:
-            x = pd.to_numeric(best.get(col), errors="coerce")
-            if pd.notna(x):
-                out[lbl] = float(x)
-    return out
-
-
-def _render_slcmj_view(sub: pd.DataFrame, date_col: str | None) -> None:
-    """SL CMJ: wybór dnia, potem karty L | P pogrupowane w fazy."""
-    from vald import testy_pdf as _tp
-    if not date_col or date_col not in sub.columns:
-        st.info("Brak dat w danych.")
-        return
-    d = sub.copy()
-    d["_day"] = pd.to_datetime(d[date_col], errors="coerce").dt.date
-    dni = sorted(d["_day"].dropna().unique().tolist(), reverse=True)
-    if not dni:
-        st.info("Brak danych.")
-        return
-    etyk = {x.strftime("%d.%m.%Y"): x for x in dni}
-    wybor = dni[0]
-    if len(dni) > 1:
-        lbl = st.pills("Dzień", options=list(etyk), default=list(etyk)[0],
-                       key="slj_day_pick", label_visibility="collapsed")
-        wybor = etyk.get(lbl or list(etyk)[0], dni[0])
-    day_rows = d[d["_day"] == wybor]
-    lewa, prawa = _slj_strona(day_rows, "Left"), _slj_strona(day_rows, "Right")
-    st.markdown(_tp.SCREEN_CSS, unsafe_allow_html=True)
-    st.markdown(f'<div class="tpdf">{_tp.legend(strefa=False, proste=True)}</div>',
-                unsafe_allow_html=True)
-    for faza, kolor in _SLJ_FAZY.items():
-        karty = [
-            _tp.lr_pair_card(lbl, lewa.get(lbl), prawa.get(lbl), unit,
-                             kierunek=(faza != "Strategia"))
-            for lbl, _c, unit, f in _SLJ_METRYKI if f == faza
-        ]
-        karty = [k for k in karty if k]
-        if not karty:
-            continue
-        st.markdown(
-            f"<div style='display:flex; align-items:center; gap:10px; margin:14px 0 10px;'>"
-            f"<span style='width:4px; height:20px; border-radius:99px; background:{kolor}; "
-            f"display:inline-block;'></span><span style='font-family:var(--aph-display); "
-            f"font-size:17px; letter-spacing:-0.01em; color:var(--aph-ink);'>{faza}</span></div>",
-            unsafe_allow_html=True,
-        )
-        klasa = "tgrid c4" if len(karty) == 4 else "tgrid"
-        st.markdown(f'<div class="tpdf"><div class="{klasa}">{"".join(karty)}</div></div>',
-                    unsafe_allow_html=True)
-
-
-def _render_test_view(
-    sub: pd.DataFrame,
-    test_type: str,
-    athlete_col: str | None,
-    date_col: str | None,
-    *,
-    splits: dict[str, pd.DataFrame] | None = None,
-) -> None:
-    if test_type == "UNKNOWN":
-        st.warning("Nierozpoznany typ testu — surowe dane:")
-        st.dataframe(sub, use_container_width=True)
-        return
-
-    # Wybór zawodnika obsłużony w _render — tu zawsze jedna osoba.
-    if sub.empty:
-        st.info("Brak danych po filtrze.")
-        return
-    if test_type == "SLJ":
-        _render_slcmj_view(sub, date_col)
-        return
-
-    # Parse dates (gdy są)
-    has_dates = bool(date_col and date_col in sub.columns and sub[date_col].notna().any())
-    if has_dates:
-        sub = sub.copy()
-        sub[date_col] = pd.to_datetime(sub[date_col], errors="coerce")
-        sub = sub.dropna(subset=[date_col]).sort_values(date_col)
-
-    # Lista sekcji — pokażemy WSZYSTKIE 3 (performance/strategy/asymmetry)
-    # nawet gdy puste (placeholder "Nie dotyczy tego testu") żeby zachować
-    # spójny layout strony między różnymi typami testów (CMJ/SJ/HOP).
-    available: list[tuple[str, list[tuple[MetricDef, str]]]] = []
-    for sec in ("performance", "strategy", "asymmetry"):
-        resolved = resolve_metrics(sub, test_type, section=sec)
-        available.append((sec, resolved))
-
-    # Jeśli ŻADNA sekcja nie ma metryk — nie ma sensu pokazywać widoku.
-    # Wyjątek: DJ, RSAIP, RSKIP mają puste METRICS z premedytacją (custom
-    # rendering bez standardowych MetricDef'ów), więc pokazujemy widok tak czy inaczej.
-    if test_type not in ("DJ", "RSAIP", "RSKIP") and not any(resolved for _, resolved in available):
-        st.warning("Brak dopasowanych metryk dla tego testu.")
-        return
-
-    athletes_in_data = (
-        sorted(sub[athlete_col].dropna().astype(str).unique().tolist())
-        if athlete_col and athlete_col in sub.columns else []
-    )
-    single_athlete = len(athletes_in_data) == 1
-
-    # Session pill (lewa) + stats row (prawa). NORMS button przeniesiony
-    # WYŻEJ — na poziomie tabs row (jeden globalny, po prawej tabs).
-    selected_row: pd.Series | None = None
-    selected_day = None
-    note_col = None
-    if has_dates and single_athlete:
-        # statystyki (testy, dni, zakres) są w Overview — tu tylko dzień,
-        # skok i notatka w jednym rzędzie (Filip 2026-10-25: za dużo tekstu)
-        pick_col, note_col, _rest = st.columns([1.15, 1.2, 1.65], vertical_alignment="center")
-        # Slot na rozwinięty panel pickera — FULL WIDTH, W FLOW (push-down).
-        # Wcześniej panel był absolute-overlayem w wąskiej kolumnie pilla
-        # i ZAKRYWAŁ karty Key metrics (Filip: "jedno najeżdża na drugie").
-        panel_slot = st.container(key=f"sp_panelslot_{test_type}")
-        with pick_col:
-            selected_row, selected_day = _render_trial_picker(
-                sub, test_type, athlete_col, date_col, panel_slot=panel_slot,
-            )
-    else:
-        # Brak dat / wielu zawodników → tylko summary line (bez session pickera)
-        if has_dates:
-            _render_summary_line(sub, athlete_col, date_col)
-        if len(sub) > 0:
-            selected_row = sub.iloc[-1]
-            if has_dates:
-                selected_day = sub[date_col].iloc[-1].date()
-
-    # Notatka coacha do testu z danego dnia (klikalna ⚙️ ikonka)
-    loaded_name = st.session_state.get("loaded_from_library") or (
-        athletes_in_data[0] if athletes_in_data else None
-    )
-    if note_col is not None:
-        with note_col:
-            _render_test_day_notes(loaded_name, selected_day, test_type)
-    else:
-        _render_test_day_notes(loaded_name, selected_day, test_type)
-
-    # Kluczowe kafelki — pokazują wartości z WYBRANEJ próby + delta vs poprzednia sesja
-    if has_dates and selected_row is not None:
-        _render_key_tiles_from_row(
-            selected_row, sub, test_type, athlete_col, date_col, selected_day,
-        )
-        st.markdown("")
-
-    # Single metric explorer (CMJ/SJ) — fullwidth chart z dowolną metryką z testu.
-    # Toggle Best jump / Mean of top 3. Picker na stronie nadpisuje best dla
-    # selected_day (w trybie Best jump).
-    if has_dates and test_type in ("CMJ", "SJ"):
-        _render_metric_explorer_tile(
-            sub, test_type, date_col,
-            selected_row=selected_row, selected_day=selected_day,
-        )
-        st.markdown("")
-
-    # Asymetria widoczna od razu pod główną metryką, w stylu PDF-ów „Testy” —
-    # trzy fazy (Ekscentryka / Koncentryka / Lądowanie) ze słupkami L/P.
-    # Wcześniej siedziała zwinięta w „Deep dive” (Filip 2026-10-25).
-    asym_resolved = next(
-        (resolved for sec, resolved in available if sec == "asymmetry"), [],
-    )
-    show_asym = test_type not in ("RSAIP", "RSKIP") and bool(asym_resolved)
-    if show_asym:
-        st.markdown(
-            "<div style='display:flex; align-items:baseline; gap:10px; "
-            "margin:18px 0 8px;'>"
-            "<div style='font-family:var(--aph-display); font-size:20px; "
-            "letter-spacing:-0.02em; color:var(--aph-ink);'>Asymetria</div>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-        _render_section_grid(
-            sub, "asymmetry", asym_resolved, athlete_col, date_col,
-            has_dates=has_dates, test_type=test_type,
-            selected_row=selected_row, selected_day=selected_day,
-        )
-        st.markdown("")
-
-    # Sekcje "dalsze" pokazujemy TYLKO gdy test ma zdefiniowane metryki
-    # w danej kategorii — puste expandery / "Nie dotyczy" to szum (Filip).
-    has_perf_strat = any(
-        resolved for sec, resolved in available if sec in ("performance", "strategy")
-    )
-
-    # ── DEEP DIVE — jedna zgrupowana sekcja zamiast luźnych szarych pasków.
-    # Kolejność wg wagi dla S&C: All metrics → Comparison table.
-    if has_perf_strat:
-        st.markdown(
-            "<div style='display:flex; align-items:baseline; gap:10px; "
-            "margin:22px 0 8px;'>"
-            "<div style='font-family:var(--aph-display); font-size:20px; "
-            "letter-spacing:-0.02em; color:var(--aph-ink);'>Deep dive</div>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
-
-    # przełączniki zamiast expanderów: zwinięty expander i tak liczył wykresy
-    # i tabele przy każdym kliknięciu — strona zamulała (Filip 2026-10-25)
-    if has_dates and has_perf_strat:
-        if st.toggle("All metrics · trend overview", key=f"dd_all_{test_type}"):
-            _render_key_metrics_timeline(sub, test_type, athlete_col, date_col)
-
-    if has_perf_strat or show_asym:
-        if st.toggle("Comparison table", key=f"dd_table_{test_type}"):
-            _render_comparison_table(sub, test_type, athlete_col, date_col)
+        sekcje = _normy_sekcje(splits)
+        if sekcje:
+            st.session_state["_profile_dialog_splits"] = _normy_proby(loaded_name, splits)
+            _athlete_profile_view_dialog(sekcje)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Notatki coacha do testu z konkretnego dnia (per athlete + day)
 # ─────────────────────────────────────────────────────────────────────────────
 
-@st.dialog("📝 Notatka do testu", width="medium")
-def _test_note_dialog(athlete: str, day, test_type: str) -> None:
-    """Modal do edycji notatki coacha dla testu z danego dnia.
-    Pusta notatka po zapisie = usunięcie wpisu."""
-    if not athlete or day is None:
-        st.info("Najpierw wybierz zawodnika i dzień testowy.")
-        return
-    day_label = day.strftime("%Y-%m-%d") if hasattr(day, "strftime") else str(day)[:10]
-    st.caption(f"**{athlete}** · {day_label}")
-    existing = get_test_note(athlete, day)
-    note = st.text_area(
-        "Treść notatki",
-        value=existing,
-        height=180,
-        key=f"dlg_test_note_{test_type}_{day_label}",
-    )
-    col_save, col_del, col_cancel = st.columns([2, 1, 1])
-    if col_save.button("💾 Zapisz", type="primary", use_container_width=True,
-                       key="dlg_test_note_save"):
+def _dni_testowe(splits: dict[str, pd.DataFrame]) -> list:
+    """Dni testowe osoby, najnowszy pierwszy (dzień jak w bibliotece)."""
+    return sorted({d for sub in splits.values() if "Date" in sub.columns
+                   for d in pd.to_datetime(sub["Date"], errors="coerce").dropna().dt.date}, reverse=True)
+
+
+@st.dialog("Notatka do dnia testowego", width="medium")
+def _test_note_dialog(athlete: str, splits: dict[str, pd.DataFrame]) -> None:
+    """Notatka coacha do dnia testowego; pusta po zapisie = usunięta."""
+    day = st.selectbox("Dzień", _dni_testowe(splits), format_func=lambda d: f"{d:%d.%m.%Y}",
+                       key="dlg_nota_dzien")
+    note = st.text_area("Notatka", value=get_test_note(athlete, day), height=160,
+                        key=f"dlg_nota_{day}")
+    if st.button("Zapisz", type="primary", use_container_width=True, key="dlg_nota_zapisz"):
         save_test_note(athlete, day, note)
         st.rerun()
-    if existing and col_del.button("🗑️ Usuń",
-                                    use_container_width=True,
-                                    key="dlg_test_note_delete"):
-        save_test_note(athlete, day, "")
-        st.rerun()
-    if col_cancel.button("Anuluj", use_container_width=True,
-                         key="dlg_test_note_cancel"):
-        st.rerun()
 
 
-def _render_test_day_notes(athlete: str | None, day, test_type: str) -> None:
-    """Pod pickerem dnia testowego — notatka coacha jako JEDEN klikalny
-    przycisk (cały wiersz otwiera edycję). Wcześniej: tekst + samotna ikonka
-    ⚙️ w osobnej kolumnie po prawej wyglądały jak dwa niepowiązane elementy."""
-    if not athlete or day is None:
+def _skasuj_testy(name: str, typ: str, dzien: str | None = None) -> int | None:
+    """Kasuje testy (jeden dzień albo cały typ) razem z CSV, z którego czyta import.
+    None: nic nie skasowane, powód jest na ekranie."""
+    try:
+        ile = delete_athlete_test_day(name, typ, dzien) if dzien else delete_athlete_test_type(name, typ)
+    except (ValueError, OSError) as e:
+        st.error(f"Nie usunąłem: {e}")
+        return None
+    _delete_athlete_csv(name)
+    return ile
+
+
+def _przywroc_dzien(name: str, typ: str, dzien: str) -> tuple[bool, str]:
+    """Skasowany dzień wczytuje się z pulli od nowa. Czego import nie oddał, zostaje na liście skasowanych."""
+    from vald import pt_dane
+    wpisy, log = unblacklist_test_day(name, typ, dzien), ""
+    try:
+        _, log = _run_pivot_and_import(name)
+    finally:
+        sa = pt_dane.id_testow(name)
+        brak = [w for w in wpisy if w["testId"] not in sa]
+        blacklist_tests(brak)
+    return not brak, log
+
+
+@st.dialog("Usuń dzień testowy", width="medium")
+def _usun_dzien_dialog(name: str, splits: dict[str, pd.DataFrame]) -> None:
+    """Usuwa z biblioteki jeden test z jednego dnia i przywraca skasowane. Pojedynczą próbę wyłącza „nie licz” na wykresie."""
+    def nazwa(t: str) -> str:
+        return TEST_LABELS.get(t, t).split(" — ")[0]
+
+    typy = [t for t in ENABLED_TEST_TYPES if t in splits and not splits[t].empty]
+    if typy:
+        k1, k2 = st.columns(2)
+        typ = k1.selectbox("Test", typy, format_func=nazwa, key="dlg_usun_typ")
+        day = k2.selectbox("Dzień", _dni_testowe({typ: splits[typ]}), format_func=lambda d: f"{d:%d.%m.%Y}",
+                           key=f"dlg_usun_dzien_{typ}")
+        if st.button(f"Usuń {nazwa(typ)} z {day:%d.%m.%Y}", type="primary",
+                     use_container_width=True, key="dlg_usun_tak"):
+            ile = _skasuj_testy(name, typ, day.isoformat())
+            if ile is not None:
+                dymek(f"Usunięto {day:%d.%m.%Y} ({ile} prób)", icon="✅")
+                st.rerun()
+    else:
+        st.info("Brak testów.")
+
+    try:
+        skasowane = get_deleted_test_days(name)
+    except ValueError as e:
+        st.error(f"Nie pokażę skasowanych: {e}")
         return
-    note = get_test_note(athlete, day)
-    day_label = day.strftime("%Y-%m-%d") if hasattr(day, "strftime") else str(day)[:10]
-    if note:
-        snippet = note if len(note) <= 60 else note[:57] + "…"
-        label = f"Notatka: {snippet}"
-    else:
-        label = "Dodaj notatkę"
-    if st.button(
-        label,
-        key=f"btn_test_note_{test_type}_{day_label}",
-    ):
-        _test_note_dialog(athlete, day, test_type)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Day + Trial picker — pozwala wybrać sesję testową i konkretną próbę
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _sp_click_row(inner_html: str, key: str) -> bool:
-    """Klikalny wiersz session-pickera: bogaty (wyrównany) HTML + niewidzialny
-    button-overlay rozciągnięty na cały wiersz. Zwraca True gdy kliknięto.
-    CSS (.aph-sp-rowmark) robi z buttona przezroczysty overlay na kontenerze."""
-    with st.container():
-        st.markdown(
-            f"<div class='aph-sp-rowwrap'>{inner_html}"
-            f"<span class='aph-sp-rowmark'></span></div>",
-            unsafe_allow_html=True,
-        )
-        return st.button(".", key=key, use_container_width=True)
-
-
-def _render_trial_picker(
-    sub: pd.DataFrame, test_type: str,
-    athlete_col: str | None, date_col: str,
-    panel_slot=None,
-) -> tuple[pd.Series | None, object]:
-    """Wybór dnia + serii + skoku. Domyślnie: ostatni dzień + najlepsza seria + peak skok.
-    Pickery schowane w expanderze; label expandera = aktualna selekcja (minimalistyczne).
-    Zwraca (selected_row, selected_day)."""
-    s = sub.copy()
-    s["_day"] = s[date_col].dt.date
-    days_sorted = sorted(s["_day"].unique().tolist(), reverse=True)
-    if not days_sorted:
-        return None, None
-
-    # ── Krok 1: rozwiąż wybrany DZIEŃ z session_state (lub default) ─────
-    day_key = f"selected_day_{test_type}"
-    if day_key not in st.session_state or st.session_state[day_key] not in days_sorted:
-        st.session_state[day_key] = days_sorted[0]
-    selected_day = st.session_state[day_key]
-
-    def _day_label(d) -> str:
-        # Czytelny format daty: "18 May 2026" + (opcjonalnie) skoki
-        try:
-            date_str = d.strftime("%-d %b %Y")
-        except Exception:
-            date_str = str(d)
-        day_rows = s[s["_day"] == d]
-        n_contacts = len(day_rows)
-        contact_w = (
-            "skok" if n_contacts == 1
-            else "skoki" if 2 <= n_contacts <= 4
-            else "skoków"
-        )
-        return f"{date_str}  ·  {n_contacts} {contact_w}"
-
-    # ── Krok 2: dla tego dnia — rozwiąż wybraną SERIĘ ───────────────────
-    day_trials = (
-        s[s["_day"] == selected_day].sort_values(date_col).reset_index(drop=True)
-    )
-    if day_trials.empty:
-        return None, selected_day
-
-    cmj_metrics = METRICS_BY_TEST.get(test_type, [])
-    # PRIMARY metric per test_type (CMJ:JH, SJ:JH, HOP:Best RSI, IMTP:Peak Force)
-    # Test izometryczny IMTP NIE ma JH/RSI — bez PRIMARY_METRIC_LABEL default
-    # spadłby na "pierwszy chronologicznie" (warm-up rep). Generic via primary label.
-    primary_label = PRIMARY_METRIC_LABEL.get(test_type, "Jump Height")
-    primary_def = next(
-        (m for m in cmj_metrics if m.label == primary_label and not m.asymmetry),
-        None,
-    )
-    primary_col = match_column(day_trials, primary_def) if primary_def else None
-    # Fallback: dla testów bez PRIMARY w MetricDef — spróbuj JH/RSI
-    if primary_col is None:
-        jh_def = next((m for m in cmj_metrics if "jump height" in " ".join(m.keywords).lower()), None)
-        mrsi_def = next((m for m in cmj_metrics if "rsi" in " ".join(m.keywords).lower()), None)
-        jh_col = match_column(day_trials, jh_def) if jh_def else None
-        mrsi_col = match_column(day_trials, mrsi_def) if mrsi_def else None
-    else:
-        jh_col = primary_col
-        mrsi_col = None
-
-    # Fallback 2: bezpośrednie szukanie kolumn gdy MetricDef lookup zwrócił None
-    # (DJ_METRICS/RSAIP_METRICS/RSKIP_METRICS = [] → brak match przez MetricDef)
-    # WAŻNE: pomijamy preagregowane kolumny "Best RSI..."/"Mean RSI..." (puste w
-    # per-rep tabeli) — chcemy per-rep RSI, np. "RSI (Flight Time/Contact Time)".
-    if jh_col is None and mrsi_col is None:
-        for _c in day_trials.columns:
-            _cl = _c.lower().strip()
-            if ("rsi" in _cl and ":" not in _c and "asym" not in _cl
-                    and " (l)" not in _cl and " (r)" not in _cl
-                    and not _cl.startswith("best") and not _cl.startswith("mean")
-                    and pd.to_numeric(day_trials[_c], errors="coerce").notna().any()):
-                mrsi_col = _c
-                break
-        if mrsi_col is None:
-            for _c in day_trials.columns:
-                _cl = _c.lower().strip()
-                if ("jump height" in _cl and "flight time" in _cl
-                        and ":" not in _c and "asym" not in _cl
-                        and "inches" not in _cl and " (l)" not in _cl and " (r)" not in _cl
-                        and pd.to_numeric(day_trials[_c], errors="coerce").notna().any()):
-                    jh_col = _c
-                    break
-        if jh_col is None and mrsi_col is None:
-            # Peak force fallback (IMTP/RSAIP/RSKIP bez MetricDef)
-            for _c in day_trials.columns:
-                _cl = _c.lower().strip()
-                if ("peak" in _cl and "force" in _cl and ":" not in _c
-                        and "asym" not in _cl and "/ bw" not in _cl
-                        and " (l)" not in _cl and " (r)" not in _cl
-                        and not _cl.startswith("best")
-                        and pd.to_numeric(day_trials[_c], errors="coerce").notna().any()):
-                    jh_col = _c
-                    break
-
-    # RSI-mod do WYŚWIETLENIA w tabeli skoków pickera (kolumna obok Jump Height),
-    # nawet gdy primary metric = Jump Height (CMJ). Nie zmienia logiki wyboru.
-    if mrsi_col is None:
-        rsi_def = next(
-            (m for m in cmj_metrics
-             if m.label == "RSI-mod" and not m.asymmetry), None,
-        )
-        if rsi_def is None:
-            rsi_def = next(
-                (m for m in cmj_metrics
-                 if "rsi" in m.label.lower() and "mod" in m.label.lower()
-                 and not m.asymmetry), None,
-            )
-        if rsi_def is not None:
-            _rc = match_column(day_trials, rsi_def)
-            if _rc and pd.to_numeric(day_trials[_rc], errors="coerce").notna().any():
-                mrsi_col = _rc
-
-    # ── HOP: test 10/5 — wybieramy SERIĘ (trial), nie pojedynczego hopa.
-    # Best hop = max PER-HOP RSI (Flight Time), nie agregat "Best RSI" serii
-    # (ten jest identyczny dla wszystkich hopów → picker pokazywał duplikaty).
-    hop_series_pick = (test_type == "HOP")
-    if hop_series_pick:
-        def _per_hop_col(needles, exclude):
-            for _c in day_trials.columns:
-                _cl = _c.lower().strip()
-                if (all(n in _cl for n in needles)
-                        and not any(e in _cl for e in exclude)
-                        and not _cl.startswith("best") and not _cl.startswith("mean")
-                        and ":" not in _c
-                        and pd.to_numeric(day_trials[_c], errors="coerce").notna().any()):
-                    return _c
-            return None
-        _hop_rsi = _per_hop_col(
-            ["rsi", "flight", "contact"], ["asym", "fatigue", " (l)", " (r)"],
-        )
-        _hop_jh = _per_hop_col(
-            ["jump height", "flight time"],
-            ["asym", "fatigue", "inches", "relative", "rfd", "force", "push",
-             " (l)", " (r)"],
-        )
-        if _hop_rsi is not None:
-            mrsi_col = _hop_rsi   # per-hop RSI (Flight Time) — kryterium best hopa
-        if _hop_jh is not None:
-            jh_col = _hop_jh      # per-hop Jump Height (Flight Time) — display
-
-    series_col = "TestId" if "TestId" in day_trials.columns else None
-    if series_col is None:
-        day_trials["_series"] = day_trials.index.astype(str)
-        series_col = "_series"
-
-    series_starts = (
-        day_trials.groupby(series_col)[date_col].min()
-        .sort_values().to_dict()
-    )
-    series_ids = list(series_starts.keys())
-
-    best_metric_col = jh_col if jh_col else mrsi_col
-    if hop_series_pick and mrsi_col is not None:
-        # HOP: best hop i best trial wg per-hop RSI (Flight Time), nie JH.
-        best_metric_col = mrsi_col
-    if best_metric_col is not None:
-        peaks = (
-            day_trials.groupby(series_col)[best_metric_col]
-            .apply(lambda g: pd.to_numeric(g, errors="coerce").max())
-        )
-        default_series_id = (
-            peaks.idxmax() if peaks.notna().any() else series_ids[0]
-        )
-    else:
-        default_series_id = series_ids[0]
-
-    series_key = f"selected_series_{test_type}_{selected_day.isoformat()}"
-    if (series_key not in st.session_state
-            or st.session_state[series_key] not in series_ids):
-        st.session_state[series_key] = default_series_id
-    chosen_series = st.session_state[series_key]
-
-    def format_series(sid: str) -> str:
-        grp = day_trials[day_trials[series_col] == sid]
-        n = len(grp)
-        skok_w = "skok" if n == 1 else "skoki" if 2 <= n <= 4 else "skoków"
-        idx = series_ids.index(sid) + 1
-        return f"seria {idx} ({n} {skok_w})"
-
-    # ── Krok 3: dla tej serii — rozwiąż wybraną PRÓBĘ ───────────────────
-    series_rows = day_trials[day_trials[series_col] == chosen_series].copy()
-    series_rows = series_rows.sort_values(date_col).reset_index(drop=True)
-
-    # Guard na SKOERCOWANEJ serii: raw .notna() przepuszcza object-dtype z
-    # sentinelami ('-', 'x') → to_numeric je zeruje (NaN) → idxmax()=NaN →
-    # int(NaN) rzuca ValueError. Coerce najpierw, potem sprawdź notna (jak w
-    # series-level default i pozostałych fallbackach).
-    prim_num = (
-        pd.to_numeric(series_rows[best_metric_col], errors="coerce")
-        if best_metric_col is not None else None
-    )
-    if prim_num is not None and prim_num.notna().any():
-        default_skok_idx = int(prim_num.idxmax())
-    else:
-        default_skok_idx = 0
-
-    skok_key = (
-        f"selected_skok_{test_type}_{selected_day.isoformat()}_{chosen_series}"
-    )
-    if (skok_key not in st.session_state
-            or st.session_state[skok_key] not in series_rows.index):
-        st.session_state[skok_key] = default_skok_idx
-    sel_skok_idx = st.session_state[skok_key]
-
-    def format_skok(i: int) -> str:
-        """Format: '#2 — 48,1 cm  🏆' (lub bez RSI dla SJ). Krótki, czytelny,
-        cyfra próby zawsze widoczna na początku."""
-        row = series_rows.loc[i]
-        # Pozycja w serii (1-based) — używamy positional integer index w
-        # `series_rows.index.get_loc` żeby zawsze pokazywać 1, 2, 3 ...
-        try:
-            pos = series_rows.index.get_loc(i) + 1
-        except KeyError:
-            pos = i + 1
-        is_best = (i == default_skok_idx and len(series_rows) > 1)
-        best_mark = "  🏆" if is_best else ""
-
-        parts: list[str] = []
-        if jh_col is not None:
-            v = pd.to_numeric(row.get(jh_col), errors="coerce")
-            if pd.notna(v):
-                parts.append(f"{_fmt_metric(v, 1).replace('.', ',')} cm")
-        if mrsi_col is not None:
-            v = pd.to_numeric(row.get(mrsi_col), errors="coerce")
-            if pd.notna(v):
-                parts.append(f"RSI {_fmt_metric(v, 2).replace('.', ',')}")
-        # DJ: wysokość spadania (Drop Height z VALD) — kluczowy kontekst,
-        # RSI z 30 cm i 40 cm nieporównywalne.
-        if test_type == "DJ":
-            hv = pd.to_numeric(row.get(DJ_DROP_HEIGHT_COL), errors="coerce")
-            if pd.notna(hv) and hv >= 5:
-                parts.append(f"⬇{int(round(hv))} cm")
-            elif pd.notna(hv):
-                parts.append("⬇? cm")
-        info = "  ·  ".join(parts)
-        if info:
-            return f"#{pos}  —  {info}{best_mark}"
-        return f"#{pos}{best_mark}"
-
-    # ── Krok 4: mockup-style label "11 May 2026 · 5 jumps · 14:02" ──
-    day_rows = s[s["_day"] == selected_day]
-    n_jumps_day = len(day_rows)
-    # krótko i po polsku: „16.10.2026 · skok 4 z 8” (Filip 2026-10-25: za dużo
-    # tekstu, brzydkie daty) — bez godziny i liczby testów
-    date_str = (selected_day.strftime("%d.%m.%Y") if hasattr(selected_day, "strftime")
-                else str(selected_day))
-    expander_label = date_str
-    if hop_series_pick:
-        try:
-            expander_label += f"  ·  próba {series_ids.index(chosen_series) + 1}"
-        except Exception:
-            pass
-    else:
-        # pozycja w WYBRANEJ serii, nie w całym dniu (przegląd 2026-10-25:
-        # „skok 4 z 8” mieszało serię z liczbą skoków dnia)
-        slowo = "próba" if test_type in ("RSAIP", "RSKIP", "IMTP") else "skok"
-        try:
-            if len(series_ids) > 1:
-                expander_label += f"  ·  seria {series_ids.index(chosen_series) + 1}"
-            expander_label += (f"  ·  {slowo} {series_rows.index.get_loc(sel_skok_idx) + 1}"
-                               f" z {len(series_rows)}")
-        except Exception:
-            expander_label += f"  ·  {n_jumps_day} prób"
-    # DJ: wysokości spadania użyte w tym dniu (np. "⬇ 30/40 cm")
-    if test_type == "DJ" and not day_rows.empty:
-        hs = _dj_height_series(day_rows).dropna().unique()
-        if len(hs):
-            hs_txt = "/".join(str(int(x)) for x in sorted(hs))
-            expander_label += f"  ·  ⬇ {hs_txt} cm"
-
-    # ── Kontrolowany popover zamiast st.expander ─────────────────────────
-    # st.expander nie da się zamknąć programowo → po kliknięciu skoku popover
-    # WISIAŁ nad kartami Key metrics ("wszystko się rozjeżdża" — Filip).
-    # Teraz: własny stan open/close; wybór skoku/Apply ZAMYKA panel.
-    sel_day_iso = (
-        selected_day.isoformat() if hasattr(selected_day, "isoformat")
-        else str(selected_day)
-    )
-    open_key = f"sp_open_{test_type}"
-    if (st.query_params.get("picker")
-            and not st.session_state.get("_qp_picker_consumed")):
-        st.session_state["_qp_picker_consumed"] = True
-        st.session_state[open_key] = True
-        try:
-            del st.query_params["picker"]
-        except Exception:
-            pass
-    is_open = bool(st.session_state.get(open_key, False))
-    if st.button(
-        ("▾" if is_open else "▸") + "  " + expander_label,
-        key=f"sp_toggle_{test_type}",
-        use_container_width=True,
-    ):
-        st.session_state[open_key] = not is_open
-        st.rerun()
-    if not is_open:
-        selected_row = series_rows.loc[sel_skok_idx]
-        return selected_row, selected_day
-    # Panel w przekazanym slocie (full-width, w flow — spycha treść w dół,
-    # niczego nie zakrywa). Fallback: inline, gdy caller nie dał slotu.
-    _panel_box = panel_slot if panel_slot is not None else st.container()
-    with _panel_box:
-        # Dynamiczny highlight wybranego dnia + skoku (CSS w ukrytym kontenerze)
-        st.markdown(
-            f"<style>"
-            f".st-key-sp_day_{test_type}_{sel_day_iso} button{{"
-            f"background:var(--aph-card)!important;"
-            f"border-left:3px solid var(--aph-accent)!important;}}"
-            f".st-key-sp_jump_{test_type}_{sel_day_iso}_{sel_skok_idx} button{{"
-            f"background:color-mix(in oklab,var(--aph-good) 10%,transparent)"
-            f"!important; border-color:color-mix(in oklab,var(--aph-good) 45%,transparent)!important;}}"
-            f".st-key-sp_trial_{test_type}_{sel_day_iso}_{chosen_series} button{{"
-            f"background:color-mix(in oklab,var(--aph-good) 10%,transparent)"
-            f"!important; border-color:color-mix(in oklab,var(--aph-good) 45%,transparent)!important;}}"
-            f"</style>",
-            unsafe_allow_html=True,
-        )
-        day_ui, jumps_ui = st.columns([1.05, 1.95], gap="medium")
-
-        # ── LEWA kolumna: dni testowe (data + n·czas + BEST skoku dnia) ──
-        # Wartość best per dzień: primary metrykę dnia (JH lub RSI) liczymy
-        # z tych samych kolumn co picker — czysto informacyjnie w wierszu.
-        best_val_col = jh_col if jh_col is not None else mrsi_col
-        best_val_unit = "cm" if jh_col is not None else ""
-        with day_ui:
-            for d in days_sorted:
-                drows = s[s["_day"] == d]
-                nd = len(drows)
-                d_iso = d.isoformat() if hasattr(d, "isoformat") else str(d)
-                d_date = (
-                    d.strftime("%d.%m.%Y") if hasattr(d, "strftime") else str(d)
-                )
-                is_sel = (d == selected_day)
-                # krótko, bez godziny (Filip 2026-10-25: za dużo tekstu)
-                sub_txt = (f"{nd} hop" + ("" if nd == 1 else "ów")) if test_type == "HOP" else (
-                    f"{nd} skok" + ("" if nd == 1 else "i" if 2 <= nd % 10 <= 4
-                                    and not 12 <= nd % 100 <= 14 else "ów"))
-                best_html = ""
-                if best_val_col is not None:
-                    bv = pd.to_numeric(drows.get(best_val_col), errors="coerce").max()
-                    if pd.notna(bv):
-                        bv_txt = _fmt_metric(bv, 1 if best_val_unit else 2).replace(".", ",")
-                        best_html = (
-                            f"<span class='aph-sp-day-best'>{bv_txt}"
-                            + (f"<span class='u'> {best_val_unit}</span>"
-                               if best_val_unit else "")
-                            + "</span>"
-                        )
-                html = (
-                    f"<div class='aph-sp-day{' sel' if is_sel else ''}'>"
-                    f"<div class='aph-sp-day-main'>"
-                    f"<div class='aph-sp-day-date'>{d_date}</div>"
-                    f"<div class='aph-sp-day-sub'>{sub_txt}</div></div>{best_html}</div>"
-                )
-                if _sp_click_row(html, key=f"sp_day_{test_type}_{d_iso}"):
-                    st.session_state[day_key] = d
-                    st.rerun()
-
-        # ── PRAWA kolumna: skoki/triale jako NATYWNE przyciski ──────────
-        # Zero overlay-hacków (nakładały się na siebie), zero nagłówków
-        # tabeli / stopki 'Main jump' / Apply — klik wybiera i zamyka.
-        with jumps_ui:
-            if hop_series_pick:
-                for ti, sid in enumerate(series_ids, start=1):
-                    srows = day_trials[day_trials[series_col] == sid]
-                    nh = len(srows)
-                    brsi_txt = "—"
-                    if mrsi_col is not None:
-                        brsi = pd.to_numeric(srows[mrsi_col], errors="coerce").max()
-                        if pd.notna(brsi):
-                            brsi_txt = _fmt_metric(brsi, 2).replace(".", ",")
-                    lbl = f"Próba {ti}  ·  RSI {brsi_txt}  ·  {nh} hopów"
-                    if st.button(
-                        lbl, key=f"sp_trial_{test_type}_{sel_day_iso}_{sid}",
-                        use_container_width=True,
-                    ):
-                        st.session_state[series_key] = sid
-                        st.session_state[open_key] = False   # wybór = zamknij
-                        st.rerun()
-            else:
-                # Seria selector tylko gdy dzień ma >1 serię
-                if len(series_ids) > 1:
-                    sc = st.columns(len(series_ids))
-                    for si, sid in enumerate(series_ids):
-                        with sc[si]:
-                            if st.button(
-                                f"Seria {si + 1}",
-                                key=f"sp_series_{test_type}_{sel_day_iso}_{sid}",
-                                use_container_width=True,
-                                type="primary" if sid == chosen_series else "secondary",
-                            ):
-                                st.session_state[series_key] = sid
-                                st.rerun()
-                def _row_num(row, col: str) -> float:
-                    v = pd.to_numeric(pd.Series([row.get(col)]), errors="coerce").iloc[0]
-                    return float(v) if pd.notna(v) else float("nan")
-
-                def _trial_label(row, jpos: int, is_sel: bool) -> str:
-                    """Wiersz próby per TYP TESTU — właściwa metryka i jednostka
-                    (wcześniej wszystko szło szablonem CMJ: RSAIP pokazywał
-                    Peak Force w N podpisany '… cm', RSI '—')."""
-                    try:
-                        t_txt = pd.to_datetime(row.get(date_col)).strftime("%H:%M")
-                    except Exception:
-                        t_txt = ""
-                    parts: list[str] = []
-                    if test_type in ("RSAIP", "RSKIP"):
-                        side_raw = str(row.get("TrialLimb") or "")
-                        side = "L" if side_raw.startswith("L") else (
-                            "R" if side_raw.startswith("R") else "·")
-                        pf = _row_num(row, "Peak Vertical Force")
-                        parts = [side, f"PF {_fmt_metric(pf, 0)} N" if pd.notna(pf) else "PF —"]
-                    elif test_type == "IMTP":
-                        pf = _row_num(row, "Peak Vertical Force")
-                        parts = [f"PF {_fmt_metric(pf, 0)} N" if pd.notna(pf) else "PF —"]
-                    elif test_type == "DJ":
-                        rsi_v = _row_num(row, mrsi_col) if mrsi_col else float("nan")
-                        jh_v = _row_num(row, "Jump Height (Flight Time)")
-                        hv = _row_num(row, DJ_DROP_HEIGHT_COL)
-                        if pd.notna(rsi_v):
-                            parts.append("RSI " + _fmt_metric(rsi_v, 2).replace(".", ","))
-                        if pd.notna(hv) and hv >= 5:
-                            parts.append(f"⬇{int(round(hv))} cm")
-                        if pd.notna(jh_v):
-                            parts.append(f"JH {_fmt_metric(jh_v, 1).replace('.', ',')} cm")
-                    elif test_type == "SJ":
-                        jh_v = _row_num(row, jh_col) if jh_col else float("nan")
-                        pp_v = _row_num(row, "Peak Power / BM [W/kg] ")
-                        if pd.notna(jh_v):
-                            parts.append(_fmt_metric(jh_v, 1).replace(".", ",") + " cm")
-                        if pd.notna(pp_v):
-                            parts.append(f"PP {_fmt_metric(pp_v, 1).replace('.', ',')} W/kg")
-                    else:  # CMJ
-                        if jh_col is not None:
-                            v = _row_num(row, jh_col)
-                            if pd.notna(v):
-                                parts.append(_fmt_metric(v, 1).replace(".", ",") + " cm")
-                        if mrsi_col is not None:
-                            rv = _row_num(row, mrsi_col)
-                            if pd.notna(rv):
-                                parts.append("RSI " + _fmt_metric(rv, 2).replace(".", ","))
-                    if not parts:
-                        parts = ["—"]
-                    core = " · ".join(parts)
-                    word = "Próba" if test_type in ("RSAIP", "RSKIP", "IMTP") else "Skok"
-                    tail = f" · {t_txt}" if t_txt and test_type in ("RSAIP", "RSKIP", "IMTP") else ""
-                    return f"{word} {jpos}  ·  {core}{tail}"
-
-                for jpos, jidx in enumerate(series_rows.index.tolist(), start=1):
-                    row = series_rows.loc[jidx]
-                    is_sel = (jidx == sel_skok_idx)
-                    if st.button(
-                        _trial_label(row, jpos, is_sel),
-                        key=f"sp_jump_{test_type}_{sel_day_iso}_{jidx}",
-                        use_container_width=True,
-                    ):
-                        st.session_state[skok_key] = jidx
-                        st.session_state[open_key] = False   # wybór = zamknij
-                        st.rerun()
-
-        # ── Akcje usuwania: pojedyncza próba / cała seria / cały dzień ──
-        # Resolve athlete name z sub (zawsze 1 osoba w widoku)
-        athlete_name = None
-        if athlete_col and athlete_col in sub.columns:
-            names = sub[athlete_col].dropna().astype(str).unique()
-            if len(names) >= 1:
-                athlete_name = " ".join(str(names[0]).split())
-
-        if athlete_name and selected_day is not None:
-            day_iso = selected_day.strftime("%Y-%m-%d") if hasattr(selected_day, "strftime") else str(selected_day)
-            day_rows_count = len(s[s["_day"] == selected_day])
-            series_rows_count = len(series_rows)
-            selected_row_for_del = series_rows.loc[sel_skok_idx]
-
-            st.markdown(
-                "<div style='border-top:1px solid var(--aph-line); "
-                "margin-top:14px; padding-top:10px;'></div>",
-                unsafe_allow_html=True,
-            )
-            st.markdown(
-                "<div style='font-family:var(--aph-mono); font-size:10px; "
-                "letter-spacing:0.14em; text-transform:uppercase; "
-                "color:var(--aph-mute); margin-bottom:6px;'>"
-                "Usuń z bazy</div>",
-                unsafe_allow_html=True,
-            )
-
-            # 3 przyciski obok siebie: próba | seria | dzień
-            btn_cols = st.columns(3, gap="small")
-
-            # ── 1. POJEDYNCZA PRÓBA ──────────────────────────────────────
-            try:
-                trial_ts = pd.to_datetime(
-                    selected_row_for_del.get(date_col), errors="coerce",
-                )
-            except Exception:
-                trial_ts = None
-            if trial_ts is not None and not pd.isna(trial_ts):
-                trial_iso = trial_ts.isoformat()
-                trial_short = trial_ts.strftime("%H:%M:%S")
-                trial_confirm_key = f"confirm_del_trial_{athlete_name}_{test_type}_{trial_iso}"
-                with btn_cols[0]:
-                    if st.session_state.get(trial_confirm_key):
-                        if st.button(
-                            "Potwierdź: usuń skok",
-                            use_container_width=True, type="primary",
-                            key=f"btn_confirm_trial_del_{test_type}_{trial_iso}",
-                        ):
-                            # Identyfikacja repa po (TestId/TrialId/Rep/TrialLimb)
-                            # — deterministyczne usunięcie JEDNEGO repa (kluczowe
-                            # dla DJ, gdzie repy dzielą identyczny Date timestamp).
-                            removed = delete_athlete_trial(
-                                athlete_name, trial_iso,
-                                test_id=selected_row_for_del.get("TestId"),
-                                trial_id=selected_row_for_del.get("TrialId"),
-                                rep=selected_row_for_del.get("Rep"),
-                                trial_limb=selected_row_for_del.get("TrialLimb"),
-                            )
-                            st.session_state.pop(trial_confirm_key, None)
-                            for k in ("data", "data_max", "data_avg"):
-                                st.session_state.pop(k, None)
-                            st.session_state.pop(skok_key, None)
-                            st.toast(
-                                f"Usunięto próbę {trial_short} ({removed})",
-                                icon="🗑️",
-                            )
-                            st.rerun()
-                    else:
-                        if st.button(
-                            "Skok",
-                            use_container_width=True,
-                            key=f"btn_trial_del_{test_type}_{trial_iso}",
-                            help=f"Usuń wybraną próbę {trial_short} z bazy",
-                        ):
-                            st.session_state[trial_confirm_key] = True
-                            st.rerun()
-
-            # ── 2. SERIA (TestId) ────────────────────────────────────────
-            test_id_str = str(chosen_series) if chosen_series else None
-            if test_id_str:
-                series_confirm_key = f"confirm_del_series_{athlete_name}_{test_type}_{test_id_str}"
-                series_idx_label = series_ids.index(chosen_series) + 1
-                with btn_cols[1]:
-                    if st.session_state.get(series_confirm_key):
-                        if st.button(
-                            f"Potwierdź: usuń serię {series_idx_label}",
-                            use_container_width=True, type="primary",
-                            key=f"btn_confirm_series_del_{test_type}_{test_id_str}",
-                        ):
-                            removed = delete_athlete_test_series(
-                                athlete_name, test_id_str,
-                            )
-                            st.session_state.pop(series_confirm_key, None)
-                            for k in ("data", "data_max", "data_avg"):
-                                st.session_state.pop(k, None)
-                            st.session_state.pop(series_key, None)
-                            st.session_state.pop(skok_key, None)
-                            st.toast(
-                                f"Usunięto serię {series_idx_label} "
-                                f"({removed} rep'ów)",
-                                icon="🗑️",
-                            )
-                            st.rerun()
-                    else:
-                        if st.button(
-                            f"Seria {series_idx_label}",
-                            use_container_width=True,
-                            key=f"btn_series_del_{test_type}_{test_id_str}",
-                            help=(
-                                f"Usuń całą serię {series_idx_label} "
-                                f"({series_rows_count} rep'ów) z bazy"
-                            ),
-                        ):
-                            st.session_state[series_confirm_key] = True
-                            st.rerun()
-
-            # ── 3. CAŁY DZIEŃ ────────────────────────────────────────────
-            day_confirm_key = f"confirm_del_session_{athlete_name}_{test_type}_{day_iso}"
-            with btn_cols[2]:
-                if st.session_state.get(day_confirm_key):
-                    if st.button(
-                        "Potwierdź: usuń dzień",
-                        use_container_width=True, type="primary",
-                        key=f"btn_confirm_session_del_{test_type}_{day_iso}",
-                    ):
-                        removed = delete_athlete_test_day(
-                            athlete_name, test_type, day_iso,
-                        )
-                        st.session_state.pop(day_confirm_key, None)
-                        for k in ("data", "data_max", "data_avg"):
-                            st.session_state.pop(k, None)
-                        st.session_state.pop(day_key, None)
-                        st.session_state.pop(series_key, None)
-                        st.session_state.pop(skok_key, None)
-                        st.toast(
-                            f"Usunięto dzień {day_iso} ({removed} rep'ów)",
-                            icon="🗑️",
-                        )
-                        st.rerun()
-                else:
-                    if st.button(
-                        "Cały dzień",
-                        use_container_width=True,
-                        key=f"btn_session_del_{test_type}_{day_iso}",
-                        help=(
-                            f"Usuń całą sesję {test_type} z {day_iso} "
-                            f"({day_rows_count} rep'ów)"
-                        ),
-                    ):
-                        st.session_state[day_confirm_key] = True
-                        st.rerun()
-
-            # Anuluj wszystkie pending confirms (jeden klik na "Anuluj")
-            any_confirm = any(
-                st.session_state.get(k) for k in (
-                    f"confirm_del_trial_{athlete_name}_{test_type}_{trial_iso}"
-                        if trial_ts is not None and not pd.isna(trial_ts) else None,
-                    f"confirm_del_series_{athlete_name}_{test_type}_{test_id_str}"
-                        if test_id_str else None,
-                    f"confirm_del_session_{athlete_name}_{test_type}_{day_iso}",
-                ) if k
-            )
-            if any_confirm:
-                if st.button(
-                    "✖ Anuluj usuwanie",
-                    key=f"btn_cancel_all_del_{test_type}_{day_iso}",
-                ):
-                    for k in list(st.session_state.keys()):
-                        if k.startswith(f"confirm_del_") and athlete_name in k:
-                            st.session_state.pop(k, None)
-                    st.rerun()
-
-    selected_row = series_rows.loc[sel_skok_idx]
-    return selected_row, selected_day
-
-
-def _best_row_for_day(
-    sub: pd.DataFrame, test_type: str, day, date_col: str | None,
-) -> "pd.Series | None":
-    """Najlepszy skok DANEGO DNIA (= max primary metric: CMJ JH, HOP RSI, SJ JH).
-    Zwraca pojedynczy row z którego można wziąć WSZYSTKIE metryki — spójne
-    wartości z jednego skoku, nie agregaty per metryka."""
-    if day is None or not date_col or date_col not in sub.columns:
-        return None
-    if pd.api.types.is_datetime64_any_dtype(sub[date_col]):
-        days = sub[date_col].dt.date
-    else:
-        days = pd.to_datetime(sub[date_col], errors="coerce").dt.date
-    day_rows = sub[days == day]
-    if day_rows.empty:
-        return None
-    primary_label = PRIMARY_METRIC_LABEL.get(test_type, "Jump Height")
-    all_metrics = METRICS_BY_TEST.get(test_type, [])
-    m_primary = next(
-        (x for x in all_metrics
-         if x.label == primary_label and not x.asymmetry),
-        None,
-    )
-    if m_primary is None:
-        return None
-    col = match_column(day_rows, m_primary)
-    if not col:
-        return None
-    vals = pd.to_numeric(day_rows[col], errors="coerce")
-    if vals.isna().all():
-        return None
-    idx = vals.idxmax() if m_primary.higher_better else vals.idxmin()
-    return day_rows.loc[idx]
-
-
-def _top_n_rows_by_primary(
-    sub: pd.DataFrame, test_type: str, day, date_col: str | None, n: int,
-) -> "pd.DataFrame":
-    """Top N skoków DANEGO DNIA wg primary metric (Jump Height dla CMJ/SJ,
-    Best RSI dla HOP). Zwraca DataFrame z N rows (lub mniej jeśli day ma <N skoków).
-    Te N rows dostarcza wartości dla mean top N — każda metryka brana
-    z TYCH SAMYCH rows (top 3 najwyższych jumps), nie top 3 per metryka osobno."""
-    if day is None or not date_col or date_col not in sub.columns:
-        return pd.DataFrame()
-    if pd.api.types.is_datetime64_any_dtype(sub[date_col]):
-        days = sub[date_col].dt.date
-    else:
-        days = pd.to_datetime(sub[date_col], errors="coerce").dt.date
-    day_rows = sub[days == day]
-    if day_rows.empty:
-        return pd.DataFrame()
-    primary_label = PRIMARY_METRIC_LABEL.get(test_type, "Jump Height")
-    all_metrics = METRICS_BY_TEST.get(test_type, [])
-    m_primary = next(
-        (x for x in all_metrics
-         if x.label == primary_label and not x.asymmetry),
-        None,
-    )
-    if m_primary is None:
-        return pd.DataFrame()
-    col = match_column(day_rows, m_primary)
-    if not col:
-        return pd.DataFrame()
-    vals = pd.to_numeric(day_rows[col], errors="coerce")
-    valid = day_rows.loc[vals.notna()].copy()
-    if valid.empty:
-        return pd.DataFrame()
-    if m_primary.higher_better:
-        top_idx = pd.to_numeric(valid[col], errors="coerce").nlargest(n).index
-    else:
-        top_idx = pd.to_numeric(valid[col], errors="coerce").nsmallest(n).index
-    return valid.loc[top_idx]
+    if skasowane:
+        st.caption("Skasowane")
+    for dzien, typ in skasowane:
+        kiedy = f"{pd.Timestamp(dzien):%d.%m.%Y}"
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown(f"{nazwa(typ)} · {kiedy}")
+            przywroc = st.button("Przywróć", key=f"dlg_przywroc_{typ}_{dzien}")
+        if przywroc:
+            with st.spinner("Przywracam…"):
+                wrocil, log = _przywroc_dzien(name, typ, dzien)
+            if wrocil:
+                dymek(f"Przywrócono {kiedy}", icon="✅")
+                st.rerun()
+            st.error("Nie udało się przywrócić.")
+            with st.expander("Log"):
+                st.code(log or "(brak outputu)", language="text")
 
 
 def _signed_asym_mean_per_day(
@@ -6889,236 +5382,6 @@ def _signed_asym_mean_per_day(
     per_day = d.groupby("_day")[mcol].mean().sort_index()
     per_day.index = pd.to_datetime(per_day.index)
     return per_day
-
-
-def _mean_value_in_rows(
-    rows: pd.DataFrame, m: MetricDef, mcol: str,
-) -> float:
-    """Mean wartość metryki z given rows (abs() dla asymmetry magnitude)."""
-    if rows.empty or mcol not in rows.columns:
-        return float("nan")
-    vals = pd.to_numeric(rows[mcol], errors="coerce")
-    if m.asymmetry:
-        vals = vals.abs()
-    vals = vals.dropna()
-    if vals.empty:
-        return float("nan")
-    return float(vals.mean())
-
-
-def _series_best_jump_per_day(
-    sub: pd.DataFrame, test_type: str, m: MetricDef, mcol: str,
-    date_col: str | None,
-) -> pd.Series:
-    """Wartość metryki z BEST JUMP (max primary) per dzień testowy.
-    Używane dla sparkline w Sekcji 1 (Selected jump) — pokazuje trend best skoku."""
-    if not date_col or date_col not in sub.columns:
-        return pd.Series(dtype=float)
-    if pd.api.types.is_datetime64_any_dtype(sub[date_col]):
-        days = sub[date_col].dt.date
-    else:
-        days = pd.to_datetime(sub[date_col], errors="coerce").dt.date
-    unique_days = sorted(set(d for d in days.dropna()))
-    result = {}
-    for day in unique_days:
-        best = _best_row_for_day(sub, test_type, day, date_col)
-        if best is None:
-            continue
-        v = pd.to_numeric(best.get(mcol), errors="coerce")
-        if pd.notna(v):
-            result[day] = abs(float(v)) if m.asymmetry else float(v)
-    if not result:
-        return pd.Series(dtype=float)
-    s = pd.Series(result)
-    s.index = pd.to_datetime(s.index)
-    return s
-
-
-def _series_top_n_mean_per_day(
-    sub: pd.DataFrame, test_type: str, m: MetricDef, mcol: str,
-    date_col: str | None, n: int,
-) -> pd.Series:
-    """Mean wartość metryki z top N rows (by primary) per dzień.
-    Używane dla sparkline w Sekcji 2 (Mean of top N) — trend mean top N day-over-day."""
-    if not date_col or date_col not in sub.columns:
-        return pd.Series(dtype=float)
-    if pd.api.types.is_datetime64_any_dtype(sub[date_col]):
-        days = sub[date_col].dt.date
-    else:
-        days = pd.to_datetime(sub[date_col], errors="coerce").dt.date
-    unique_days = sorted(set(d for d in days.dropna()))
-    result = {}
-    for day in unique_days:
-        top_rows = _top_n_rows_by_primary(sub, test_type, day, date_col, n)
-        v = _mean_value_in_rows(top_rows, m, mcol)
-        if pd.notna(v):
-            result[day] = float(v)
-    if not result:
-        return pd.Series(dtype=float)
-    s = pd.Series(result)
-    s.index = pd.to_datetime(s.index)
-    return s
-
-
-def _prev_day_best_row(
-    sub: pd.DataFrame, test_type: str, selected_day, date_col: str | None,
-) -> "pd.Series | None":
-    """Best row z dnia bezpośrednio poprzedzającego selected_day."""
-    if selected_day is None or not date_col or date_col not in sub.columns:
-        return None
-    if pd.api.types.is_datetime64_any_dtype(sub[date_col]):
-        days = sub[date_col].dt.date
-    else:
-        days = pd.to_datetime(sub[date_col], errors="coerce").dt.date
-    prev_days = sorted(set(d for d in days.dropna() if d < selected_day))
-    if not prev_days:
-        return None
-    return _best_row_for_day(sub, test_type, prev_days[-1], date_col)
-
-
-def _day_aggregate(
-    sub: pd.DataFrame, m: MetricDef, mcol: str, date_col: str | None, day,
-) -> float:
-    """Wartość metryki zaagregowana dla DANEGO DNIA — używana w kafelkach sekcji
-    Performance/Strategy/Asymmetry (jak Vald Summary CSV):
-      - performance → peak (max/min) ze wszystkich rep'ów dnia
-      - strategy + asymmetry → mean ze wszystkich rep'ów dnia
-    Bez doboru top N — surowa średnia wszystkich powtórzeń tego dnia."""
-    if day is None or not date_col or date_col not in sub.columns or mcol not in sub.columns:
-        return float("nan")
-    d = sub[[date_col, mcol]].copy()
-    d[mcol] = pd.to_numeric(d[mcol], errors="coerce")
-    if m.asymmetry:
-        d[mcol] = d[mcol].abs()
-    days = (
-        d[date_col].dt.date
-        if pd.api.types.is_datetime64_any_dtype(d[date_col])
-        else pd.to_datetime(d[date_col], errors="coerce").dt.date
-    )
-    vals = d.loc[days == day, mcol].dropna()
-    if vals.empty:
-        return float("nan")
-    if m.section == "performance":
-        return float(vals.max()) if m.higher_better else float(vals.min())
-    return float(vals.mean())
-
-
-def _prev_day_aggregate(
-    sub: pd.DataFrame, m: MetricDef, mcol: str, date_col: str | None, selected_day,
-) -> float:
-    """Wartość metryki z dnia BEZPOŚREDNIO POPRZEDZAJĄCEGO wybrany — analogicznie
-    do _day_aggregate (peak dla performance, mean dla strategy/asym)."""
-    if selected_day is None or not date_col or date_col not in sub.columns or mcol not in sub.columns:
-        return float("nan")
-    d = sub[[date_col, mcol]].copy()
-    d[mcol] = pd.to_numeric(d[mcol], errors="coerce")
-    if m.asymmetry:
-        d[mcol] = d[mcol].abs()
-    d["_day"] = (
-        d[date_col].dt.date
-        if pd.api.types.is_datetime64_any_dtype(d[date_col])
-        else pd.to_datetime(d[date_col], errors="coerce").dt.date
-    )
-    d = d.dropna(subset=["_day", mcol])
-    d = d[d["_day"] < selected_day]
-    if d.empty:
-        return float("nan")
-    if m.section == "performance":
-        agg_fn = "max" if m.higher_better else "min"
-    else:
-        agg_fn = "mean"
-    per_day = d.groupby("_day")[mcol].agg(agg_fn).sort_index()
-    return float(per_day.iloc[-1]) if not per_day.empty else float("nan")
-
-
-def _fmt_metric(v: float, decimals: int = 2) -> str:
-    """Wspólny format liczb metryk — używany w pickerach i kafelkach żeby
-    NIE było rozjazdu typu '31.6 cm' w pickerze vs '31.58 cm' w kafelku.
-    Spójny `.2f` z stripped trail-zeros: 31.5842 → '31.58', 30.0 → '30',
-    0.5778 → '0.58'. Dla wartości ≥1000 zaokrąglamy do całości."""
-    if pd.isna(v):
-        return "—"
-    if abs(v) >= 1000:
-        return f"{v:.0f}"
-    return f"{v:.{decimals}f}".rstrip("0").rstrip(".")
-
-
-def _row_value(row: pd.Series, m: MetricDef, mcol: str) -> float:
-    """Wyciągnij liczbową wartość z wybranego wiersza."""
-    if mcol not in row.index:
-        return float("nan")
-    try:
-        v = float(pd.to_numeric(row.get(mcol), errors="coerce"))
-    except (TypeError, ValueError):
-        return float("nan")
-    return v
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Linia podsumowania + Kluczowe kafelki (na samej górze, nad zakładkami sekcji)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _render_summary_line(
-    sub: pd.DataFrame, athlete_col: str | None, date_col: str,
-) -> None:
-    n_tests = len(sub)
-    total_reps = None
-    if "Reps" in sub.columns:
-        reps_num = pd.to_numeric(sub["Reps"], errors="coerce").dropna()
-        if not reps_num.empty:
-            total_reps = int(reps_num.sum())
-    days_count = (
-        sub[date_col].dt.date.nunique()
-        if pd.api.types.is_datetime64_any_dtype(sub[date_col]) else None
-    )
-    span_days = int((sub[date_col].max() - sub[date_col].min()).days) if pd.notna(sub[date_col].min()) else 0
-    last_test_dt = sub[date_col].max()
-    last_test_str = last_test_dt.strftime("%Y-%m-%d")
-    last_time = last_test_dt.strftime("%H:%M")
-    if last_time != "00:00":
-        last_test_str += f" {last_time}"
-
-    # Mockup-style: "Last test 2 days ago" relative time (English) + mixed case labels
-    def _humanize_en(ts) -> str:
-        if pd.isna(ts):
-            return "—"
-        delta = pd.Timestamp.now() - ts
-        secs = int(delta.total_seconds())
-        if secs < 60:
-            return "just now"
-        if secs < 3600:
-            m = secs // 60
-            return f"{m} min ago"
-        if secs < 86400:
-            h = secs // 3600
-            return f"{h}h ago"
-        d = secs // 86400
-        if d == 1:
-            return "yesterday"
-        if d < 30:
-            return f"{d} days ago"
-        months = d // 30
-        return f"{months} mo ago"
-
-    last_test_relative = _humanize_en(last_test_dt)
-
-    pills: list[tuple[str, str]] = [("Tests", str(n_tests))]
-    if days_count is not None:
-        pills.append(("Test days", str(days_count)))
-    pills.append(("Span", f"{span_days} days"))
-    pills.append(("Last test", last_test_relative))
-
-    html_pills = "".join(
-        f"<div class='stat-pill'>"
-        f"<span class='lbl'>{lbl}</span>"
-        f"<span class='num'>{num}</span>"
-        f"</div>"
-        for lbl, num in pills
-    )
-    st.markdown(
-        f"<div class='stat-pills'>{html_pills}</div>",
-        unsafe_allow_html=True,
-    )
 
 
 DJ_DROP_HEIGHT_COL = "Drop Height"
@@ -7151,589 +5414,6 @@ def _dj_height_groups(df: pd.DataFrame) -> list[tuple[object, pd.DataFrame]]:
     return groups
 
 
-# Meta-kolumny które IGNORUJEMY w metric explorerze (nie są metrykami).
-_METRIC_EXPLORER_EXCLUDE = {
-    "Name", "Date", "Test Type", "TestId", "Time", "Tags", "Reps",
-    "BW [KG]", "__saved_at__", "TrialLimb", "_day", "_pf",
-}
-
-
-def _format_metric_label(col: str) -> str:
-    """Krótka czysta nazwa metryki do selectbox: strip końcowe spacje,
-    nawiasy jednostek '[ms]' / '[cm]' / '[N/kg]' / '[m/s]' / '[W/kg]'.
-    'Jump Height (Imp-Mom) [cm] ' → 'Jump Height (Imp-Mom)'"""
-    s = col.strip()
-    # Usuń jednostkę w nawiasach kwadratowych na końcu
-    s = re.sub(r"\s*\[[^\]]+\]\s*$", "", s).strip()
-    return s
-
-
-def _render_metric_explorer_tile(
-    sub: pd.DataFrame, test_type: str, date_col: str,
-    selected_row: "pd.Series | None" = None,
-    selected_day=None,
-) -> None:
-    """Fullwidth kafelek: wybierz DOWOLNĄ metrykę z CMJ/SJ data → trend w czasie.
-    Toggle 2 trybów agregacji per dzień:
-      - 'Best jump' — wartość z REP O MAX JH tego dnia (spójna kinematyka).
-        Dla `selected_day` honor'ujemy `selected_row` (picker na stronie nadpisuje).
-      - 'Mean of top 3' — mean wartości selected metryki z 3 REPÓW O NAJW. JH dnia.
-    """
-    if not date_col or date_col not in sub.columns:
-        return
-
-    # Primary col (max po nim wybiera best jump per dzień)
-    primary_label = PRIMARY_METRIC_LABEL.get(test_type, "Jump Height")
-    label_to_def = {m.label: m for m in METRICS_BY_TEST.get(test_type, [])
-                    if not m.asymmetry}
-    primary_def = label_to_def.get(primary_label)
-    if not primary_def:
-        return
-    primary_col = match_column(sub, primary_def)
-    if not primary_col or primary_col not in sub.columns:
-        return
-
-    # Wszystkie kolumny numeryczne z sub — filtruj:
-    # - meta (Name, Date, TestId itd.)
-    # - asymetria '% (Asym)' (osobna sekcja)
-    # - side variants '(L)', '(R)' (mają main col)
-    # - ratio columns z ':' (rzadko sensowne jako standalone)
-    # - imperial 'in Inches' (duplikat cm)
-    candidate_cols: list[str] = []
-    for c in sub.columns:
-        if c in _METRIC_EXPLORER_EXCLUDE:
-            continue
-        cl = c.lower()
-        if "asym" in cl or "(l)" in cl or "(r)" in cl:
-            continue
-        if ":" in c or "in inches" in cl:
-            continue
-        # Musi być numeryczna i mieć przynajmniej 1 wartość
-        v = pd.to_numeric(sub[c], errors="coerce")
-        if v.notna().sum() == 0:
-            continue
-        candidate_cols.append(c)
-    if not candidate_cols:
-        return
-
-    # Sort alfabetycznie po czystej nazwie (bez jednostek), ale primary zawsze pierwsza
-    candidate_cols.sort(key=lambda c: _format_metric_label(c).lower())
-    if primary_col in candidate_cols:
-        candidate_cols.remove(primary_col)
-        candidate_cols.insert(0, primary_col)
-
-    # Pre-compute top idxs per dzień raz (działa dla każdej wybranej metryki).
-    d = sub.copy()
-    if pd.api.types.is_datetime64_any_dtype(d[date_col]):
-        d["_day"] = d[date_col].dt.date
-    else:
-        d["_day"] = pd.to_datetime(d[date_col], errors="coerce").dt.date
-    d = d.dropna(subset=["_day"])
-    d[primary_col] = pd.to_numeric(d[primary_col], errors="coerce")
-    d = d.dropna(subset=[primary_col])
-    if d.empty:
-        return
-    # Best idx per day + top 3 idxs per day
-    best_idx_per_day = d.groupby("_day")[primary_col].idxmax()
-    top3_idxs_per_day = (
-        d.groupby("_day")[primary_col]
-        .apply(lambda s: s.nlargest(3).index.tolist())
-    )
-    n_days = len(best_idx_per_day)
-    if n_days < 2:
-        return  # Trend bez sensu dla 1 dnia
-
-    # Szybkie przełączanie: kluczowe metryki jako przyciski, reszta w „Inne”
-    # (Filip 2026-10-25: „żebym mógł zobaczyć każdą metrykę i przeklikać”).
-    key_cols: list[tuple[str, str, MetricDef]] = []
-    for lbl in KEY_TILES.get(test_type, []):
-        m = label_to_def.get(lbl)
-        c = match_column(sub, m) if m else None
-        if c and c in candidate_cols:
-            key_cols.append((lbl, c, m))
-    INNE = "Inne"
-    AGG_BEST = "Best jump"
-    AGG_TOP3 = "Mean of top 3"
-
-    with st.container(key=f"explorer_{test_type}"):
-        top_l, top_r = st.columns([3.2, 1.1], vertical_alignment="center")
-        with top_l:
-            opcje = [k for k, _c, _m in key_cols] + [INNE]
-            wybor = st.pills(
-                "Metryka", options=opcje, default=opcje[0],
-                key=f"xpill_{test_type}", label_visibility="collapsed",
-            ) or opcje[0]
-        with top_r:
-            agg_mode = st.segmented_control(
-                "Tryb", options=[AGG_BEST, AGG_TOP3], default=AGG_BEST,
-                key=f"xagg_{test_type}", label_visibility="collapsed",
-            ) or AGG_BEST
-        m_def: MetricDef | None = None
-        if wybor == INNE or not key_cols:
-            chosen_col = st.selectbox(
-                "Metric",
-                options=candidate_cols,
-                index=0,
-                format_func=_format_metric_label,
-                key=f"single_metric_explorer_{test_type}",
-                label_visibility="collapsed",
-            )
-            m_def = next((m for _l, c, m in key_cols if c == chosen_col), None)
-        else:
-            _l, chosen_col, m_def = next(x for x in key_cols if x[0] == wybor)
-
-        # Buduj serię per dzień zgodnie z trybem
-        if agg_mode == AGG_BEST:
-            # Per dzień: wartość z best_idx (lub selected_row dla selected_day)
-            per_day_values: dict = {}
-            for day, bi in best_idx_per_day.items():
-                # Honor picker dla selected_day
-                if (selected_day is not None and selected_row is not None
-                        and day == selected_day):
-                    v = pd.to_numeric(selected_row.get(chosen_col), errors="coerce")
-                else:
-                    v = pd.to_numeric(d.loc[bi, chosen_col], errors="coerce")
-                if not pd.isna(v):
-                    per_day_values[day] = float(v)
-            chosen_vals = pd.Series(per_day_values).sort_index()
-        else:
-            # Mean top 3 per day
-            per_day_values = {}
-            for day, idxs in top3_idxs_per_day.items():
-                vals = pd.to_numeric(d.loc[idxs, chosen_col], errors="coerce").dropna()
-                if not vals.empty:
-                    per_day_values[day] = float(vals.mean())
-            chosen_vals = pd.Series(per_day_values).sort_index()
-
-        chosen_vals.index = pd.to_datetime(chosen_vals.index)
-        if chosen_vals.empty:
-            st.info("Brak wartości dla tej metryki.")
-            return
-
-        # Wartość + Δ % do poprzedniej sesji. Kolor tylko przy metrykach
-        # o znanym kierunku — explorer pozwala wybrać DOWOLNĄ kolumnę
-        # (wyżej ≠ lepiej przy CM Depth, Contraction Time; Filip 2026-09-04).
-        from vald import testy_pdf as _tp
-        latest_v = float(chosen_vals.iloc[-1])
-        prev_v = float(chosen_vals.iloc[-2]) if len(chosen_vals) >= 2 else float("nan")
-        kierunek = m_def is not None and not m_def.neutral_direction
-        pill = ""
-        if not pd.isna(prev_v) and prev_v != 0:
-            dp = (latest_v - prev_v) / abs(prev_v) * 100
-            tone = ""
-            if kierunek and abs(dp) >= 0.05:
-                tone = "up" if (dp > 0) == m_def.higher_better else "down"
-            arrow = "▲" if dp > 0 else ("▼" if dp < 0 else "")
-            pill = f'<span class="pill {tone}">{arrow} {_tp.num(abs(dp), 1)} %</span>'
-        nice_label = m_def.label if m_def else _format_metric_label(chosen_col)
-        unit_match = re.search(r"\[([^\]]+)\]", chosen_col)
-        m_unit = m_def.unit if m_def and m_def.unit else (unit_match.group(1) if unit_match else "")
-        vals = chosen_vals.tolist()
-        days = list(chosen_vals.index)
-        dec = _tp.auto_dec(vals)
-        ids = _tp._Ids()
-        neutral = not (kierunek and m_def.higher_better)
-        n = len(vals)
-        # szeroki wykres na komputer/tablet, osobny węższy na telefon (SVG
-        # skaluje tekst razem z wykresem — w 390 px byłby nieczytelny)
-        szeroki = _tp.chart(days, vals, dec, ids, w=900, h=215, pad_top=28,
-                            pad_bot=56 if n <= 14 else 34, delta_row=n <= 14,
-                            neutral=neutral, label_limit=14, date_limit=14)
-        waski = _tp.chart(days, vals, dec, ids, w=360, h=180, pad_top=24, pad_bot=34,
-                          delta_row=False, label_limit=6, date_limit=5)
-        st.markdown(
-            f'<div class="tpdf"><div class="xhead"><span class="ctitle">{nice_label}</span>'
-            f'<span class="big">{_fmt_pl(latest_v, _auto_decimals(latest_v))}</span>'
-            f'<span class="unit">{m_unit}</span>{pill}</div>'
-            f'<div class="xwide">{szeroki}</div><div class="xnarrow">{waski}</div></div>',
-            unsafe_allow_html=True,
-        )
-
-
-def _render_key_metrics_timeline(
-    sub: pd.DataFrame, test_type: str,
-    athlete_col: str | None, date_col: str,
-) -> None:
-    """Multi-line wykres metryk per DZIEŃ TESTOWY.
-    Toggle Performance/Strategy + opcjonalnie 1 metryka z listy (single big chart).
-
-    Agregacja per dzień zależy od sekcji metryki:
-      - performance → MAX (peak ever w tym dniu)
-      - strategy    → MEAN top N po primary metric
-      - asymmetry   → MEAN (typowa asymetria)
-    """
-    all_metrics = METRICS_BY_TEST.get(test_type, [])
-    # Filter asym żeby uniknąć pl_label clash (np. SJ "Concentric Peak Force" perf vs asym)
-    label_to_def = {m.label: m for m in all_metrics if not m.asymmetry}
-
-    # Przygotuj _day (tylko data, bez czasu) — będziemy grupować po niej
-    d = sub.copy()
-    if pd.api.types.is_datetime64_any_dtype(d[date_col]):
-        d["_day"] = d[date_col].dt.date
-    else:
-        d["_day"] = pd.to_datetime(d[date_col], errors="coerce").dt.date
-    d = d.dropna(subset=["_day"])
-    if d.empty:
-        return
-
-    n_days = d["_day"].nunique()
-    if n_days < 2:
-        st.caption("📈 Trend: min. 2 dni testów.")
-        return
-
-    # ── Sekcje dostępne dla tego test_type (z metrykami non-null) ──
-    def _section_has_data(sec: str) -> list[MetricDef]:
-        out = []
-        for m in all_metrics:
-            if m.section != sec or m.asymmetry:
-                continue
-            col = match_column(sub, m)
-            if not col:
-                continue
-            if pd.to_numeric(sub[col], errors="coerce").notna().any():
-                out.append(m)
-        return out
-
-    perf_metrics = _section_has_data("performance")
-    strat_metrics = _section_has_data("strategy")
-
-    available_sections = []
-    if perf_metrics:
-        available_sections.append(("Performance", "performance", perf_metrics))
-    if strat_metrics:
-        available_sections.append(("Strategy", "strategy", strat_metrics))
-
-    if not available_sections:
-        return
-
-    # ── Toggle Performance / Strategy (tylko gdy obie dostępne) ──
-    if len(available_sections) > 1:
-        section_labels = [s[0] for s in available_sections]
-        chosen_label = st.radio(
-            "Sekcja metryk",
-            options=section_labels,
-            horizontal=True,
-            label_visibility="collapsed",
-            key=f"overview_section_{test_type}",
-        )
-        chosen_section_tuple = next(
-            s for s in available_sections if s[0] == chosen_label
-        )
-    else:
-        chosen_section_tuple = available_sections[0]
-
-    _label, chosen_section, chosen_metrics = chosen_section_tuple
-
-    # ── Buduj serie dla wybranej sekcji ──
-    series_per_metric: dict[str, pd.Series] = {}
-    metric_defs: dict[str, MetricDef] = {}
-    for m in chosen_metrics:
-        col = match_column(sub, m)
-        if not col:
-            continue
-        per_day = _series_per_day(sub, m, col, date_col, test_type=test_type)
-        if per_day.empty:
-            continue
-        if m.section == "performance":
-            agg_tag = "peak/day"
-        elif m.section == "strategy":
-            n = STRATEGY_TOP_N_BY_TEST.get(test_type, 3)
-            agg_tag = f"mean top {n}/day"
-        else:
-            agg_tag = "avg/day"
-        labeled = f"{m.label} ({agg_tag})"
-        series_per_metric[labeled] = per_day
-        metric_defs[labeled] = m
-
-    if not series_per_metric:
-        return
-
-    # ── Selector: single metric z DOWOLNEJ sekcji (Performance + Strategy razem) ──
-    # Default = multi-line cała wybrana sekcja (z toggle wyżej). Selectbox pozwala
-    # przejść w tryb single big chart wybierając konkretną metrykę z całej listy.
-    OVERVIEW_KEY = "__overview__"
-    options = [OVERVIEW_KEY]
-    option_labels: dict[str, str] = {
-        OVERVIEW_KEY: f"📊 {_label} — overview (multi-line)"
-    }
-    # Wszystkie metryki performance + strategy (oba section'y) w 1 selectorze
-    for m in all_metrics:
-        if m.asymmetry:
-            continue
-        if m.section not in ("performance", "strategy"):
-            continue
-        col = match_column(sub, m)
-        if not col:
-            continue
-        if pd.to_numeric(sub[col], errors="coerce").notna().any():
-            options.append(m.label)
-            agg_tag = "peak/day" if m.section == "performance" else "avg/day"
-            section_tag = "⚡ PERF" if m.section == "performance" else "🧭 STRAT"
-            option_labels[m.label] = f"{section_tag}  ·  {m.label} ({agg_tag})"
-
-    chosen_key = st.selectbox(
-        "Click to view single metric",
-        options=options,
-        format_func=lambda k: option_labels.get(k, k),
-        key=f"main_chart_{test_type}",
-    )
-
-    if chosen_key == OVERVIEW_KEY:
-        fig = key_metrics_timeline_chart(series_per_metric, metric_defs)
-    else:
-        m = next((x for x in all_metrics if x.label == chosen_key), None)
-        if m is None:
-            return
-        mcol = match_column(sub, m)
-        if not mcol:
-            return
-
-        # Agreguj per dzień zgodnie z sekcją (performance MAX, strategy top N po JH, asym MEAN)
-        per_day = _series_per_day(sub, m, mcol, date_col, test_type=test_type)
-        if per_day.empty:
-            return
-
-        athlete_name = "—"
-        if athlete_col and athlete_col in sub.columns:
-            names = sub[athlete_col].dropna().astype(str)
-            if not names.empty:
-                athlete_name = names.iloc[0]
-
-        agg_df = pd.DataFrame({
-            date_col: per_day.index,
-            mcol: per_day.values,
-            (athlete_col or "__source__"): athlete_name,
-        })
-
-        fig = metric_trend_chart(
-            agg_df, m, mcol, athlete_col or "__source__", date_col,
-            side_col=None, all_athletes=[athlete_name], height=460,
-        )
-    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-
-def _render_dj_special_key_tiles(
-    dj_df: pd.DataFrame, date_col: str | None,
-    selected_day=None,
-) -> None:
-    """Mirror _render_hop_special_key_tiles dla DJ — TOP_N=3 + inna nazwa
-    kolumny RSI ('RSI (Flight Time/Contact Time)'). Pozostałe metryki (JH, CT)
-    mają te same nazwy co w HOP.
-    `selected_day` — dzień wybrany w session pickerze. Gdy podany, dane
-    są filtrowane do tego dnia (sekcja 'selected day'). Gdy None — all-time."""
-    RSI_COL = "RSI (Flight Time/Contact Time)"
-    JH_COL = "Jump Height (Flight Time)"
-    CT_COL = "Contact Time [ms] "
-    TOP_N = 3
-
-    # VALD DJ export ma Contact Time w SEKUNDACH (0.18s) zamiast ms jak nazwa
-    # kolumny sugeruje. HOP eksportuje w ms (207). Auto-detect na całym dj_df
-    # — żeby wszystkie późniejsze odczyty (best CT, mean CT z top_idx) były
-    # spójne w ms.
-    if CT_COL in dj_df.columns:
-        _ct_raw = pd.to_numeric(dj_df[CT_COL], errors="coerce")
-        if _ct_raw.notna().any() and _ct_raw.dropna().max() < 5:
-            dj_df = dj_df.copy()
-            dj_df[CT_COL] = _ct_raw * 1000
-
-    # Pełna historia (po CT fix) — do sparkline'ów trendu per wysokość,
-    # nawet gdy kafelki pokazują tylko wybrany dzień.
-    dj_all = dj_df
-
-    # Filtr do wybranego dnia (session picker) — gdy brak danych fallback na all
-    if selected_day is not None and date_col and date_col in dj_df.columns:
-        day_dates = pd.to_datetime(dj_df[date_col], errors="coerce").dt.date
-        day_mask = day_dates == selected_day
-        if day_mask.any():
-            dj_df = dj_df[day_mask].copy()
-        # else: brak danych dla wybranego dnia → zostań z full DF (edge case)
-
-    if pd.to_numeric(
-        dj_df.get(RSI_COL, pd.Series(dtype=float)), errors="coerce",
-    ).isna().all():
-        st.info("Brak danych RSI dla Drop Jump.")
-        return
-
-    def _tile_html(
-        *, primary: bool, label: str, value: float, date_str: str,
-        sub_rows: list[tuple[str, str]], note: str,
-        spark_y: list[float], spark_x: list,
-    ) -> str:
-        # Karta jasna (także primary) — ciemny tekst zawsze, żeby był czytelny.
-        text_main = "#0E0E10"
-        text_mute = "#5E5E64"
-        text_label = "#5E5E64"
-        border_col = "rgba(14,14,16,0.08)"
-        spark_color = "#0E0E10"
-        value_size = 52 if primary else 48
-        card_class = "aph-v2-kpi-card primary" if primary else "aph-v2-kpi-card"
-        date_html = (
-            f"<span style='font-size:11px; color:{text_mute} !important; "
-            f"font-family: var(--aph-mono); letter-spacing:0; "
-            f"text-transform:none; margin-left:auto;'>📅 {date_str}</span>"
-            if date_str else ""
-        )
-        note_html = (
-            f"<div style='font-size:10px; color:{text_mute} !important; "
-            f"font-family: var(--aph-mono); letter-spacing:0.08em; "
-            f"margin:-2px 0 4px 0;'>{note}</div>"
-            if note else ""
-        )
-        sub_html = "".join(
-            f"<div style='display:flex; justify-content:space-between; "
-            f"align-items:baseline; font-size:13px; "
-            f"padding:6px 0; border-top:1px solid {border_col};'>"
-            f"<span style='color:{text_label} !important; "
-            f"font-family: var(--aph-text); font-size:11.5px;'>{lbl}</span>"
-            f"<span style='font-weight:700; color:{text_main} !important; "
-            f"font-variant-numeric:tabular-nums;'>{val}</span>"
-            f"</div>"
-            for lbl, val in sub_rows
-        )
-        sparkline_html = ""
-        if spark_y and len(spark_y) >= 1:
-            sparkline_html = _inline_sparkline_svg(
-                spark_y, color=spark_color, fill_alpha=0.20 if primary else 0.14,
-                h=42, dates=spark_x, unit="",
-            )
-            sparkline_html = (
-                f"<div style='margin:8px 0 4px 0;'>{sparkline_html}</div>"
-            )
-        return (
-            f'<article class="{card_class}" style="min-height: 260px;">'
-            f'  <div class="aph-v2-kpi-header" style="display:flex; align-items:baseline; gap:6px;">'
-            f'    <span class="aph-v2-kpi-label" style="color:{text_label} !important;">{label}</span>'
-            f'    {date_html}'
-            f'  </div>'
-            f'  {note_html}'
-            f'  <div class="aph-v2-kpi-value-row">'
-            f'    <span class="aph-v2-kpi-value" style="font-size:{value_size}px; color:{text_main} !important;">{_fmt_pl(value, 2)}</span>'
-            f'  </div>'
-            f'  {sparkline_html}'
-            f'  <div style="margin-top:4px;">{sub_html}</div>'
-            f'</article>'
-        )
-
-    # ── Sekcja per WYSOKOŚĆ SPADANIA (Drop Height z VALD) ───────────────
-    # RSI z 30 cm vs 40 cm = inne zadania motoryczne — liczone i pokazywane
-    # osobno. Sparkline = trend TEJ wysokości w czasie (z pełnej historii).
-    height_all = _dj_height_series(dj_all)
-    for hv, sub in _dj_height_groups(dj_df):
-        rsi_vals = pd.to_numeric(sub.get(RSI_COL, pd.Series(dtype=float)), errors="coerce")
-        jh_vals = pd.to_numeric(sub.get(JH_COL, pd.Series(dtype=float)), errors="coerce")
-        ct_vals = pd.to_numeric(sub.get(CT_COL, pd.Series(dtype=float)), errors="coerce")
-        if rsi_vals.isna().all():
-            continue
-        h_lbl = _dj_height_label(hv)
-
-        # Best rep tej wysokości (w wybranym dniu)
-        best_idx = rsi_vals.idxmax()
-        best_rsi = float(rsi_vals.loc[best_idx])
-        best_jh = (
-            float(jh_vals.loc[best_idx])
-            if best_idx in jh_vals.index and pd.notna(jh_vals.loc[best_idx]) else None
-        )
-        best_ct = (
-            float(ct_vals.loc[best_idx])
-            if best_idx in ct_vals.index and pd.notna(ct_vals.loc[best_idx]) else None
-        )
-        best_date_str = ""
-        if date_col and date_col in sub.columns:
-            ts = pd.to_datetime(sub.loc[best_idx, date_col], errors="coerce")
-            if not pd.isna(ts):
-                best_date_str = ts.strftime("%-d %b · %H:%M")
-
-        # Mean RSI top 3 tej wysokości (w wybranym dniu)
-        mean_rsi = mean_jh = mean_ct = None
-        n_top = n_total = 0
-        rsi_clean = rsi_vals.dropna()
-        if not rsi_clean.empty:
-            top_idx = rsi_clean.sort_values(ascending=False).head(TOP_N).index
-            jh_g = pd.to_numeric(sub.loc[top_idx].get(JH_COL), errors="coerce")
-            ct_g = pd.to_numeric(sub.loc[top_idx].get(CT_COL), errors="coerce")
-            mean_rsi = float(rsi_clean.loc[top_idx].mean())
-            mean_jh = float(jh_g.mean()) if jh_g.notna().any() else None
-            mean_ct = float(ct_g.mean()) if ct_g.notna().any() else None
-            n_top, n_total = int(len(top_idx)), int(len(rsi_clean))
-
-        # Sparkline'y: trend per dzień Z PEŁNEJ HISTORII tej wysokości
-        best_spark_y: list[float] = []
-        best_spark_x: list = []
-        mean_spark_y: list[float] = []
-        mean_spark_x: list = []
-        if date_col and date_col in dj_all.columns:
-            if pd.isna(hv):
-                hist = dj_all[height_all.isna()]
-            else:
-                hist = dj_all[height_all == hv]
-            d = hist[[date_col, RSI_COL]].copy() if RSI_COL in hist.columns else pd.DataFrame()
-            if not d.empty:
-                d[RSI_COL] = pd.to_numeric(d[RSI_COL], errors="coerce")
-                d["_day"] = pd.to_datetime(d[date_col], errors="coerce").dt.date
-                d = d.dropna(subset=["_day", RSI_COL])
-                if not d.empty:
-                    best_per_day = d.groupby("_day")[RSI_COL].max().sort_index()
-                    best_spark_y = best_per_day.tolist()
-                    best_spark_x = list(best_per_day.index)
-                    mean_per_day = (
-                        d.groupby("_day")[RSI_COL]
-                        .apply(lambda s: s.nlargest(TOP_N).mean()).sort_index()
-                    )
-                    mean_spark_y = mean_per_day.tolist()
-                    mean_spark_x = list(mean_per_day.index)
-
-        # Nagłówek grupy wysokości
-        st.markdown(
-            f"<div style='display:inline-flex; align-items:center; gap:6px; "
-            f"font-family:var(--aph-mono); font-size:11px; font-weight:700; "
-            f"letter-spacing:0.12em; text-transform:uppercase; "
-            f"color:var(--aph-ink); background:var(--aph-card); "
-            f"border:1px solid var(--aph-line); border-radius:99px; "
-            f"padding:4px 14px; margin:6px 0 8px;'>"
-            f"⬇ drop z {h_lbl}"
-            f"<span style='font-weight:400; color:var(--aph-mute); "
-            f"text-transform:none; letter-spacing:0;'>· {n_total} "
-            f"skok(ów) w dniu</span></div>",
-            unsafe_allow_html=True,
-        )
-
-        best_sub: list[tuple[str, str]] = []
-        if best_jh is not None:
-            best_sub.append(("Jump Height", f"{best_jh:.1f} cm"))
-        if best_ct is not None:
-            best_sub.append(("Contact Time", f"{best_ct:.0f} ms"))
-        best_html = _tile_html(
-            primary=True, label=f"Best RSI · {h_lbl}", value=best_rsi,
-            date_str=best_date_str, sub_rows=best_sub, note="",
-            spark_y=best_spark_y, spark_x=best_spark_x,
-        )
-
-        if mean_rsi is not None and n_total > 1:
-            mean_sub: list[tuple[str, str]] = []
-            if mean_jh is not None:
-                mean_sub.append(("Mean Jump Height", f"{mean_jh:.1f} cm"))
-            if mean_ct is not None:
-                mean_sub.append(("Mean Contact Time", f"{mean_ct:.0f} ms"))
-            mean_html = _tile_html(
-                primary=False, label=f"Mean RSI · {h_lbl}", value=mean_rsi,
-                date_str="", sub_rows=mean_sub, note=f"top {n_top}/{n_total} rep",
-                spark_y=mean_spark_y, spark_x=mean_spark_x,
-            )
-        else:
-            mean_html = (
-                '<article class="aph-v2-kpi-card" style="min-height:260px; '
-                'display:flex; align-items:center; justify-content:center; '
-                'color:var(--aph-mute); font-style:italic;">'
-                '1 skok w dniu — brak Mean RSI</article>'
-            )
-
-        c1, c2 = st.columns([1, 1], gap="small")
-        with c1:
-            st.markdown(best_html, unsafe_allow_html=True)
-        with c2:
-            st.markdown(mean_html, unsafe_allow_html=True)
-
-
 # Metryki RSAIP — te same co IMTP performance, ale każda pokazywana per noga
 # (L|R obok siebie). Format: (col_name, label, unit, decimals)
 RSAIP_TILE_METRICS: list[tuple[str, str, str, int]] = [
@@ -7744,1242 +5424,6 @@ RSAIP_TILE_METRICS: list[tuple[str, str, str, int]] = [
     ("RFD - 100ms",               "RFD @ 100ms",         "N/s",   0),
     ("RFD - 200ms",               "RFD @ 200ms",         "N/s",   0),
 ]
-
-
-def _render_rsaip_key_tiles(
-    rsaip_df: pd.DataFrame, date_col: str | None,
-    test_type: str = "RSAIP",
-    selected_day=None,
-) -> None:
-    """Kafelki testu unilateralnego (RSAIP/RSKIP) — best execution per noga.
-    Peak section: rep o max Peak Force per noga → wszystkie metryki z TEGO REPA.
-    Top 3 mean: 3 reps o najwyższym Peak Force per noga → mean wszystkich
-    metryk z tych 3 rep'ów. Standard S&C (Comfort 2019, Beckham 2018) —
-    spójna kinematyka jednego pull'u zamiast 'best peaks per metryka'.
-    `test_type` używany TYLKO do unique selectbox keys (RSAIP vs RSKIP w
-    osobnych tabach nie kolidują).
-    `selected_day` — dzień wybrany w session pickerze (date object). Gdy None,
-    fallback na najnowszy dzień w danych."""
-    if "TrialLimb" not in rsaip_df.columns or rsaip_df["TrialLimb"].isna().all():
-        st.warning("Brak informacji o nogowości (TrialLimb) — re-pivot wymagany.")
-        return
-
-    # Filtr do wybranego (lub najnowszego) dnia testowego
-    has_dates = bool(date_col and date_col in rsaip_df.columns)
-    if has_dates:
-        d_dates = pd.to_datetime(rsaip_df[date_col], errors="coerce")
-        if selected_day is not None:
-            # Użyj dnia z session pickera
-            day_mask = d_dates.dt.date == selected_day
-            # Jeśli wybrany dzień nie ma danych (np. stary state) — fallback na latest
-            if not day_mask.any():
-                selected_day = d_dates.dt.date.dropna().max()
-                day_mask = d_dates.dt.date == selected_day
-        else:
-            selected_day = d_dates.dt.date.dropna().max()
-            day_mask = d_dates.dt.date == selected_day
-        day_df = rsaip_df[day_mask]
-        date_str = selected_day.strftime("%Y-%m-%d") if selected_day else ""
-    else:
-        day_df = rsaip_df
-        date_str = ""
-
-    # Pre-compute best rep + top 3 rows per noga (po Peak Force).
-    # Wszystkie metryki potem pociągniemy Z TYCH SAMYCH WIERSZY (spójna kinematyka).
-    PRIMARY = "Peak Vertical Force"
-    sides: dict[str, dict | None] = {}
-    for side in ("Left", "Right"):
-        s = day_df[day_df["TrialLimb"] == side]
-        if s.empty or PRIMARY not in s.columns:
-            sides[side] = None
-            continue
-        pf = pd.to_numeric(s[PRIMARY], errors="coerce")
-        if pf.isna().all():
-            sides[side] = None
-            continue
-        s_sorted = s.assign(_pf=pf).dropna(subset=["_pf"]).sort_values(
-            "_pf", ascending=False,
-        ).reset_index(drop=True)
-        sides[side] = {
-            "all_rows":  s_sorted,           # wszystkie reps sortowane po PF desc
-            "top3_rows": s_sorted.head(3),   # zawsze top 3 po Peak Force
-            "n_total":   len(s_sorted),
-            # best_row ustawimy poniżej po selectboxie (default = idx 0 = max PF)
-        }
-
-    st.markdown(
-        f"""
-        <div class="aph-v2-kpi-section-head">
-          <div class="aph-v2-kpi-section-title">Key metrics — best execution ({date_str})</div>
-        </div>
-        <div style="font-family:var(--aph-text); font-size:12.5px;
-                    color:var(--aph-mute); margin:-8px 0 14px 0;">
-          Domyślnie: rep o najwyższym Peak Force per noga — zmień próbę L/R
-          poniżej. Top 3 mean rozwiniesz w kafelku.
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # ── Pickery rep'ów L i R (osobne selectboxy obok siebie) ────────────
-    # Default = idx 0 (max Peak Force). User może wybrać inny rep — wtedy
-    # WSZYSTKIE metryki w kafelkach dla tej nogi pociągnie z wybranego rep'a.
-    SIDE_L_COLOR = "#4d8fd1"
-    SIDE_R_COLOR = "#e58c3a"
-    pick_cols = st.columns(2, gap="small")
-    for pick_col, side, side_color in [
-        (pick_cols[0], "Left",  SIDE_L_COLOR),
-        (pick_cols[1], "Right", SIDE_R_COLOR),
-    ]:
-        with pick_col:
-            s_info = sides.get(side)
-            if s_info is None:
-                st.markdown(
-                    f"<div style='font-family:var(--aph-mono); font-size:11px; "
-                    f"color:var(--aph-mute); padding:8px 0;'>"
-                    f"{side[0]} · brak rep'ów</div>",
-                    unsafe_allow_html=True,
-                )
-                sides[side] = None
-                continue
-            all_rows = s_info["all_rows"]
-
-            # Lista opcji: indeksy (0..N-1), sortowane po PF desc (0 = best)
-            options = list(range(len(all_rows)))
-
-            def _fmt_rep(i, _rows=all_rows, _date_col=date_col) -> str:
-                """np. '#1 — 3153 N · 10:53:15  🏆'"""
-                r = _rows.iloc[i]
-                pf_v = float(r["_pf"])
-                t_str = ""
-                if _date_col and _date_col in r.index:
-                    ts = pd.to_datetime(r[_date_col], errors="coerce")
-                    if not pd.isna(ts):
-                        t_str = ts.strftime("%H:%M:%S")
-                trophy = "  🏆" if i == 0 else ""
-                return f"#{i+1} — {pf_v:.0f} N · {t_str}{trophy}"
-
-            key = f"unilateral_pick_{test_type}_{side}_{date_str}"
-            chosen_idx = st.selectbox(
-                f"🦵 {side[0]} · wybierz próbę",
-                options=options,
-                format_func=_fmt_rep,
-                key=key,
-                disabled=len(options) == 1,
-            )
-            sides[side]["best_row"] = all_rows.iloc[chosen_idx]
-
-    st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
-
-    # Render 2 kafelki w rzędzie
-    n_cols = 2
-    rows = -(-len(RSAIP_TILE_METRICS) // n_cols)
-    for r in range(rows):
-        cols = st.columns(n_cols, gap="small")
-        for c in range(n_cols):
-            idx = r * n_cols + c
-            if idx >= len(RSAIP_TILE_METRICS):
-                continue
-            col_name, label, unit, decimals = RSAIP_TILE_METRICS[idx]
-            with cols[c]:
-                _render_rsaip_lr_tile(sides, col_name, label, unit, decimals)
-
-
-def _render_rsaip_lr_tile(
-    sides: dict[str, dict | None], col_name: str, label: str,
-    unit: str, decimals: int,
-) -> None:
-    """Pojedynczy kafelek RSAIP: peak section (wartości Z REPA O MAX PEAK FORCE)
-    + rozwijany <details> "Top 3 mean" (mean Z 3 REPÓW O NAJW. PEAK FORCE).
-    Spójna kinematyka — wszystkie metryki pochodzą z tych samych wybranych
-    wierszy (best execution standard S&C: Comfort 2019, Beckham 2018)."""
-    # Pull values from pre-computed best_row/top3_rows per noga
-    def _peak(side: str) -> tuple[float | None, int]:
-        s = sides.get(side)
-        if s is None:
-            return None, 0
-        v = pd.to_numeric(s["best_row"].get(col_name), errors="coerce")
-        return (float(v) if not pd.isna(v) else None), s["n_total"]
-
-    def _top3(side: str) -> tuple[float | None, int]:
-        s = sides.get(side)
-        if s is None:
-            return None, 0
-        vals = pd.to_numeric(s["top3_rows"][col_name], errors="coerce").dropna() \
-            if col_name in s["top3_rows"].columns else pd.Series(dtype=float)
-        return (float(vals.mean()) if not vals.empty else None), len(s["top3_rows"])
-
-    l_peak, n_l = _peak("Left")
-    r_peak, n_r = _peak("Right")
-    l_top3, n_l_top = _top3("Left")
-    r_top3, n_r_top = _top3("Right")
-
-    # Jeśli metryka nie ma kolumny — placeholder
-    if (l_peak is None and r_peak is None
-            and not any(s and col_name in s["top3_rows"].columns for s in sides.values() if s)):
-        st.markdown(
-            f"<article class='aph-v2-kpi-card' style='min-height:170px;'>"
-            f"<div class='aph-v2-kpi-header'><span class='aph-v2-kpi-label'>{label}</span></div>"
-            f"<div style='color:var(--aph-mute); font-style:italic; font-size:13px; padding:12px 0;'>"
-            f"Brak metryki w danych</div></article>",
-            unsafe_allow_html=True,
-        )
-        return
-
-    def _fmt(v: float | None) -> str:
-        if v is None or pd.isna(v):
-            return "—"
-        return _fmt_pl(v, decimals)
-
-    SIDE_L = "#3B6FB0"   # steel blue — spójnie z viz.py (Slate)
-    SIDE_R = "#E08A2B"   # amber
-
-    def _lr_bars_html(l: float | None, r: float | None, h: int = 64) -> str:
-        """Kolumnowy mini-wykres L vs R MIĘDZY boxami wartości. Skala
-        WZMACNIA różnicę procentową (surowa proporcja przy 16% asym dawała
-        wizualnie niemal równe słupki): silniejsza strona = 100%, słabsza
-        = 100% − min(|asym|,30)/30 · 70 (15% asym → ~65%, ≥30% → 30%).
-        Nad słabszym słupkiem różnica w % — od razu widać ILE brakuje."""
-        if l is None and r is None:
-            return ""
-        lv = max(float(l), 0.0) if l is not None and not pd.isna(l) else 0.0
-        rv = max(float(r), 0.0) if r is not None and not pd.isna(r) else 0.0
-        base = max(lv, rv)
-        if base <= 0:
-            return ""
-        asym = (rv - lv) / base * 100.0          # + = R silniejsza
-        weak_pct = 100.0 - min(abs(asym), 30.0) / 30.0 * 70.0
-        hl = 100.0 if lv >= rv else weak_pct
-        hr = 100.0 if rv > lv else weak_pct
-        diff_txt = "−" + f"{abs(asym):.0f}%" if abs(asym) >= 0.5 else ""
-
-        def _bar(pct: float, color: str, letter: str, show_diff: bool) -> str:
-            diff_html = (
-                f"<div style='font-family:var(--aph-mono); font-size:9px; "
-                f"font-weight:700; color:{color}; line-height:1;'>{diff_txt}</div>"
-                if show_diff and diff_txt else
-                "<div style='height:9px;'></div>"
-            )
-            return (
-                f"<div style='display:flex; flex-direction:column; "
-                f"align-items:center; justify-content:flex-end; height:100%; "
-                f"gap:2px; flex:1;'>"
-                f"{diff_html}"
-                f"<div style='width:24px; height:{pct:.1f}%; max-height:calc(100% - 24px); "
-                f"background:{color}; border-radius:4px 4px 0 0;'></div>"
-                f"<div style='font-family:var(--aph-mono); font-size:9px; "
-                f"font-weight:700; color:{color}; line-height:1;'>{letter}</div>"
-                f"</div>"
-            )
-
-        return (
-            f"<div style='width:84px; flex-shrink:0; height:{h + 14}px; "
-            f"display:flex; align-items:flex-end; gap:8px; padding:0 4px;'>"
-            f"{_bar(hl, SIDE_L, 'L', lv < rv)}{_bar(hr, SIDE_R, 'R', rv < lv)}"
-            f"</div>"
-        )
-
-    def _value_pair_html(l: float | None, r: float | None, n_l_txt: str, n_r_txt: str,
-                         compact: bool = False) -> str:
-        """L | R obok siebie. compact=True dla wersji w <details> (mniejsze fonty)."""
-        v_size = 20 if compact else 28
-        unit_size = 11 if compact else 13
-        pad = "6px 4px" if compact else "8px 4px"
-        bars_mid = _lr_bars_html(l, r, h=62 if compact else 88)
-        return (
-            f"<div style='display:grid; grid-template-columns: 1fr auto 1fr; "
-            f"gap:8px; align-items:center;'>"
-            f"  <div style='text-align:center; padding:{pad};"
-            f"              background:rgba(59,111,176,0.08); border-radius:8px;"
-            f"              border:1px solid rgba(59,111,176,0.18);'>"
-            f"    <div style='font-family:var(--aph-mono); font-size:10px;"
-            f"                letter-spacing:0.18em; color:{SIDE_L}; font-weight:700;"
-            f"                margin-bottom:4px;'>L · {n_l_txt}</div>"
-            f"    <div style='font-size:{v_size}px; font-weight:800; color:var(--aph-ink);"
-            f"                line-height:1; font-variant-numeric:tabular-nums;'>"
-            f"      {_fmt(l)}<span style='font-size:{unit_size}px; color:var(--aph-dim);"
-            f"      font-weight:500; margin-left:3px;'>{unit}</span>"
-            f"    </div>"
-            f"  </div>"
-            f"  {bars_mid if bars_mid else '<div></div>'}"
-            f"  <div style='text-align:center; padding:{pad};"
-            f"              background:rgba(224,138,43,0.08); border-radius:8px;"
-            f"              border:1px solid rgba(224,138,43,0.18);'>"
-            f"    <div style='font-family:var(--aph-mono); font-size:10px;"
-            f"                letter-spacing:0.18em; color:{SIDE_R}; font-weight:700;"
-            f"                margin-bottom:4px;'>R · {n_r_txt}</div>"
-            f"    <div style='font-size:{v_size}px; font-weight:800; color:var(--aph-ink);"
-            f"                line-height:1; font-variant-numeric:tabular-nums;'>"
-            f"      {_fmt(r)}<span style='font-size:{unit_size}px; color:var(--aph-dim);"
-            f"      font-weight:500; margin-left:3px;'>{unit}</span>"
-            f"    </div>"
-            f"  </div>"
-            f"</div>"
-        )
-
-    peak_pair = _value_pair_html(l_peak, r_peak, f"n={n_l}", f"n={n_r}")
-
-    # Sekcja Top 3 mean — w <details> żeby była rozwijana
-    top3_pair = _value_pair_html(
-        l_top3, r_top3, f"top {n_l_top}/{n_l}", f"top {n_r_top}/{n_r}",
-        compact=True,
-    )
-    details_html = (
-        f"<details style='margin-top:8px; border-top:1px solid var(--aph-line); "
-        f"padding-top:8px;'>"
-        f"  <summary style='cursor:pointer; font-family:var(--aph-mono); "
-        f"           font-size:10px; letter-spacing:0.16em; text-transform:uppercase; "
-        f"           color:var(--aph-mute); font-weight:600; user-select:none; "
-        f"           list-style:none; padding:2px 0;'>"
-        f"    ▾ Top 3 mean"
-        f"  </summary>"
-        f"  <div style='margin-top:8px;'>{top3_pair}</div>"
-        f"</details>"
-    )
-
-    st.markdown(
-        f"""
-        <article class="aph-v2-kpi-card" style="min-height: 200px;">
-          <div class="aph-v2-kpi-header">
-            <span class="aph-v2-kpi-label">{label}</span>
-          </div>
-          <div style="margin-top:6px;">{peak_pair}</div>
-          {details_html}
-        </article>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def _render_hop_two_cards(
-    sub: pd.DataFrame, date_col: str | None,
-    selected_row: "pd.Series | None", selected_day,
-) -> None:
-    """HOP Key metrics: DWIE karty zamiast 8 kafli (Filip: nieprzejrzyste).
-    [MEAN 5 HOP] — właściwy wynik testu 10/5: mean RSI z top 5 hopów
-                   wybranego trialu + mean JH/CT z TYCH SAMYCH 5 hopów.
-    [BEST HOP]   — najlepszy hop trialu (max RSI) + jego JH/CT.
-    Delta vs poprzedni dzień testowy; sparkline = trend per dzień (pełna
-    historia). Stylistyka pokrewna kartom Overview (kropka+kolor testu),
-    ale odróżniona: większa, ze sparkline i deltą."""
-    RSI_COL = "RSI (Flight/Contact Time)"
-    JH_COL = "Jump Height (Flight Time)"
-    CT_COL = "Contact Time [ms] "
-    TOP_N = 5
-    acc = TEST_ACCENT.get("HOP", "var(--aph-accent)")
-
-    # ── Trial (seria 10/5) z pickera — fallback: cały wybrany dzień ─────
-    trial_rows = pd.DataFrame()
-    if (selected_row is not None and "TestId" in sub.columns
-            and pd.notna(selected_row.get("TestId"))):
-        trial_rows = sub[sub["TestId"] == selected_row.get("TestId")]
-    if trial_rows.empty and selected_day is not None and date_col:
-        days = pd.to_datetime(sub[date_col], errors="coerce").dt.date
-        trial_rows = sub[days == selected_day]
-    if trial_rows.empty:
-        trial_rows = sub
-
-    rsi = pd.to_numeric(trial_rows.get(RSI_COL, pd.Series(dtype=float)), errors="coerce")
-    if rsi.isna().all():
-        st.info("Brak danych RSI dla 10/5 Hop Test.")
-        return
-    rsi_clean = rsi.dropna()
-    n_total = int(len(rsi_clean))
-
-    # MEAN 5: top 5 hopów po RSI — wszystkie metryki z TYCH SAMYCH hopów
-    top_idx = rsi_clean.nlargest(min(TOP_N, n_total)).index
-    m5_rsi = float(rsi_clean.loc[top_idx].mean())
-    jh_all = pd.to_numeric(trial_rows.get(JH_COL, pd.Series(dtype=float)), errors="coerce")
-    ct_all = pd.to_numeric(trial_rows.get(CT_COL, pd.Series(dtype=float)), errors="coerce")
-    m5_jh = float(jh_all.loc[top_idx].mean()) if jh_all.loc[top_idx].notna().any() else None
-    m5_ct = float(ct_all.loc[top_idx].mean()) if ct_all.loc[top_idx].notna().any() else None
-
-    # BEST hop trialu
-    b_idx = rsi_clean.idxmax()
-    b_rsi = float(rsi_clean.loc[b_idx])
-    b_jh = float(jh_all.loc[b_idx]) if b_idx in jh_all.index and pd.notna(jh_all.loc[b_idx]) else None
-    b_ct = float(ct_all.loc[b_idx]) if b_idx in ct_all.index and pd.notna(ct_all.loc[b_idx]) else None
-    b_pos_txt = ""
-    if date_col and date_col in trial_rows.columns:
-        ordered = trial_rows.sort_values(date_col)
-        try:
-            pos = list(ordered.index).index(b_idx) + 1
-            b_pos_txt = f"hop #{pos}/{n_total}"
-        except ValueError:
-            pass
-
-    # ── Serie per dzień (pełna historia) — sparkline + prev ─────────────
-    m5_day = pd.Series(dtype=float)
-    best_day = pd.Series(dtype=float)
-    if date_col and date_col in sub.columns:
-        d = sub[[date_col, RSI_COL] + (["TestId"] if "TestId" in sub.columns else [])].copy()
-        d[RSI_COL] = pd.to_numeric(d[RSI_COL], errors="coerce")
-        d["_day"] = pd.to_datetime(d[date_col], errors="coerce").dt.date
-        d = d.dropna(subset=["_day", RSI_COL])
-        if not d.empty:
-            best_day = d.groupby("_day")[RSI_COL].max().sort_index()
-            if "TestId" in d.columns:
-                per_trial = d.groupby(["_day", "TestId"])[RSI_COL].apply(
-                    lambda s: s.nlargest(min(TOP_N, len(s))).mean()
-                )
-                m5_day = per_trial.groupby(level=0).max().sort_index()
-            else:
-                m5_day = d.groupby("_day")[RSI_COL].apply(
-                    lambda s: s.nlargest(min(TOP_N, len(s))).mean()
-                ).sort_index()
-
-    def _prev_val(series: pd.Series) -> float:
-        if selected_day is None or series.empty:
-            return float("nan")
-        prior = series[series.index < selected_day]
-        return float(prior.iloc[-1]) if len(prior) else float("nan")
-
-    prev_m5 = _prev_val(m5_day)
-    prev_best = _prev_val(best_day)
-
-    def _delta_pill(cur: float, prev: float) -> str:
-        if pd.isna(cur) or pd.isna(prev) or prev == 0:
-            return "<span class='aph-v2-delta-pill neutral'>—</span>"
-        pct = (cur - prev) / abs(prev) * 100.0
-        tone = "up" if pct > 0 else ("down" if pct < 0 else "neutral")
-        arrow = "↑" if pct > 0 else ("↓" if pct < 0 else "→")
-        sign = "+" if pct > 0 else ""
-        txt = f"{pct:.1f}".replace(".", ",")
-        return (
-            f"<span class='aph-v2-delta-pill {tone}'>{arrow} {sign}{txt}%</span>"
-        )
-
-    def _card(
-        *, title: str, primary: bool, value: float, sub_label: str,
-        rows: list[tuple[str, str]], spark: pd.Series, prev: float,
-    ) -> str:
-        rows_html = "".join(
-            f"<div style='display:flex; justify-content:space-between; "
-            f"align-items:baseline; gap:8px; padding:5px 0; "
-            f"border-top:1px solid var(--aph-line-2);'>"
-            f"<span style='font-family:var(--aph-text); font-size:11.5px; "
-            f"color:var(--aph-dim);'>{lbl}</span>"
-            f"<span style='font-family:var(--aph-text); font-size:13px; "
-            f"font-weight:700; color:var(--aph-ink); white-space:nowrap; "
-            f"font-variant-numeric:tabular-nums;'>{val}</span></div>"
-            for lbl, val in rows if not str(val).startswith("—")
-        )
-        spark_html = _inline_sparkline_svg(
-            spark.tolist(), color="#0E0E10",
-            fill_alpha=0.14, h=40, dates=list(spark.index), unit="",
-        )
-        card_class = "aph-v2-kpi-card primary" if primary else "aph-v2-kpi-card"
-        return (
-            f"<article class='{card_class}' style='min-height:252px;'>"
-            f"<div style='display:flex; align-items:center; gap:7px;'>"
-            f"<span style='width:8px; height:8px; border-radius:99px; "
-            f"background:{acc}; display:inline-block;'></span>"
-            f"<span style='font-family:var(--aph-text); font-size:11px; "
-            f"letter-spacing:0.08em; text-transform:uppercase; font-weight:700; "
-            f"color:{acc};'>{title}</span></div>"
-            f"<div style='margin:8px 0 1px;'>"
-            f"<span style='font-family:var(--aph-display); font-size:40px; "
-            f"line-height:1; color:var(--aph-ink); "
-            f"letter-spacing:-0.02em;'>" + f"{value:.2f}".replace(".", ",") + "</span></div>"
-            f"<div style='font-family:var(--aph-text); font-size:11px; "
-            f"color:var(--aph-dim); margin-bottom:8px;'>{sub_label}</div>"
-            f"<div>{rows_html}</div>"
-            f"<div style='margin:8px 0 4px;'>{spark_html}</div>"
-            f"<div class='aph-v2-kpi-footer'>{_delta_pill(value, prev)}"
-            f"<span class='aph-v2-kpi-vs-label'>vs previous session</span></div>"
-            f"</article>"
-        )
-
-    st.markdown(
-        """
-        <div class="aph-v2-kpi-section-head">
-          <div class="aph-v2-kpi-section-title">Key metrics — selected trial</div>
-          <div class="aph-v2-kpi-section-caption">10/5 Hop · trial z pickera powyżej</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    mean_rows = [
-        ("Mean Jump Height", (f"{m5_jh:.1f}".replace(".", ",") + " cm") if m5_jh is not None else "—"),
-        ("Mean Contact Time", (f"{m5_ct:.0f} ms") if m5_ct is not None else "—"),
-    ]
-    best_rows = [
-        ("Jump Height", (f"{b_jh:.1f}".replace(".", ",") + " cm") if b_jh is not None else "—"),
-        ("Contact Time", (f"{b_ct:.0f} ms") if b_ct is not None else "—"),
-    ]
-    c1, c2 = st.columns(2, gap="small")
-    with c1:
-        st.markdown(
-            _card(
-                title="Mean 5 hop", primary=True, value=m5_rsi,
-                sub_label=f"RSI · mean z top {min(TOP_N, n_total)}/{n_total} hopów",
-                rows=mean_rows, spark=m5_day, prev=prev_m5,
-            ),
-            unsafe_allow_html=True,
-        )
-    with c2:
-        st.markdown(
-            _card(
-                title="Best hop", primary=False, value=b_rsi,
-                sub_label=f"RSI · {b_pos_txt}" if b_pos_txt else "RSI · najlepszy hop trialu",
-                rows=best_rows, spark=best_day, prev=prev_best,
-            ),
-            unsafe_allow_html=True,
-        )
-
-
-def _render_key_tiles_from_row(
-    row: pd.Series, sub: pd.DataFrame, test_type: str,
-    athlete_col: str | None, date_col: str, selected_day,
-) -> None:
-    """Kluczowe kafelki KPI w stylu mockupu — pierwsza karta primary (czarne BG),
-    pozostałe białe. Wartości z wybranej próby + delta vs poprzednia sesja
-    + sparkline + PB."""
-    # RSAIP / RSKIP: kafle per metryka z L|R obok siebie (testy unilateralne).
-    if test_type in ("RSAIP", "RSKIP"):
-        _render_rsaip_key_tiles(sub, date_col, test_type=test_type, selected_day=selected_day)
-        return
-    # DJ: tylko special tiles (Best RSI + Mean RSI z top 3) — bez standardowych
-    # KEY_TILES (DJ_METRICS pusta lista, brak label_to_def matches).
-    if test_type == "DJ":
-        st.markdown(
-            """
-            <div class="aph-v2-kpi-section-head">
-              <div class="aph-v2-kpi-section-title">Key metrics — selected day</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        _render_dj_special_key_tiles(sub, date_col, selected_day=selected_day)
-        return
-    # HOP: 2 karty (Mean 5 hop = wynik testu 10/5 + Best hop) — zamiast
-    # dawnych 8 kafli (Filip: nieprzejrzyste, za dużo metryk).
-    if test_type == "HOP":
-        _render_hop_two_cards(sub, date_col, row, selected_day)
-        return
-
-    labels = KEY_TILES.get(test_type, [])
-    if not labels:
-        return
-
-    all_metrics = METRICS_BY_TEST.get(test_type, [])
-    # 🔴 CRITICAL: filtruj asym MetricDefs — w SJ jest "Concentric Peak Force"
-    # ZARÓWNO performance (unit=N) JAK asymmetry (unit=%) z tym samym pl_label
-    # ("Concentric Peak Force"). Bez filter asym overrides performance w dict
-    # → KPI Performance card pokazywała % asymetrii (3.41%) zamiast N (1944).
-    # KEY_TILES zawsze referencjuje PERFORMANCE/STRATEGY (nie asymmetry).
-    label_to_def = {m.label: m for m in all_metrics if not m.asymmetry}
-
-    chosen: list[tuple[MetricDef, str]] = []
-    for label in labels:
-        m = label_to_def.get(label)
-        if not m:
-            continue
-        col = match_column(sub, m)
-        if col:
-            chosen.append((m, col))
-    if not chosen:
-        return
-
-    primary_label = PRIMARY_METRIC_LABEL.get(test_type, "Jump Height")
-    top_n = STRATEGY_TOP_N_BY_TEST.get(test_type, 3)
-
-    # ── KEY METRICS: jeden komplet kart + przełącznik trybu ─────────────
-    # [Selected jump] wartości z wybranej próby (picker) — spójna kinematyka
-    #   jednego skoku; prev = best rep poprzedniej sesji.
-    # [Mean of top N] mean metryk z N skoków dnia o najw. primary (te same
-    #   rows dla wszystkich metryk); prev = analogicznie dzień wcześniej.
-    # Wcześniej tryb Mean żył w osobnym expanderze z DRUGIM kompletem kart
-    # (Filip: ściana kafli, nieprzejrzyste). Logika liczenia BEZ ZMIAN.
-    if row is None:
-        sel_row = _best_row_for_day(sub, test_type, selected_day, date_col)
-    else:
-        sel_row = row
-    prev_best_row = _prev_day_best_row(sub, test_type, selected_day, date_col)
-
-    # IMTP: tylko best pull (gold standard — Comfort 2019); bez trybu Mean.
-    has_mean_mode = test_type not in ("IMTP",)
-    MODE_SEL = "Selected jump"
-    MODE_MEAN = f"Mean of top {top_n}"
-    # Przełącznik trybu obok nagłówka (segmented control, jak w głównej
-    # metryce). Default: Selected jump (= best skok dnia z pickera).
-    mode_key = f"km_mode_{test_type}"
-    if st.session_state.get(mode_key) not in ("sel", "mean"):
-        st.session_state[mode_key] = "sel"
-    mode = MODE_SEL if st.session_state[mode_key] == "sel" else MODE_MEAN
-    head_l, head_r = st.columns([2.4, 1.6], vertical_alignment="bottom")
-    with head_l:
-        st.markdown(
-            """
-            <div class="aph-v2-kpi-section-head" style="margin-bottom:6px;">
-              <div class="aph-v2-kpi-section-title">Key metrics</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with head_r:
-        if has_mean_mode:
-            # przełącznik jak w głównej metryce (dwa przyciski ucinały napisy
-            # w wąskiej kolumnie — pomiar 2026-10-25)
-            with st.container(horizontal=True, horizontal_alignment="right"):
-                wyb = st.segmented_control(
-                    "Tryb", options=[MODE_SEL, MODE_MEAN],
-                    default=MODE_SEL if st.session_state[mode_key] == "sel" else MODE_MEAN,
-                    key=f"kmseg_{test_type}", label_visibility="collapsed",
-                ) or MODE_SEL
-            st.session_state[mode_key] = "mean" if wyb == MODE_MEAN else "sel"
-            mode = wyb
-
-    if mode == MODE_MEAN:
-        # Top N rows dnia po primary — mean KAŻDEJ metryki z TYCH SAMYCH rows
-        top_rows_today = _top_n_rows_by_primary(
-            sub, test_type, selected_day, date_col, top_n,
-        )
-        if pd.api.types.is_datetime64_any_dtype(sub[date_col]):
-            all_days_series = sub[date_col].dt.date
-        else:
-            all_days_series = pd.to_datetime(sub[date_col], errors="coerce").dt.date
-        prev_days_unique = sorted(
-            set(d for d in all_days_series.dropna() if d < selected_day)
-        ) if selected_day is not None else []
-        prev_day = prev_days_unique[-1] if prev_days_unique else None
-        top_rows_prev = (
-            _top_n_rows_by_primary(sub, test_type, prev_day, date_col, top_n)
-            if prev_day is not None else pd.DataFrame()
-        )
-
-    # Kafelki w stylu PDF-ów „Testy” (Filip 2026-10-25): 3 główne na górze,
-    # reszta mniejsza pod spodem. Liczby jak dotąd (wybrana próba / top N),
-    # zmienił się tylko wygląd: krzywa z wartościami przy punktach.
-    from vald import testy_pdf as _tp
-    ids = _tp._Ids()
-    tiles: list[str] = []
-    for i, (m, mcol) in enumerate(chosen):
-        if mode == MODE_MEAN:
-            latest_v = _mean_value_in_rows(top_rows_today, m, mcol)
-            prev_v = _mean_value_in_rows(top_rows_prev, m, mcol)
-            series = _series_top_n_mean_per_day(sub, test_type, m, mcol, date_col, top_n)
-        else:
-            latest_v = (
-                _row_value(sel_row, m, mcol) if sel_row is not None
-                else float("nan")
-            )
-            prev_v = (
-                _row_value(prev_best_row, m, mcol)
-                if prev_best_row is not None else float("nan")
-            )
-            series = _series_best_jump_per_day(sub, test_type, m, mcol, date_col)
-        tiles.append(_key_tile_html(
-            m, latest_v, prev_v, series.dropna() if not series.empty else series,
-            ids, small=(i >= 3),
-        ))
-    rows_html = f'<div class="tgrid">{"".join(tiles[:3])}</div>'
-    if tiles[3:]:
-        rows_html += f'<div class="tgrid">{"".join(tiles[3:])}</div>'
-    # styl osobno: kontener z <style> apka chowa (:has(style), linia ~711)
-    st.markdown(_tp.SCREEN_CSS, unsafe_allow_html=True)
-    st.markdown(f'<div class="tpdf">{rows_html}</div>', unsafe_allow_html=True)
-
-
-def _key_tile_html(
-    m: MetricDef, latest: float, prev: float, series: pd.Series, ids, *,
-    small: bool,
-) -> str:
-    """Jeden kafelek Key metrics: wartość, Δ % do poprzedniej sesji (zielony/
-    czerwony wg kierunku metryki, szary dla metryk bez kierunku) i krzywa."""
-    from vald import testy_pdf as _tp
-    if pd.isna(latest):
-        value_text = "—"
-    else:
-        display_val = abs(latest) if m.asymmetry else latest
-        value_text = _fmt_pl(display_val, _auto_decimals(display_val))
-    delta_text, tone = "", ""
-    if not (pd.isna(latest) or pd.isna(prev) or prev == 0):
-        a, b = (abs(latest), abs(prev)) if m.asymmetry else (latest, prev)
-        delta_pct = (a - b) / abs(b) * 100.0
-        if m.neutral_direction or abs(delta_pct) < 0.05:
-            tone = ""
-        else:
-            improved = delta_pct < 0 if m.asymmetry else (delta_pct > 0) == m.higher_better
-            tone = "up" if improved else "down"
-        arrow = "▲" if delta_pct > 0 else ("▼" if delta_pct < 0 else "")
-        delta_text = f"{arrow} {_tp.num(abs(delta_pct), 1)} %".strip()
-    return _tp.screen_tile(
-        m.label, value_text, m.unit or "", delta_text, tone, series, ids,
-        small=small,
-    )
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Kafelki w sekcji (Performance / Strategy / Asymmetry)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _render_section_grid(
-    sub: pd.DataFrame,
-    section: str,
-    resolved: list[tuple[MetricDef, str]],
-    athlete_col: str | None,
-    date_col: str | None,
-    *, has_dates: bool, test_type: str,
-    selected_row: pd.Series | None, selected_day,
-) -> None:
-    athletes = (
-        sorted(sub[athlete_col].dropna().astype(str).unique().tolist())
-        if athlete_col and athlete_col in sub.columns else []
-    )
-
-    # Asymmetry — agregacja mean per dzień. Plus selectbox dnia BEZPOŚREDNIO
-    # w sekcji (Filip: szybciej niż cofać się do trial pickera na górze).
-    # Selectbox sync'uje state z głównym pickerem (selected_day_{test_type}).
-    if section == "asymmetry":
-        # dzień z głównego pickera na górze — osobny selectbox i pseudo-wiersz
-        # dnia zniknęły; karty i czipy liczą się z selected_day w siatce faz
-        # (Filip 2026-10-25: mniej tekstu; przegląd: zgodność z kafelkami)
-        _render_asymmetry_phase_grid(
-            sub, resolved, athlete_col, date_col,
-            has_dates=has_dates, athletes=athletes,
-            selected_row=selected_row, selected_day=selected_day,
-            test_type=test_type,
-        )
-        return
-
-    n_cols = 3
-    rows = -(-len(resolved) // n_cols)
-    for r in range(rows):
-        cols = st.columns(n_cols)
-        for c in range(n_cols):
-            idx = r * n_cols + c
-            if idx >= len(resolved):
-                continue
-            m, mcol = resolved[idx]
-            with cols[c]:
-                _render_section_metric_tile(
-                    sub, m, mcol, athlete_col, date_col,
-                    has_dates=has_dates, athletes=athletes, section=section,
-                    selected_row=selected_row, selected_day=selected_day,
-                    test_type=test_type,
-                )
-
-
-# Na wierzchu w CMJ — wybór Filipa 2026-10-25: ekscentryka = mean force,
-# deceleration impulse, deceleration RFD, F@V=0; koncentryka = mean force,
-# P1 i P2; lądowanie = peak force i stiffness. Reszta pod przełącznikiem.
-_ASYM_KEY_CMJ = {
-    "Eccentric Mean Force Asymmetry", "Eccentric Deceleration Impulse Asymmetry",
-    "Eccentric Deceleration RFD Asymmetry", "Force at Zero Velocity Asymmetry",
-    "Concentric Mean Force Asymmetry", "P1 Concentric Impulse Asymmetry",
-    "P2 Concentric Impulse Asymmetry", "Peak Landing Force Asymmetry",
-    "Landing Stiffness Asymmetry",
-}
-
-
-def _asymmetry_phase(m: MetricDef, test_type: str | None = None) -> str:
-    """Sklasyfikuj metrykę asymetrii do fazy: 'eccentric', 'concentric', 'landing'.
-    test_type matters dla "Force at Zero Velocity":
-      - w CMJ to moment zwrotu (koniec eccentric)
-      - w SJ to start ruchu z kucu (początek concentric)
-      - IMTP to test izometryczny — nie ma faz dynamic, zostaje 'imtp_force'
-        (osobne grupowanie żeby header był sensowny)"""
-    n = m.name.lower()
-    if test_type == "IMTP":
-        return "imtp_force"
-    if "landing" in n:
-        return "landing"
-    if "eccentric" in n:
-        return "eccentric"
-    if "zero velocity" in n:
-        return "concentric" if test_type == "SJ" else "eccentric"
-    if "concentric" in n:
-        return "concentric"
-    return "other"
-
-
-def _render_asymmetry_phase_grid(
-    sub: pd.DataFrame,
-    resolved: list[tuple[MetricDef, str]],
-    athlete_col: str | None,
-    date_col: str | None,
-    *, has_dates: bool, athletes: list[str],
-    selected_row: pd.Series | None, selected_day,
-    test_type: str | None = None,
-    _asym_rest: bool = False, _ylim: float | None = None,
-) -> None:
-    """Asymetrie pogrupowane w fazy (jedna pod drugą), metryki jako siatka 3 w rzędzie."""
-    # CMJ: na wierzchu kluczowe asymetrie (_ASYM_KEY_CMJ), pozostałe pod
-    # przełącznikiem — mniej kart i tekstu
-    rest: list[tuple[MetricDef, str]] = []
-    if test_type == "CMJ" and not _asym_rest:
-        rest = [(m, c) for m, c in resolved if m.name not in _ASYM_KEY_CMJ]
-        resolved = [(m, c) for m, c in resolved if m.name in _ASYM_KEY_CMJ]
-    groups: dict[str, list[tuple[MetricDef, str]]] = {
-        "eccentric": [], "concentric": [], "landing": [], "imtp_force": [], "other": [],
-    }
-    for m, mcol in resolved:
-        groups[_asymmetry_phase(m, test_type)].append((m, mcol))
-
-    # Kolory faz: zejście/hamowanie = niebieski, odbicie = zielony,
-    # lądowanie = pomarańcz, IMTP = stalowy. Jedna kreska + nazwa — zero
-    # emoji i dopisków (Filip: zbędne zdania robiły szum).
-    PHASE_STYLE = {
-        # niebieski i pomarańczowy zarezerwowane dla lewej/prawej nogi
-        "eccentric":  ("Ekscentryka",  "#14B8A6"),
-        "concentric": ("Koncentryka",  "#3BA776"),
-        "landing":    ("Lądowanie",    "#7C6FF0"),
-        "imtp_force": ("Siła (pull)",  "#5b7ba6"),
-        "other":      ("Pozostałe",    "var(--aph-mute)"),
-    }
-
-    from vald import testy_pdf as _tp
-    signed = {mcol: _signed_asym_mean_per_day(sub, mcol, date_col)
-              for _m, mcol in list(resolved) + list(rest)}
-    ylim = _ylim if _ylim is not None else _tp.shared_ylim(list(signed.values()))
-    # dzień jak w pickerze (kafelki Key metrics) — bez wyboru ostatni dzień testu
-    ref_day = selected_day
-    if ref_day is None and date_col and date_col in sub.columns:
-        _dd = pd.to_datetime(sub[date_col], errors="coerce").dropna()
-        ref_day = _dd.max().date() if not _dd.empty else None
-    if has_dates and not _asym_rest and any(len(v) for v in signed.values()):
-        st.markdown(_tp.SCREEN_CSS, unsafe_allow_html=True)
-        st.markdown(f'<div class="tpdf">{_tp.legend()}</div>', unsafe_allow_html=True)
-
-    def _render_phase(metrics: list[tuple[MetricDef, str]], heading: str, caption: str) -> None:
-        if not metrics:
-            return
-        ph_name, ph_color = PHASE_STYLE.get(caption, (heading, "var(--aph-ink)"))
-        # czipy z wybranego dnia (dawne karty faz nad wykresami) — trzy fazy
-        # z kolorem flagi zamiast osobnego rzędu kart i podpisów
-        # liczone z tych samych wartości co na kartach: średnia ze znakiem
-        # z dnia wybranego w pickerze (przegląd 2026-10-25 — wcześniej ostatni dzień)
-        n_flag = {"green": 0, "orange": 0, "red": 0}
-        for _m, _c in metrics:
-            _s = signed.get(_c)
-            if _s is None or not len(_s) or ref_day is None:
-                continue
-            _v = _s[_s.index.date == ref_day]
-            if len(_v):
-                _f = asymmetry_flag(abs(float(_v.iloc[0])))
-                n_flag[_f] = n_flag.get(_f, 0) + 1
-        chips = "".join(
-            f"<span class='aph-v2-phase-chip {cls}'>{n} {txt}</span>"
-            for key, cls, txt in (("green", "green", "OK"), ("orange", "muted", "watch"),
-                                  ("red", "red", "flag"))
-            for n in [n_flag.get(key, 0)] if n
-        )
-        st.markdown(
-            f"<div style='display:flex; align-items:center; gap:10px; "
-            f"margin:14px 0 10px;'>"
-            f"<span style='width:4px; height:20px; border-radius:99px; "
-            f"background:{ph_color}; display:inline-block;'></span>"
-            f"<span style='font-family:var(--aph-display); font-size:17px; "
-            f"letter-spacing:-0.01em; color:var(--aph-ink);'>{ph_name}</span>"
-            f"<span class='aph-v2-phase-chips' style='margin:0'>{chips}</span></div>",
-            unsafe_allow_html=True,
-        )
-        if not has_dates:
-            st.caption("Brak dat w danych.")
-            st.markdown("")
-            return
-        # słupki w stylu PDF-ów „Testy”: średnia dnia ze znakiem, w górę
-        # niebieski = lewa, w dół pomarańczowy = prawa, strefa ±10 %,
-        # wspólna skala dla wszystkich asymetrii (Filip 2026-10-25)
-        cards = "".join(
-            _tp.screen_asym_card(m.label, signed[mcol], ylim, ref_day=ref_day)
-            for m, mcol in metrics if len(signed.get(mcol, ()))
-        )
-        if cards:
-            n_kart = sum(1 for m, mcol in metrics if len(signed.get(mcol, ())))
-            klasa = "tgrid c4" if n_kart == 4 else "tgrid"
-            st.markdown(f'<div class="tpdf"><div class="{klasa}">{cards}</div></div>',
-                        unsafe_allow_html=True)
-        st.markdown("")
-
-    _render_phase(groups["eccentric"], "Ekscentryka", "eccentric")
-    _render_phase(groups["concentric"], "Koncentryka", "concentric")
-    _render_phase(groups["landing"], "Lądowanie", "landing")
-    _render_phase(groups["imtp_force"], "Siła (pull)", "imtp_force")
-    _render_phase(groups["other"], "Pozostałe", "other")
-    if rest and st.toggle(f"Pozostałe asymetrie ({len(rest)})", key=f"asym_rest_{test_type}"):
-        _render_asymmetry_phase_grid(
-            sub, rest, athlete_col, date_col, has_dates=has_dates, athletes=athletes,
-            selected_row=selected_row, selected_day=selected_day, test_type=test_type,
-            _asym_rest=True, _ylim=ylim,
-        )
-
-
-def _series_per_day(
-    sub: pd.DataFrame, m: MetricDef, mcol: str, date_col: str | None,
-    test_type: str | None = None,
-) -> "pd.Series":
-    """Wartość metryki zagregowana per dzień testowy:
-      - performance → MAX/MIN (peak ever)
-      - strategy    → MEAN z TOP N skoków dnia po primary metric (CMJ:JH N=3, HOP:RSI N=5)
-                      — eliminuje warmup, zostawia "best execution"
-      - asymmetry   → MEAN ze wszystkich rep'ów dnia (typowa asymetria)
-    Zwraca pd.Series indeksowane datą (datetime na początku dnia)."""
-    if not date_col or date_col not in sub.columns or mcol not in sub.columns:
-        return pd.Series(dtype=float)
-
-    # Day extractor
-    def _day_series(s):
-        return (s.dt.date if pd.api.types.is_datetime64_any_dtype(s)
-                else pd.to_datetime(s, errors="coerce").dt.date)
-
-    # Strategy → top N po primary metric (jeśli mamy primary col w sub)
-    if (m.section == "strategy" and test_type
-            and test_type in PRIMARY_METRIC_LABEL):
-        primary_label = PRIMARY_METRIC_LABEL[test_type]
-        primary_def = next(
-            (x for x in METRICS_BY_TEST.get(test_type, [])
-             if x.label == primary_label),
-            None,
-        )
-        primary_col = match_column(sub, primary_def) if primary_def else None
-        if primary_col and primary_col in sub.columns:
-            top_n = STRATEGY_TOP_N_BY_TEST.get(test_type, 3)
-            d = sub[[date_col, mcol, primary_col]].copy()
-            d[mcol] = pd.to_numeric(d[mcol], errors="coerce")
-            d[primary_col] = pd.to_numeric(d[primary_col], errors="coerce")
-            d["_day"] = _day_series(d[date_col])
-            d = d.dropna(subset=["_day", mcol, primary_col])
-            if d.empty:
-                return pd.Series(dtype=float)
-
-            # Per dzień: weź TOP N po primary metric, policz mean metryki
-            def _top_n_mean(grp):
-                top = grp.nlargest(top_n, primary_col)
-                return top[mcol].mean()
-
-            per_day = (
-                d.groupby("_day", group_keys=False)
-                .apply(_top_n_mean)
-                .sort_index()
-            )
-            per_day.index = pd.to_datetime(per_day.index)
-            return per_day
-
-    # Fallback: performance (max/min) lub asymmetry (mean wszystkich)
-    d = sub[[date_col, mcol]].copy()
-    d[mcol] = pd.to_numeric(d[mcol], errors="coerce")
-    if m.asymmetry:
-        d[mcol] = d[mcol].abs()
-    d["_day"] = _day_series(d[date_col])
-    d = d.dropna(subset=["_day", mcol])
-    if d.empty:
-        return pd.Series(dtype=float)
-
-    if m.section == "performance":
-        agg_func = "max" if m.higher_better else "min"
-    else:
-        agg_func = "mean"
-    per_day = d.groupby("_day")[mcol].agg(agg_func).sort_index()
-    per_day.index = pd.to_datetime(per_day.index)
-    return per_day
-
-
-def _render_section_metric_tile(
-    sub: pd.DataFrame, m: MetricDef, mcol: str,
-    athlete_col: str | None, date_col: str | None,
-    *, has_dates: bool, athletes: list[str], section: str,
-    selected_row: pd.Series | None, selected_day,
-    test_type: str = "",
-) -> None:
-    """Kafelek metryki w sekcji Perf/Strat/Asym: wartość ZAAGREGOWANA dla DNIA
-    (peak dla performance, mean dla strategy/asymmetry — jak Vald Summary CSV).
-    Stabilne dla dnia — NIE reaguje na picker konkretnego skoku (to wpływa tylko
-    na górne KEY_TILES). Sekcje pokazują trend ogólny atlety.
-    Delta vs poprzednia sesja + sparkline trendu per dzień."""
-    if has_dates and selected_day is not None:
-        latest = _day_aggregate(sub, m, mcol, date_col, selected_day)
-        prev = _prev_day_aggregate(sub, m, mcol, date_col, selected_day)
-    elif selected_row is not None:
-        # Fallback gdy brak dat
-        latest = _row_value(selected_row, m, mcol)
-        prev = float("nan")
-    else:
-        latest = _single_value(sub, m, mcol)
-        prev = float("nan")
-
-    # Strona dominująca dla asymetrii — mode L/R ze wszystkich rep'ów dnia
-    # (nie z selected_row, bo sekcje mają być stabilne dla dnia).
-    # Fallback ze znaku wartości gdy __side kolumna nie istnieje (VALD API pipeline
-    # ich nie tworzy — tylko manual upload CSV przez parser.py).
-    side = None
-    if m.asymmetry and has_dates and selected_day is not None:
-        days = (
-            sub[date_col].dt.date
-            if pd.api.types.is_datetime64_any_dtype(sub[date_col])
-            else pd.to_datetime(sub[date_col], errors="coerce").dt.date
-        )
-        # Sign fallback: VALD % (Asym) convention — pos = R, neg = L
-        if mcol in sub.columns:
-            vals_signed = pd.to_numeric(
-                sub.loc[days == selected_day, mcol], errors="coerce"
-            ).dropna()
-            if not vals_signed.empty:
-                n_L = int((vals_signed < 0).sum())
-                n_R = int((vals_signed > 0).sum())
-                if n_L > n_R:
-                    side = "L"
-                elif n_R > n_L:
-                    side = "R"
-        # __side column (z parser.py manual upload) ma priorytet
-        side_col = mcol + SIDE_SUFFIX
-        if side_col in sub.columns:
-            day_sides = (
-                sub.loc[days == selected_day, side_col]
-                .dropna().astype(str)
-            )
-            day_sides = day_sides[day_sides.isin(["L", "R"])]
-            if not day_sides.empty:
-                mode = day_sides.mode()
-                if not mode.empty:
-                    side = mode.iloc[0]
-
-    with st.container(border=True):
-        _render_value_tile(m, latest, prev, side=side, with_flag_border=m.asymmetry)
-        # Asymetrie: mini vertical column (bipolar) z aktualną wartością + strefy
-        # Performance/Strategy: standard linia trendu per dzień
-        if m.asymmetry:
-            fig = asymmetry_vertical_column(latest, side, height=110)
-            st.plotly_chart(
-                fig, use_container_width=True, config={"displayModeBar": False},
-                key=f"asym_col_{test_type}_{section}_{m.label}_{mcol}",
-            )
-        elif has_dates:
-            per_day = _series_per_day(sub, m, mcol, date_col, test_type=test_type)
-            fig = metric_sparkline(per_day, m, height=70)
-            st.plotly_chart(
-                fig, use_container_width=True, config={"displayModeBar": False},
-                key=f"spark_{test_type}_{section}_{m.label}_{mcol}",
-            )
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Renderowanie pojedynczego "kafelka" — wartość + delta (HTML)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _render_value_tile(
-    m: MetricDef, latest: float, prev: float,
-    *, side: str | None = None, with_flag_border: bool = False,
-) -> None:
-    if pd.isna(latest):
-        value_html = "—"
-    else:
-        # Dla asymetrii wyświetlamy magnitude (już abs)
-        display_val = abs(latest) if m.asymmetry else latest
-        v_str = (
-            f"{display_val:.2f}".rstrip("0").rstrip(".")
-            if abs(display_val) < 1000 else f"{display_val:.0f}"
-        )
-        unit_html = f"<span class='unit'>{m.unit}</span>" if m.unit else ""
-        # Side jako inline kolorowy suffix obok wartości (VALD convention:
-        # "13% P" = P jest o 13% silniejsza). Bez osobnego badge'a — proste.
-        if side in ("L", "R"):
-            side_letter = "L" if side == "L" else "P"
-            side_html = f"<span class='side-letter-inline side-{side}'>{side_letter}</span>"
-        else:
-            side_html = ""
-        value_html = f"{v_str} {unit_html}{side_html}"
-
-    if pd.isna(latest) or pd.isna(prev):
-        delta_html = "<span class='delta-neutral'>pierwsza sesja</span>"
-    elif prev == 0:
-        delta_html = "<span class='delta-neutral'>—</span>"
-    else:
-        # Dla asymetrii porównujemy magnitude
-        if m.asymmetry:
-            latest_cmp = abs(latest)
-            prev_cmp = abs(prev)
-        else:
-            latest_cmp, prev_cmp = latest, prev
-        delta_pct = (latest_cmp - prev_cmp) / abs(prev_cmp) * 100.0
-        if abs(delta_pct) < 0.05:
-            arrow, cls, prefix = "→", "delta-neutral", ""
-        elif m.neutral_direction:
-            # Brak jednoznacznej interpretacji kierunku — neutralna szara plakietka
-            arrow = "↑" if delta_pct > 0 else "↓"
-            cls = "delta-neutral"
-            prefix = "zmiana "
-        else:
-            if m.asymmetry:
-                improved = delta_pct < 0
-            else:
-                improved = (delta_pct > 0) if m.higher_better else (delta_pct < 0)
-            cls = "delta-up" if improved else "delta-down"
-            arrow = "↑" if delta_pct > 0 else "↓"
-            prefix = ""
-        delta_html = (
-            f"<span class='{cls}'>{arrow} {prefix}{abs(delta_pct):.1f}% vs poprz. sesja</span>"
-        )
-
-    tile_classes = "tile"
-    flag_color_style = ""
-    if with_flag_border and not pd.isna(latest):
-        flag = asymmetry_flag(abs(latest) if m.asymmetry else latest)
-        flag_color_style = f"--flag: {FLAG_COLORS[flag]};"
-        tile_classes += " tile-asym"
-
-    st.markdown(
-        f"""
-        <div class='{tile_classes}' style='{flag_color_style}' title='{m.desc}'>
-          <div class='tile-label'>{m.label}</div>
-          <div class='tile-value'>{value_html}</div>
-          <div class='tile-delta'>{delta_html}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Asymmetry summary KPI (na górze zakładki Asymmetry)
-# ─────────────────────────────────────────────────────────────────────────────
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Logika "latest vs previous session" — agregacja per dzień testu
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _single_value(sub: pd.DataFrame, m: MetricDef, mcol: str) -> float:
-    """Pojedyncza wartość — używane gdy nie ma dat lub jest 1 wiersz."""
-    s = pd.to_numeric(sub[mcol], errors="coerce").dropna()
-    if s.empty:
-        return float("nan")
-    if m.asymmetry:
-        s = s.abs()
-    return float(s.max() if m.higher_better else s.min())
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tabela porównawcza (4. zakładka)
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _render_comparison_table(
-    sub: pd.DataFrame, test_type: str,
-    athlete_col: str | None, date_col: str | None,
-) -> None:
-    raw_max = st.session_state.get("data_max")
-    raw_avg = st.session_state.get("data_avg")
-
-    # Gdy są oba surowe pliki → dwie zakładki MAX / AVG (przełączane jednym klikiem)
-    if raw_max is not None and raw_avg is not None:
-        tab_max, tab_avg = st.tabs(["📈 MAX (peak)", "📊 AVG (mean)"])
-        with tab_max:
-            _render_one_table(
-                _filter_raw_to_match(raw_max, sub, athlete_col),
-                test_type, athlete_col, date_col,
-            )
-        with tab_avg:
-            _render_one_table(
-                _filter_raw_to_match(raw_avg, sub, athlete_col),
-                test_type, athlete_col, date_col,
-            )
-        return
-
-    # Gdy jeden surowy plik → pokaż go
-    if raw_max is not None:
-        st.caption("Widok: **MAX** (peak).")
-        _render_one_table(
-            _filter_raw_to_match(raw_max, sub, athlete_col),
-            test_type, athlete_col, date_col,
-        )
-        return
-    if raw_avg is not None:
-        st.caption("Widok: **AVG** (mean).")
-        _render_one_table(
-            _filter_raw_to_match(raw_avg, sub, athlete_col),
-            test_type, athlete_col, date_col,
-        )
-        return
-
-    # Bez surowych plików (np. dane z biblioteki) → zmergowane (info caption usunięty
-    # na życzenie Filipa — niepotrzebny mental noise w widoku metryki)
-    _render_one_table(sub, test_type, athlete_col, date_col)
-
-
-def _render_one_table(
-    source_df: pd.DataFrame, test_type: str,
-    athlete_col: str | None, date_col: str | None,
-) -> None:
-    """Trzy tabele pod sobą — osobno Performance / Strategy / Asymmetry.
-    Każda sortowana od najnowszego testu, z metrykami tylko z danej sekcji."""
-    if "Test Type" in source_df.columns:
-        type_mask = source_df["Test Type"].astype(str).str.upper().str.contains(
-            test_type.upper(), na=False
-        )
-        if type_mask.any():
-            source_df = source_df[type_mask]
-
-    if date_col and date_col in source_df.columns:
-        source_df = source_df.sort_values(date_col, ascending=False)
-
-    base_cols: list[str] = []
-    if athlete_col:
-        base_cols.append(athlete_col)
-    if date_col and date_col in source_df.columns:
-        base_cols.append(date_col)
-
-    section_headings = {
-        "performance": "🚀 Performance",
-        "strategy": "📐 Strategy",
-        "asymmetry": "⚖️ Asymmetry",
-    }
-    any_rendered = False
-    for sec in ("performance", "strategy", "asymmetry"):
-        resolved = resolve_metrics(source_df, test_type, section=sec)
-        if not resolved:
-            continue
-        metric_cols = [c for _, c in resolved]
-        display_cols = [c for c in base_cols + metric_cols if c in source_df.columns]
-        if not display_cols:
-            continue
-        out = source_df[display_cols].copy()
-        for _, c in resolved:
-            if c in out.columns:
-                out[c] = pd.to_numeric(out[c], errors="coerce").round(2)
-        out = out.rename(columns={c: m.label for m, c in resolved})
-
-        # Format kolumn metryk wg jednostki — żeby tabela była czytelna
-        # (np. asymetrie z "%", strategy z "ms", performance z "cm" itd.)
-        col_config = {}
-        for m, _ in resolved:
-            if m.unit == "%":
-                col_config[m.label] = st.column_config.NumberColumn(
-                    m.label, format="%.1f%%"
-                )
-            elif m.unit:
-                col_config[m.label] = st.column_config.NumberColumn(
-                    m.label, format=f"%.2f {m.unit}"
-                )
-
-        st.markdown(f"**{section_headings[sec]}**")
-        st.dataframe(
-            out, use_container_width=True, hide_index=True,
-            column_config=col_config,
-        )
-        any_rendered = True
-
-    if not any_rendered:
-        st.info("Brak dopasowanych metryk dla tego typu testu.")
-
-
-def _filter_raw_to_match(
-    raw: pd.DataFrame, sub: pd.DataFrame, athlete_col: str | None,
-) -> pd.DataFrame:
-    """Filtruj surowy DataFrame (MAX lub AVG) do (Name, Date) kluczy obecnych w sub.
-    Normalizuje whitespace w Name — np. 'John  Smith' i 'John Smith' to ta sama osoba."""
-    if "Name" not in sub.columns or "Date" not in sub.columns:
-        return raw
-    if "Name" not in raw.columns or "Date" not in raw.columns:
-        return raw
-
-    def _norm_name(s) -> str:
-        return " ".join(str(s).split())
-
-    keys = set(zip(sub["Name"].map(_norm_name), sub["Date"]))
-    mask = raw.apply(
-        lambda r: (_norm_name(r["Name"]), r["Date"]) in keys, axis=1
-    )
-    return raw[mask].sort_values("Date").reset_index(drop=True)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -9867,7 +6311,7 @@ def _render_dsi_section(splits: dict[str, pd.DataFrame]) -> None:
     st.caption("Wzór: Sheppard et al. (2011), Comfort et al. (2018), Suchomel et al. (2020)")
 
 
-@st.dialog("📊 NORMS", width="large")
+@st.dialog("Normy", width="large")
 def _athlete_profile_view_dialog(sections: list[str]) -> None:
     """Dialog z profilem zawodnika — personal bests per typ testu + EUR jako osobna zakładka."""
     splits = st.session_state.get("_profile_dialog_splits", {})
@@ -9885,9 +6329,9 @@ def _athlete_profile_view_dialog(sections: list[str]) -> None:
 
     def _render_section(section: str) -> None:
         if section == "EUR":
-            _render_eur_section(splits)
+            _render_eur_section(_wspolny_dzien(splits, "CMJ", "SJ"))
         elif section == "DSI":
-            _render_dsi_section(splits)
+            _render_dsi_section(_wspolny_dzien(splits, "CMJ", "IMTP"))
         else:
             _render_profile_pb_section(splits, section)
 
@@ -9902,38 +6346,44 @@ def _athlete_profile_view_dialog(sections: list[str]) -> None:
                 _render_section(s)
 
 
-def _render_norms_chip(
-    splits: dict[str, pd.DataFrame],
-    *,
-    key_suffix: str = "",
-) -> None:
-    """Klikalny chip 'NORMS' wyrównany z zakładkami CMJ/HOP/Overview po prawej.
-    `key_suffix` — żeby rozróżnić button per tab (każdy test_type ma osobny render)."""
+def _normy_proby(name: str, splits: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Próby, które liczy panel: bez „nie licz” i rozgrzewki, SJ według reguły dipu."""
+    from vald import pt_dane
+    try:
+        nie, sj = pt_dane.do_wydruku(name)
+    except Exception:
+        logging.getLogger("vald.pt").exception("normy: %s", name)
+        return splits
+    w = {t: d[~d["TrialId"].isin(nie)] if "TrialId" in d.columns else d for t, d in splits.items()}
+    if sj and "TrialId" in w.get("SJ", pd.DataFrame()).columns:
+        w["SJ"] = w["SJ"][w["SJ"]["TrialId"].isin(sj)]
+    return w
+
+
+def _wspolny_dzien(splits: dict[str, pd.DataFrame], *testy: str) -> dict[str, pd.DataFrame]:
+    """EUR i DSI jak w panelu: oba testy z ostatniego dnia, w którym były razem; DSI bez
+    wspólnego dnia: ostatni IMTP i CMJ z dnia najbliższego temu IMTP."""
+    dni = {t: pd.to_datetime(splits[t]["Date"], errors="coerce").dt.date
+           for t in testy if t in splits and "Date" in splits[t].columns}
+    wspolne = set.intersection(*(set(d.dropna()) for d in dni.values())) if len(dni) == len(testy) else set()
+    if "IMTP" in testy and len(dni) == len(testy) and all(len(d.dropna()) for d in dni.values()):
+        i = max(dni["IMTP"].dropna())
+        ktory = {"IMTP": i, "CMJ": min(set(dni["CMJ"].dropna()), key=lambda c: (abs(c - i), c))}
+        return {**splits, **{t: splits[t][dni[t] == ktory[t]] for t in testy}}
+    if not wspolne:
+        return splits
+    return {**splits, **{t: splits[t][dni[t] == max(wspolne)] for t in testy}}
+
+
+def _normy_sekcje(splits: dict[str, pd.DataFrame]) -> list[str]:
+    """Zakładki okna NORMS."""
     # SL CMJ nie ma norm/PB (L/P z jednego dnia) — bez pustej zakładki
     test_keys = [t for t in ENABLED_TEST_TYPES
                  if t != "SLJ" and t in splits and not splits[t].empty]
-    if not test_keys:
-        return
-    has_eur = (
-        "CMJ" in splits and not splits["CMJ"].empty
-        and "SJ" in splits and not splits["SJ"].empty
-    )
-    # DSI zawsze widoczne jako zakładka (jeśli jest jakikolwiek test w bazie) —
-    # po kliknięciu pokaże komunikat "Brak wystarczających danych" gdy brak IMTP.
-    # Tak Filip chce — żeby zawodnicy bez IMTP nadal wiedzieli że taki wskaźnik
-    # istnieje i co go aktywuje.
-    has_dsi = bool(test_keys)
-    extras = (["EUR"] if has_eur else []) + (["DSI"] if has_dsi else [])
-    sections = test_keys + extras
-
-    if st.button(
-        "📊 NORMS",
-        key=f"btn_open_norms{key_suffix}",
-        use_container_width=True,
-        type="secondary",
-    ):
-        st.session_state["_profile_dialog_splits"] = splits
-        _athlete_profile_view_dialog(sections)
+    # DSI zawsze widoczne (jeśli jest jakikolwiek test) — bez IMTP pokazuje komunikat,
+    # co go aktywuje. Tak Filip chce.
+    return (test_keys + (["EUR"] if {"CMJ", "SJ"} <= set(test_keys) else [])
+            + (["DSI"] if test_keys else []))
 
 
 if __name__ == "__main__":

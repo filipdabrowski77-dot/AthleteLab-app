@@ -2,8 +2,12 @@
 <html lang="pl">
 <head>
 <meta charset="utf-8">
+<script>
+/* tryb wprost ze strony, zanim Python przyśle argumenty — bez tego ramka migała na biało */
+try{ if(getComputedStyle(parent.document.querySelector(".stApp")).colorScheme==="dark") document.documentElement.dataset.tryb="ciemny"; }catch(_){}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 /* ==========================================================================
    Athletic Performance Hub — app shell (Streamlit custom component)
@@ -18,20 +22,83 @@
   --red-fg:#a8452f; --red-bg:#fdf1ee; --red-line:#f0d5cd;
   --amber-fg:#8a6420; --amber-bg:#fdf6e8;
   --row-pad:11px 16px;
+  /* barwy, które siedziały wprost w regułach — nazwane, żeby ciemny zestaw mógł je podmienić */
+  --na:#fff; --ink2:#3c3a33; --dim2:#5c5949; --mute3:#8a8779; --mute4:#a5a294; --slaby:#bdbab0; --ph:#c3c0b8;
+  --ikona:#c9c5bb; --strz:#c3c0b3; --ink-h:#333029; --ink-h2:#000; --link2:#2563eb;
+  --glowny:#1c1b18; --glowny-l:#1c1b18; --glowny-fg:#fff; --glowny-h:#333029; --glowny-c:none; --pasek:#1c1b18; --pasek-l:none;
+  --side:#fff; --side-cien:rgba(28,27,24,.05); --nav-h:#f4f3ef; --hov:#faf9f6; --hov2:#f6f5f1; --card-h:#fdfdfb;
+  --pole:#fdfdfb; --pole-f:#fff; --stopka:#fdfdfb; --seg-on:#fff;
+  --fill2:#f2f1eb; --fill3:#f4f3ee; --wyp:#ecebe6; --ini:#eceae3; --przysz:#fdfcf7;
+  --line-h:#c9c5bb; --line3:#eceae3; --line3-h:#dcd9cf; --line4:#e6e4dc; --line5:#e0ddd4; --line6:#d8d5cb;
+  --hair3:#f2f1eb; --hair4:#f4f3ee; --hair5:#f0efea; --pig:#eceae3; --line7:#cdc9be; --prog:#d8d5cc; --znak-l:none;
+  --cien-h:rgba(28,27,24,.06); --cien-m:rgba(28,27,24,.12); --cien-o:rgba(28,27,24,.4);
+  --scrim:rgba(28,27,24,.32); --scrim2:rgba(28,27,24,.28);
+  --czerw:#d6453d; --czerw-h:rgba(214,69,61,.18); --pom:#e8962e; --pom-h:rgba(232,150,46,.2);
+  --trwa-fg:oklch(0.45 0.12 155); --trwa:oklch(0.95 0.04 155); --trwa-l:oklch(0.88 0.06 155);
+  --akt-fg:#41702c; --akt:#e8f2e2; --wyb:#f2f7ee; --baza-fg:#4a7c3f; --baza:#eaf3e4;
+  --ser-ok-fg:#1f4d1a; --ser-ok:#eef5ea; --ser-no-fg:#a33b2c; --ser-no:#fbeeed;
+  --rpe:oklch(.5 .13 60); --rpe-bg:oklch(.96 .04 75); --nota-fg:#1e3a6e; --nota:#e8f0fe; --nota-l:#3b6fd8;
+  --zloto-fg:#7a5b16; --zloto:#fdf3d4; --zloto-l:#e8c96a; --test-n:#a8811f;
+  --uw-r-fg:#7d4433; --uw-r:#fdf7f6; --uw-r-i:#c0603f; --film-l:#d9b8b3;
+  --uw-z-fg:#7a5a1e; --uw-z:#fdfaf2; --uw-z-l:#ecdfc4; --uw-z-i:#c08b2f;
+  --zle:#c0392b; --zle-h:#fdf3f2; --zle2:#b8442f; --zle2-h:#fbecec; --zle2-l:#f0d4d0; --blad:#c9553d;
+  --k-prep:oklch(0.44 0.11 155); --k-prep-t:oklch(0.95 0.035 155); --k-plyo:oklch(0.46 0.11 60); --k-plyo-t:oklch(0.95 0.035 60);
+  --k-jump:oklch(0.47 0.12 40); --k-jump-t:oklch(0.95 0.04 40); --k-throws:oklch(0.44 0.10 200); --k-throws-t:oklch(0.95 0.03 200);
+  --k-run:oklch(0.45 0.13 350); --k-run-t:oklch(0.95 0.04 350); --k-sled:oklch(0.44 0.09 145); --k-sled-t:oklch(0.95 0.03 145);
+  --k-iso:oklch(0.45 0.10 285); --k-iso-t:oklch(0.95 0.03 285); --k-wzor:oklch(0.44 0.11 255); --k-wzor-t:oklch(0.95 0.03 255);
+  --k-staw:oklch(0.44 0.10 310); --k-staw-t:oklch(0.95 0.03 310);
+  --a-prep:oklch(0.58 0.13 155); --a-plyo:oklch(0.58 0.13 60); --a-main:oklch(0.58 0.13 255); --a-inne:oklch(0.55 0.02 90);
 }
+/* ciemny (vald/wyglad.py): grafitowe tło, kafelki o ton jaśniejsze */
+html[data-tryb=ciemny]{
+  --ink:#f4f2ed; --dim:#a8a49b; --mute:#a29e95; --mute2:#a29e95; --faint:#8f8b84;
+  --page:#14161a; --card:#202329; --tint:#272a31; --hover:#262a30; --fill:#2b2f36;
+  --line:#3a3e47; --line2:#3a3e47; --hair:#2f333b; --hair2:#2f333b;
+  --link:#62a5f6; --link-h:#9cc8fb;
+  --red-fg:#f7a093; --red-bg:#472521; --red-line:#6b3a34; --amber-fg:#e8c96a; --amber-bg:#5b491f;
+  --na:#17191d; --ink2:#d3d0c8; --dim2:#d3d0c8; --mute3:#a29e95; --mute4:#a29e95; --slaby:#a29e95; --ph:#a29e95;
+  --ikona:#a29e95; --strz:#a29e95; --ink-h:#596173; --ink-h2:#596173; --link2:#62a5f6;
+  --glowny:#454c5a; --glowny-l:#737b8b; --glowny-fg:#fff; --glowny-h:#596173; --glowny-c:inset 0 0 0 1px #737b8b; --pasek:#2b2f36; --pasek-l:0 0 0 1px #5b606b;
+  --side:#1a1d22; --side-cien:transparent; --nav-h:#262a30; --hov:#262a30; --hov2:#2b2f36; --card-h:#262a30;
+  --pole:#2b2f36; --pole-f:#2b2f36; --stopka:#1a1d22; --seg-on:#434852;
+  --fill2:#2b2f36; --fill3:#2b2f36; --wyp:#343841; --ini:#343841; --przysz:#27271f;
+  --line-h:#5b606b; --line3:#3a3e47; --line3-h:#5b606b; --line4:#3a3e47; --line5:#3a3e47; --line6:#5b606b;
+  --hair3:#2f333b; --hair4:#2f333b; --hair5:#2f333b; --pig:#343841; --line7:#5b606b; --prog:#5b606b; --znak-l:0 0 0 1px #3a3e47;
+  --lewa:#6fa8f3; --prawa:#f09a40; --lz:#9cc4f8; --pz:#f9c48c; --warn-fg:#e8c96a; --warn-bg:#5b491f; --bad-fg:#f7a093; --bad-bg:#472521; --cien:0 1px 2px rgba(0,0,0,.35);
+  --cien-h:rgba(0,0,0,.4); --cien-m:rgba(0,0,0,.55); --cien-o:rgba(0,0,0,.85);
+  --scrim:rgba(0,0,0,.55); --scrim2:rgba(0,0,0,.5);
+  --czerw:#f07167; --czerw-h:rgba(240,113,103,.22); --pom:#f09a40; --pom-h:rgba(240,154,64,.22);
+  --trwa-fg:#74d6a4; --trwa:#1b3d2e; --trwa-l:#2e5f48; --ok-fg:#74d6a4; --ok-bg:#1b3d2e;
+  --akt-fg:#74d6a4; --akt:#1b3d2e; --wyb:#1d3028; --baza-fg:#74d6a4; --baza:#1b3d2e;
+  --ser-ok-fg:#74d6a4; --ser-ok:#1b3d2e; --ser-no-fg:#f7a093; --ser-no:#472521;
+  --rpe:#f5a959; --rpe-bg:#4a3419; --nota-fg:#d6e7ff; --nota:#1d2b42; --nota-l:#62a5f6;
+  --zloto-fg:#f6da95; --zloto:#5b491f; --zloto-l:#84692c; --test-n:#e8c96a;
+  --uw-r-fg:#f7a093; --uw-r:#3a2220; --uw-r-i:#f7a093; --film-l:#7a4a44;
+  --uw-z-fg:#e8c96a; --uw-z:#322d1f; --uw-z-l:#5b491f; --uw-z-i:#e8c96a;
+  --zle:#f7a093; --zle-h:#472521; --zle2:#f7a093; --zle2-h:#472521; --zle2-l:#6b3a34; --blad:#f7a093;
+  --k-prep:oklch(0.82 0.1 155); --k-prep-t:oklch(0.32 0.05 155); --k-plyo:oklch(0.82 0.1 60); --k-plyo-t:oklch(0.32 0.05 60);
+  --k-jump:oklch(0.8 0.11 40); --k-jump-t:oklch(0.32 0.06 40); --k-throws:oklch(0.82 0.09 200); --k-throws-t:oklch(0.32 0.045 200);
+  --k-run:oklch(0.8 0.11 350); --k-run-t:oklch(0.32 0.06 350); --k-sled:oklch(0.82 0.09 145); --k-sled-t:oklch(0.32 0.045 145);
+  --k-iso:oklch(0.81 0.09 285); --k-iso-t:oklch(0.33 0.06 285); --k-wzor:oklch(0.81 0.09 255); --k-wzor-t:oklch(0.32 0.055 255);
+  --k-staw:oklch(0.81 0.1 310); --k-staw-t:oklch(0.33 0.06 310);
+  --a-prep:oklch(0.77 0.13 155); --a-plyo:oklch(0.77 0.13 60); --a-main:oklch(0.75 0.12 255); --a-inne:oklch(0.76 0.02 90);
+}
+/* nie na html: przy innym color-scheme niż ma ramka przeglądarka podkłada pod dokument białe tło */
+html[data-tryb=ciemny] #root{color-scheme:dark}
+html[data-tryb=ciemny] #root iframe{color-scheme:light}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--page)}
 body{font-family:'Archivo',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
 a{color:var(--link);text-decoration:none} a:hover{color:var(--link-h);text-decoration:underline}
 input,button,select,textarea{font-family:'Archivo',system-ui,sans-serif}
-input:focus,select:focus{outline:none} ::placeholder{color:#c3c0b8}
+input:focus,select:focus{outline:none} ::placeholder{color:var(--ph)}
 select{appearance:none;background-image:none}
 
 .app{display:flex;min-height:720px}
 
 /* ---- sidebar ---- */
-.side{width:224px;flex-shrink:0;background:var(--card);position:relative;z-index:2;
-  box-shadow:1px 0 0 var(--hair), 4px 0 16px rgba(28,27,24,.05);
+.side{width:224px;flex-shrink:0;background:var(--side);position:relative;z-index:2;
+  box-shadow:1px 0 0 var(--hair), 4px 0 16px var(--side-cien);
   display:flex;flex-direction:column;padding:26px 14px 18px}
 .brand{display:flex;align-items:center;gap:10px;padding:0 6px 16px;margin-bottom:18px;
   border-bottom:1px solid var(--hair)}
@@ -44,7 +111,7 @@ select{appearance:none;background-image:none}
 .navitem{display:flex;align-items:center;gap:9px;border:none;background:transparent;color:var(--dim);
   font-size:13.5px;font-weight:600;text-align:left;padding:8px 10px;border-radius:6px;cursor:pointer}
 .navitem i{width:3px;height:15px;border-radius:2px;background:transparent;flex-shrink:0}
-.navitem:hover{background:#f4f3ef}
+.navitem:hover{background:var(--nav-h)}
 .navitem.on{background:var(--fill);color:var(--ink);font-weight:700}
 .navitem.on i{background:var(--ink)}
 .side .spacer{flex:1}
@@ -55,19 +122,21 @@ select{appearance:none;background-image:none}
 .toolstog{display:flex;align-items:center;justify-content:space-between;width:100%;border:none;
   background:transparent;cursor:pointer;font:inherit;letter-spacing:inherit;text-transform:inherit;
   color:inherit;padding:5px 6px;border-radius:6px;text-align:left}
-.toolstog:hover{background:#f4f3ef;color:var(--ink)}
+.toolstog:hover{background:var(--nav-h);color:var(--ink)}
 .toolstog b{font-size:11px;font-weight:700;transition:transform .15s;transform:rotate(-90deg)}
 .toolstog.otw b{transform:none}
 .me{display:flex;align-items:center;gap:8px;padding:10px 10px 0;border-top:1px solid var(--hair2)}
-.me i{width:24px;height:24px;border-radius:999px;background:#ecebe6;font-size:10.5px;font-weight:700;
+.me i{width:24px;height:24px;border-radius:999px;background:var(--wyp);font-size:10.5px;font-weight:700;
   color:var(--dim);display:inline-flex;align-items:center;justify-content:center}
 .me span{font-size:12.5px;font-weight:600;color:var(--dim)}
 .me .wyloguj{margin-left:auto;border:none;background:transparent;color:var(--mute);font-size:12px;cursor:pointer;padding:4px 2px}
 .me .wyloguj:hover{color:var(--ink);text-decoration:underline}
+.wygl{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair);display:flex;flex-direction:column}
 
 /* ---- page ---- */
 .main{flex:1;min-width:0;position:relative}
 .page{max-width:1180px;padding:34px 40px 70px}
+.page.szeroka{max-width:1480px}      /* profil osoby: kafelki na całą szerokość okna (Filip 2026-12-25) */
 h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .sub{font-size:14px;color:var(--dim);margin-top:5px}
 .pagehead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
@@ -80,20 +149,20 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   padding:8px 15px;border-radius:6px;cursor:pointer;text-decoration:none;display:inline-flex;
   align-items:center;justify-content:center;gap:7px}
 .btn:hover{background:var(--fill);text-decoration:none}
-.btn.primary{border:none;background:var(--ink);color:#fff;padding:9px 18px}
-.btn.primary:hover{background:#333029}
+.btn.primary{border:none;background:var(--glowny);color:var(--glowny-fg);box-shadow:var(--glowny-c);padding:9px 18px}
+.btn.primary:hover{background:var(--ink-h)}
 .btn.ghost{color:var(--dim)} .btn.ghost:hover{color:var(--ink)}
-.btn.dash{border:1px dashed #c9c5bb;background:transparent;color:var(--mute)}
-.btn.dash:hover{background:#f4f3ef;color:var(--ink);border-color:var(--mute2)}
+.btn.dash{border:1px dashed var(--line-h);background:transparent;color:var(--mute)}
+.btn.dash:hover{background:var(--nav-h);color:var(--ink);border-color:var(--mute2)}
 .btn.sm{font-size:12.5px;padding:7px 14px}
 .btn.xs{font-size:12px;padding:5px 12px}
-.iconbtn{border:none;background:transparent;color:#c9c5bb;font-size:14px;cursor:pointer;padding:4px;line-height:1}
+.iconbtn{border:none;background:transparent;color:var(--ikona);font-size:14px;cursor:pointer;padding:4px;line-height:1}
 .iconbtn:hover{color:var(--ink)}
-.iconbtn.del:hover{color:#c0392b}
+.iconbtn.del:hover{color:var(--zle)}
 
 /* ---- inputs ---- */
-.in{border:1px solid var(--line2);border-radius:6px;padding:9px 11px;font-size:13.5px;background:#fdfdfb;color:var(--ink)}
-.in:focus{border-color:var(--mute2);background:#fff}
+.in{border:1px solid var(--line2);border-radius:6px;padding:9px 11px;font-size:13.5px;background:var(--pole);color:var(--ink)}
+.in:focus{border-color:var(--mute2);background:var(--pole-f)}
 .in.sm{padding:8px 11px}
 .field{display:flex;flex-direction:column;gap:6px}
 .field>span{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute2)}
@@ -135,35 +204,13 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .num{font-variant-numeric:tabular-nums}
 .badge{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
   border-radius:4px;padding:3px 7px;justify-self:start}
-.chev{font-size:13px;color:#c9c5bb;text-align:right}
+.chev{font-size:13px;color:var(--ikona);text-align:right}
 
 /* ---- start ---- */
-/* Start: dwa duże kafle zamiast liczników (Filip 2026-09-29) */
-.startkafle{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:26px}
-.startkafel{display:flex;align-items:center;justify-content:center;min-height:96px;text-align:center;
-  background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;cursor:pointer;
-  font:inherit;font-size:19px;font-weight:800;letter-spacing:-.01em;color:var(--ink)}
-.startkafel:hover{border-color:#c9c5bb;background:#fdfdfb}
-.startkafel.ciemny{background:var(--ink);border-color:var(--ink);color:#fff}
-.startkafel.ciemny:hover{background:#333029}
-.kon{display:flex;align-items:center;gap:11px;width:100%;border:none;border-bottom:1px solid var(--hair2);
-  background:transparent;padding:12px 16px;cursor:pointer;font:inherit;color:inherit;text-align:left}
-.kon:last-child{border-bottom:0}
-.kon:hover{background:var(--hover)}
-.kon .sw{width:10px;height:10px;border-radius:50%;flex-shrink:0}
-.kon .sw.czerw{background:#d6453d;box-shadow:0 0 0 3px rgba(214,69,61,.18)}
-.kon .sw.pom{background:#e8962e;box-shadow:0 0 0 3px rgba(232,150,46,.2)}
-.kon b{flex:1;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.kon .ile{font-size:13px;font-weight:700;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:20px;margin-top:24px;align-items:start}
 .cols>div{min-width:0}
 .addrow{display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-bottom:1px solid var(--hair2)}
 .addrow input{min-width:0}
-.qrow{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--hair2)}
-.qrow:hover{background:var(--hover)}
-.qrow .d{font-size:12px;font-weight:600;color:var(--mute);width:46px;flex-shrink:0;font-variant-numeric:tabular-nums}
-.qrow .n{font-size:13.5px;font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.qrow .p{font-size:12.5px;color:var(--mute);white-space:nowrap}
 .empty{padding:26px 14px;text-align:center;font-size:13px;color:var(--mute2)}
 .nrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;font:inherit;color:inherit;
   border-bottom:1px solid var(--hair2);background:transparent;padding:11px 14px;cursor:pointer}
@@ -173,22 +220,17 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .nrow .t{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
 .nrow .t b{font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
 .nrow .t s{font-size:12px;color:var(--mute);text-decoration:none}
-.rrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:none;
-  border-bottom:1px solid var(--hair2);background:transparent;padding:11px 14px;cursor:pointer}
-.rrow:hover{background:var(--hover)}
-.rrow i{width:24px;height:24px;border-radius:6px;background:var(--fill);color:var(--dim);font-size:11px;
-  font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-style:normal}
-.rrow .t{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0}
-.rrow .t b{font-size:13.5px;font-weight:600}
-.rrow .t s{font-size:11.5px;color:var(--mute);text-decoration:none}
+.nrow .t b em{font-style:normal;font-size:11.5px;font-weight:600;color:var(--mute);margin-left:8px;font-variant-numeric:tabular-nums}
+.nrow .t s.nie{color:var(--red-fg);overflow-wrap:anywhere}
+.nrow .t s.uw{color:var(--ink);overflow-wrap:anywhere}
 
 /* ---- plan detail ---- */
 .wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(268px,1fr));gap:12px}
 .wcard{display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left;background:var(--card);
   border:1px solid var(--line);border-radius:10px;padding:15px 16px 16px;cursor:pointer;text-decoration:none;color:var(--ink)}
-.wcard:hover{background:#fdfdfb;border-color:#c9c5bb;text-decoration:none}
+.wcard:hover{background:var(--card-h);border-color:var(--line-h);text-decoration:none}
 .wcard .h{display:flex;align-items:center;gap:9px}
-.wcard .h i{width:24px;height:24px;border-radius:6px;background:var(--ink);color:#fff;font-size:11.5px;
+.wcard .h i{width:24px;height:24px;border-radius:6px;background:var(--glowny);color:var(--glowny-fg);font-size:11.5px;
   font-weight:700;display:inline-flex;align-items:center;justify-content:center;font-style:normal}
 .wcard .h b{font-size:15px;font-weight:700}
 .wcard .m{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;color:var(--mute)}
@@ -208,30 +250,39 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   border-radius:6px;padding:2px}
 .seg{border:none;background:transparent;color:var(--dim);font-size:12px;font-weight:600;
   padding:6px 9px;border-radius:5px;cursor:pointer;white-space:nowrap}
-.seg.on{background:#fff;color:var(--ink)}
+.seg.on{background:var(--seg-on);color:var(--ink)}
 .thumb{width:44px;height:28px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;
-  font-size:10px;font-weight:700;background:#ecebe6;color:var(--mute)}
-.thumb.no{background:var(--red-bg);color:#c0603f}
+  font-size:10px;font-weight:700;background:var(--wyp);color:var(--mute)}
+.thumb.no{background:var(--red-bg);color:var(--uw-r-i)}
 .notice{display:flex;align-items:center;gap:9px;border-radius:8px;padding:11px 14px;margin-top:18px;font-size:13px}
 .notice i{width:3px;height:26px;border-radius:2px;flex-shrink:0}
-.notice.red{background:#fdf7f6;border:1px solid var(--red-line);color:#7d4433}
-.notice.red i{background:#c0603f}
-.notice.amber{background:#fdfaf2;border:1px solid #ecdfc4;color:#7a5a1e}
-.notice.amber i{background:#c08b2f}
-.filminput{border:1px dashed #d9b8b3;background:#fdf7f6;border-radius:6px;padding:8px 11px;font-size:13px}
-.filminput:focus{border-style:solid;border-color:var(--mute2);background:#fff}
+.notice.red{background:var(--uw-r);border:1px solid var(--red-line);color:var(--uw-r-fg)}
+.notice.red i{background:var(--uw-r-i)}
+.notice.amber{background:var(--uw-z);border:1px solid var(--uw-z-l);color:var(--uw-z-fg)}
+.notice.amber i{background:var(--uw-z-i)}
+.filminput{border:1px dashed var(--film-l);background:var(--uw-r);border-radius:6px;padding:8px 11px;font-size:13px}
+.filminput:focus{border-style:solid;border-color:var(--mute2);background:var(--pole-f)}
 
 /* ---- modal ---- */
-.scrim{position:absolute;inset:0;background:rgba(28,27,24,.32);z-index:60}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:60}
+/* podgląd telefonu: prawdziwa strona zawodnika w ramce (tylko do obejrzenia) */
+#tel{position:absolute;inset:0;z-index:70}
+#tel[hidden]{display:none}
+.telscrim{position:absolute;inset:0;background:var(--scrim)}
+.telramka{position:absolute;left:50%;transform:translate(-50%,-50%);width:min(390px,calc(100vw - 24px));display:flex;flex-direction:column;
+  background:#0f1011;border:1px solid #3a3e46;border-radius:26px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+.telhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 18px;font-size:12.5px;font-weight:600;color:#a29e95;background:#17191c}
+.telhead button{min-width:36px;min-height:36px;border:0;border-radius:999px;background:transparent;color:#d3d0c8;font-size:15px;cursor:pointer}
+.telramka iframe{flex:1;width:100%;border:0;background:#0f1011}
 .scrim .modal{position:absolute;left:50%;top:var(--mtop,50%);transform:translate(-50%,-50%);
   max-height:var(--mmax,calc(100% - 32px));overflow:auto}
-.modal{width:480px;background:#fff;border:1px solid var(--line);border-radius:8px;
-  box-shadow:0 24px 60px -24px rgba(28,27,24,.4)}
+.modal{width:480px;background:var(--card);border:1px solid var(--line);border-radius:8px;
+  box-shadow:0 24px 60px -24px var(--cien-o)}
 .modal .mh{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;
   border-bottom:1px solid var(--hair2)}
 .modal .mh b{font-size:16px;font-weight:700}
 .modal .mb{padding:20px;display:flex;flex-direction:column;gap:14px}
-.modal .mf{display:flex;align-items:center;gap:9px;padding:14px 20px;border-top:1px solid var(--hair2);background:#fdfdfb}
+.modal .mf{display:flex;align-items:center;gap:9px;padding:14px 20px;border-top:1px solid var(--hair2);background:var(--stopka)}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .grid2 .field .in{min-width:0;width:100%}
 /* Instrukcja obsługi (Filip 2026-09-28: prosto, najważniejsze opcje, bez ściany tekstu) */
@@ -252,15 +303,15 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 
 /* ---- rozszerzenia integracyjne (funkcje istniejacej aplikacji) ---- */
 .menuwrap{position:relative}
-.menu{position:absolute;right:0;top:40px;z-index:30;background:#fff;border:1px solid var(--line);
-  border-radius:6px;box-shadow:0 8px 28px rgba(28,27,24,.12);min-width:236px;padding:6px;
+.menu{position:absolute;right:0;top:40px;z-index:30;background:var(--card);border:1px solid var(--line);
+  border-radius:6px;box-shadow:0 8px 28px var(--cien-m);min-width:236px;padding:6px;
   display:flex;flex-direction:column;gap:1px}
 .mi{border:none;background:transparent;text-align:left;font-size:13px;font-weight:600;color:var(--ink);
   padding:8px 10px;border-radius:5px;cursor:pointer;font-family:inherit}
-.mi:hover{background:var(--fill)} .mi.danger{color:#c0392b} .mi.danger:hover{background:#fdf3f2}
+.mi:hover{background:var(--fill)} .mi.danger{color:var(--zle)} .mi.danger:hover{background:var(--zle-h)}
 .msep{height:1px;background:var(--hair2);margin:4px 2px}
-.ok{font-size:11px;font-weight:600;color:oklch(0.45 0.12 155);background:oklch(0.95 0.04 155);
-  border:1px solid oklch(0.88 0.06 155);border-radius:4px;padding:2px 7px}
+.ok{font-size:11px;font-weight:600;color:var(--trwa-fg);background:var(--trwa);
+  border:1px solid var(--trwa-l);border-radius:4px;padding:2px 7px}
 .pickbar{display:flex;align-items:center;gap:10px;background:var(--tint);border:1px solid var(--line);
   border-radius:8px;padding:10px 14px;margin-top:18px;font-size:13px}
 .pickbar>span{flex:1;min-width:0}
@@ -268,21 +319,21 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .trow.pick{cursor:pointer}
 /* przełącznik panelu trenera — prawy górny róg (Filip 2026-09-02) */
 .topbar{display:flex;justify-content:flex-end;padding:14px 40px 0;position:relative;z-index:20}
-.coachbtn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;
+.coachbtn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);
   color:var(--ink);font-size:13px;font-weight:600;padding:5px 12px 5px 5px;border-radius:999px;cursor:pointer}
 .coachbtn:hover{background:var(--fill)}
-.coachbtn i{width:26px;height:26px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;
+.coachbtn i{width:26px;height:26px;border-radius:999px;background:var(--glowny);color:var(--glowny-fg);font-size:12px;
   font-weight:700;font-style:normal;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .coachbtn s{color:var(--mute2);text-decoration:none;font-size:11px}
 .undobar{display:flex;align-items:center;gap:12px;margin:14px 40px 0;padding:10px 14px;
-  background:var(--ink);color:#fff;border-radius:8px;font-size:13px;max-width:640px}
+  background:var(--pasek);box-shadow:var(--pasek-l);color:#fff;border-radius:8px;font-size:13px;max-width:640px}
 .undobar b{font-weight:700}
 .undobar button{margin-left:auto;border:1px solid rgba(255,255,255,.45);background:transparent;
   color:#fff;border-radius:6px;padding:5px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
 .undobar button:hover{background:rgba(255,255,255,.14)}
 .undobar button.x{margin-left:0;border:none;padding:4px 6px;font-size:13px;opacity:.75}
-.coachmenu{position:absolute;right:40px;top:50px;z-index:30;background:#fff;border:1px solid var(--line);
-  border-radius:8px;box-shadow:0 8px 28px rgba(28,27,24,.12);min-width:210px;padding:6px;
+.coachmenu{position:absolute;right:40px;top:50px;z-index:30;background:var(--card);border:1px solid var(--line);
+  border-radius:8px;box-shadow:0 8px 28px var(--cien-m);min-width:210px;padding:6px;
   display:flex;flex-direction:column;gap:1px}
 .coachmenu button{display:flex;align-items:center;gap:9px;border:none;background:transparent;text-align:left;
   font-size:13px;font-weight:600;color:var(--ink);padding:8px 10px;border-radius:5px;cursor:pointer;font-family:inherit}
@@ -290,14 +341,14 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .coachmenu button.on{background:var(--fill)}
 .coachmenu i{width:24px;height:24px;border-radius:999px;background:var(--fill);color:var(--dim);font-size:11px;
   font-weight:700;font-style:normal;display:inline-flex;align-items:center;justify-content:center}
-.coachmenu button.on i{background:var(--ink);color:#fff}
+.coachmenu button.on i{background:var(--glowny);color:var(--glowny-fg)}
 /* zwijany panel boczny (Filip 2026-09-02): po otwarciu apki zawsze
    rozwiniety, zwiniecie zyje tylko do przeladowania strony */
 .main{position:relative}
-.navtoggle{margin-left:auto;border:1px solid var(--line);background:#fff;color:var(--dim);width:24px;height:24px;
+.navtoggle{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--dim);width:24px;height:24px;
   border-radius:6px;cursor:pointer;font-size:14px;line-height:1;padding:0;flex-shrink:0}
 .navtoggle:hover{background:var(--fill);color:var(--ink)}
-.navopen{position:absolute;left:12px;top:14px;z-index:30;border:1px solid var(--line);background:#fff;color:var(--dim);
+.navopen{position:absolute;left:12px;top:14px;z-index:30;border:1px solid var(--line);background:var(--card);color:var(--dim);
   width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:15px;line-height:1;padding:0}
 .navopen:hover{background:var(--fill);color:var(--ink)}
 /* komórka-przycisk w wierszu listy (np. folder planu) */
@@ -312,198 +363,197 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 
 /* ---- Podopieczni ---- */
 .osoba{display:flex;align-items:center;gap:14px;width:100%;padding:13px 16px;
-  background:none;border:0;border-bottom:1px solid #f0efea;cursor:pointer;text-align:left;font:inherit}
+  background:none;border:0;border-bottom:1px solid var(--hair5);cursor:pointer;text-align:left;font:inherit}
 .osoba:last-child{border-bottom:0}
-.osoba:hover{background:#faf9f6}
-.ini{flex:none;width:38px;height:38px;border-radius:11px;background:#eceae3;color:#5c5949;
+.osoba:hover{background:var(--hov)}
+.ini{flex:none;width:38px;height:38px;border-radius:11px;background:var(--ini);color:var(--dim2);
   display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;letter-spacing:.02em}
 .ini.big{width:52px;height:52px;border-radius:15px;font-size:17px}
 .ktohead{display:flex;align-items:center;gap:14px}
 .kto{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.kto b{font-size:14px;font-weight:650;color:#1c1b18;overflow-wrap:anywhere}
-.kto i{font-style:normal;font-size:12px;color:#8a8779}
+.kto b{font-size:14px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.kto i{font-style:normal;font-size:12px;color:var(--mute3)}
 .licz{display:flex;flex-direction:column;align-items:center;gap:1px;flex:none;min-width:52px}
-.licz em{font-style:normal;font-size:15px;font-weight:700;color:#3c3a33}
-.licz span{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#a5a294}
-.licz.test em{color:#a8811f}
-.osoba .strzalka{flex:none;color:#c3c0b3;font-size:19px;padding-left:2px}
+.licz em{font-style:normal;font-size:15px;font-weight:700;color:var(--ink2)}
+.licz span{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute4)}
+.licz.test em{color:var(--test-n)}
+.osoba .strzalka{flex:none;color:var(--strz);font-size:19px;padding-left:2px}
 .etyk{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;
-  color:#8a8779;padding:14px 16px 8px}
-.rmznak{display:inline-block;padding:2px 8px;border-radius:6px;background:#fdf3d4;
-  color:#7a5b16;font-weight:700;font-size:11px;letter-spacing:.03em;box-shadow:inset 0 0 0 1px #e8c96a}
-.pusto{padding:20px 16px;color:#8a8779;font-size:13px;line-height:1.5}
+  color:var(--mute3);padding:14px 16px 8px}
+.rmznak{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--zloto);
+  color:var(--zloto-fg);font-weight:700;font-size:11px;letter-spacing:.03em;box-shadow:inset 0 0 0 1px var(--zloto-l)}
+.pusto{padding:20px 16px;color:var(--mute3);font-size:13px;line-height:1.5}
 
 /* ---- profil zawodnika: sekcje z oddechem ---- */
 .profhead{display:flex;align-items:center;gap:15px;margin:0 0 18px}
 .profhead h1{margin:0}
 .profhead .sub{margin-top:3px}
-.segs.profzak{display:inline-flex;margin:0 0 22px}
 .sekcja{margin:0 0 26px}
 .sekcja:last-child{margin-bottom:0}
 .sekcja h2{margin:0 0 11px;font-size:12px;font-weight:700;text-transform:uppercase;
-  letter-spacing:.08em;color:#8a8779;display:flex;align-items:center;gap:8px}
-.sekcja h2 .ilez{font-size:10.5px;font-weight:700;color:#a5a294;background:#f2f1eb;
+  letter-spacing:.08em;color:var(--mute3);display:flex;align-items:center;gap:8px}
+.sekcja h2 .ilez{font-size:10.5px;font-weight:700;color:var(--mute4);background:var(--fill2);
   padding:2px 7px;border-radius:20px;letter-spacing:.02em}
-.sekcja .podpis{margin:-4px 0 11px;font-size:12px;color:#a5a294;line-height:1.5;max-width:560px}
+.sekcja .podpis{margin:-4px 0 11px;font-size:12px;color:var(--mute4);line-height:1.5;max-width:560px}
 
 /* Wykonanie jak plan na telefonie (Filip 2026-09-30): trening i sekcje się
    zwijają, Movement Prep zwinięty na start */
 .wtr{margin:0 0 22px}
 .wtrh{display:flex;align-items:center;gap:10px;width:100%;padding:0;margin:0 0 4px;border:0;background:none;
   font:inherit;text-align:left;cursor:pointer;color:inherit}
-.wtrh b{font-size:15px;font-weight:700;color:#1c1b18}
-.wtrh .ilez{font-size:10.5px;font-weight:700;color:#a5a294;background:#f2f1eb;padding:2px 7px;border-radius:20px}
-.wtrh s{margin-left:auto;text-decoration:none;color:#8a8779;font-size:17px;line-height:1}
-.wtr .podpis{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;font-size:12px;color:#a5a294}
-.wplan{border:0;background:none;padding:0;font:inherit;font-size:12px;font-weight:600;color:#2563eb;cursor:pointer}
-.wsek{border-top:1px solid #f2f1eb}
+.wtrh b{font-size:15px;font-weight:700;color:var(--ink)}
+.wtrh .ilez{font-size:10.5px;font-weight:700;color:var(--mute4);background:var(--fill2);padding:2px 7px;border-radius:20px}
+.wtrh s{margin-left:auto;text-decoration:none;color:var(--mute3);font-size:17px;line-height:1}
+.wtr .podpis{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;font-size:12px;color:var(--mute4)}
+.wplan{border:0;background:none;padding:0;font:inherit;font-size:12px;font-weight:600;color:var(--link2);cursor:pointer}
+.wsek{border-top:1px solid var(--hair3)}
 .wsek:first-child{border-top:0}
 .wsekh{display:flex;align-items:center;gap:9px;width:100%;padding:12px 16px;border:0;background:none;
   font:inherit;text-align:left;cursor:pointer;color:var(--acc)}
-.wsekh:hover{background:#faf9f6}
+.wsekh:hover{background:var(--hov)}
 .wsekh i{width:4px;height:15px;border-radius:2px;background:var(--acc)}
 .wsekh span{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
-.wsekh em{font-style:normal;margin-left:auto;font-size:12px;font-weight:600;color:#a5a294}
-.wsekh s{text-decoration:none;color:#8a8779;font-size:16px;line-height:1;width:16px;text-align:center}
+.wsekh em{font-style:normal;margin-left:auto;font-size:12px;font-weight:600;color:var(--mute4)}
+.wsekh s{text-decoration:none;color:var(--mute3);font-size:16px;line-height:1;width:16px;text-align:center}
 .wpoz{display:flex;gap:12px;padding:10px 16px 12px}
-.wpoz+.wpoz{border-top:1px dashed #f2f1eb}
-.wslot{flex:none;width:30px;height:30px;border-radius:999px;background:var(--acc);color:#fff;font-size:12px;
+.wpoz+.wpoz{border-top:1px dashed var(--hair3)}
+.wslot{flex:none;width:30px;height:30px;border-radius:999px;background:var(--acc);color:var(--na);font-size:12px;
   font-weight:800;display:inline-flex;align-items:center;justify-content:center}
-.wslot.pusty{background:#f2f1eb;color:#a5a294}
+.wslot.pusty{background:var(--fill2);color:var(--mute4)}
 .wtresc{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
 .wnaz{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.wnaz b{font-size:14.5px;font-weight:650;color:#1c1b18}
-.wdawka{font-size:12.5px;font-weight:600;color:#8a8779;font-variant-numeric:tabular-nums}
-.wdawka i{font-style:normal;font-size:11.5px;font-weight:700;color:oklch(.5 .13 60);background:oklch(.96 .04 75);
+.wnaz b{font-size:14.5px;font-weight:650;color:var(--ink)}
+.wdawka{font-size:12.5px;font-weight:600;color:var(--mute3);font-variant-numeric:tabular-nums}
+.wdawka i{font-style:normal;font-size:11.5px;font-weight:700;color:var(--rpe);background:var(--rpe-bg);
   border-radius:6px;padding:1px 6px}
 .wserie{display:flex;flex-wrap:wrap;gap:6px}
-.wch{display:inline-flex;align-items:baseline;gap:5px;padding:4px 10px;border-radius:9px;background:#f4f3ee;
-  font-size:13px;font-weight:650;color:#1c1b18;font-variant-numeric:tabular-nums}
-.wch i{font-style:normal;font-size:11.5px;font-weight:700;color:oklch(.5 .13 60)}
-.wch.ok{background:#eef5ea;color:#1f4d1a}
-.wch.skip{background:#fbeeed;color:#a33b2c}
-.wch.szara{color:#a5a294}
-.wbrak{font-size:12.5px;color:#c3c0b8}
-.wnota{padding:7px 11px;border-radius:9px;background:#e8f0fe;border-left:3px solid #3b6fd8;color:#1e3a6e;font-size:13px;line-height:1.4}
+.wch{display:inline-flex;align-items:baseline;gap:5px;padding:4px 10px;border-radius:9px;background:var(--fill3);
+  font-size:13px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.wch i{font-style:normal;font-size:11.5px;font-weight:700;color:var(--rpe)}
+.wch.ok{background:var(--ser-ok);color:var(--ser-ok-fg)}
+.wch.skip{background:var(--ser-no);color:var(--ser-no-fg)}
+.wch.szara{color:var(--mute4)}
+.wbrak{font-size:12.5px;color:var(--ph)}
+.wnota{padding:7px 11px;border-radius:9px;background:var(--nota);border-left:3px solid var(--nota-l);color:var(--nota-fg);font-size:13px;line-height:1.4}
 
 /* kafelek aktualnego planu — zielony znacznik w prawym górnym rogu */
 .kafelplan{position:relative;display:flex;flex-direction:column;gap:5px;
-  padding:17px 19px 18px;background:#fff;border:1px solid #eceae3;border-radius:13px;
+  padding:17px 19px 18px;background:var(--card);border:1px solid var(--line3);border-radius:13px;
   cursor:pointer;transition:border-color .12s,box-shadow .12s}
-.kafelplan:hover{border-color:#dcd9cf;box-shadow:0 1px 3px rgba(28,27,24,.06)}
+.kafelplan:hover{border-color:var(--line3-h);box-shadow:0 1px 3px var(--cien-h)}
 .kafelplan .aktywny{position:absolute;top:14px;right:14px}
-.kafelplan b{font-size:16px;font-weight:650;color:#1c1b18;padding-right:78px;line-height:1.3}
-.kafelplan .meta{font-size:12.5px;color:#8a8779}
+.kafelplan b{font-size:16px;font-weight:650;color:var(--ink);padding-right:78px;line-height:1.3}
+.kafelplan .meta{font-size:12.5px;color:var(--mute3)}
 
 /* plany wcześniejsze — lista z datami */
 .planrow{display:flex;align-items:center;gap:14px;width:100%;padding:13px 17px;
-  background:none;border:0;border-bottom:1px solid #f2f1eb;cursor:pointer;
+  background:none;border:0;border-bottom:1px solid var(--hair3);cursor:pointer;
   text-align:left;font:inherit}
 .planrow:last-child{border-bottom:0}
-.planrow:hover{background:#faf9f6}
-.planrow .pdata{flex:none;width:82px;font-size:12px;color:#8a8779;
+.planrow:hover{background:var(--hov)}
+.planrow .pdata{flex:none;width:82px;font-size:12px;color:var(--mute3);
   font-variant-numeric:tabular-nums}
-.planrow b{font-size:13.5px;font-weight:650;color:#1c1b18;flex:1;min-width:0;
+.planrow b{font-size:13.5px;font-weight:650;color:var(--ink);flex:1;min-width:0;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .planrow b{flex:1 0 160px}
-.planrow .pmeta{flex:0 1 auto;min-width:0;white-space:normal;font-size:12px;color:#a5a294}
-.planrow .strzalka{flex:none;color:#c3c0b3;font-size:18px}
+.planrow .pmeta{flex:0 1 auto;min-width:0;white-space:normal;font-size:12px;color:var(--mute4)}
+.planrow .strzalka{flex:none;color:var(--strz);font-size:18px}
 
 /* testy siłowe — kafelki w katalogu */
 .testy-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:12px}
 .testkafel{display:flex;flex-direction:column;gap:7px;padding:14px 15px 15px;
-  background:#fff;border:1px solid #eceae3;border-radius:12px;cursor:pointer;
+  background:var(--card);border:1px solid var(--line3);border-radius:12px;cursor:pointer;
   transition:border-color .12s,box-shadow .12s}
-.testkafel:hover{border-color:#dcd9cf;box-shadow:0 1px 3px rgba(28,27,24,.06)}
-.testkafel.przyszly{background:#fdfcf7}
+.testkafel:hover{border-color:var(--line3-h);box-shadow:0 1px 3px var(--cien-h)}
+.testkafel.przyszly{background:var(--przysz)}
 .testkafel .tgora{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.testkafel .tdata{font-size:12px;color:#8a8779;font-variant-numeric:tabular-nums}
-.testkafel b{font-size:14px;font-weight:650;color:#1c1b18;line-height:1.35}
-.testkafel .twynik{font-size:13px;color:#3c3a33;font-weight:600}
-.testkafel .twynik i{font-style:normal;color:#bdbab0;font-weight:500}
-.testkafel .tskad{font-size:11px;color:#a5a294;margin-top:2px;padding-top:8px;
-  border-top:1px solid #f4f3ee;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.testkafel .tdata{font-size:12px;color:var(--mute3);font-variant-numeric:tabular-nums}
+.testkafel b{font-size:14px;font-weight:650;color:var(--ink);line-height:1.35}
+.testkafel .twynik{font-size:13px;color:var(--ink2);font-weight:600}
+.testkafel .twynik i{font-style:normal;color:var(--slaby);font-weight:500}
+.testkafel .tskad{font-size:11px;color:var(--mute4);margin-top:2px;padding-top:8px;
+  border-top:1px solid var(--hair4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .wroc{display:inline-flex;align-items:center;gap:6px;margin:0 0 12px;padding:6px 12px 6px 9px;
-  background:#fff;border:1px solid #e6e4dc;border-radius:9px;color:#5c5949;font:inherit;
+  background:var(--card);border:1px solid var(--line4);border-radius:9px;color:var(--dim2);font:inherit;
   font-size:12.5px;font-weight:600;cursor:pointer}
-.wroc:hover{background:#faf9f6;color:#1c1b18}
+.wroc:hover{background:var(--hov);color:var(--ink)}
 
 /* ---- Podopieczni: widok kafelkowy ---- */
 .segs.widok{flex:none;align-self:center}
 .kafle{display:grid;grid-template-columns:repeat(auto-fill,minmax(186px,1fr));gap:10px}
 .kafel{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:0;
-  padding:14px 14px 15px;background:#fff;border:1px solid #eceae3;border-radius:12px;
+  padding:14px 14px 15px;background:var(--card);border:1px solid var(--line3);border-radius:12px;
   cursor:pointer;text-align:left;font:inherit;min-height:0;
   transition:border-color .12s,box-shadow .12s}
-.kafel:hover{border-color:#dcd9cf;box-shadow:0 1px 3px rgba(28,27,24,.06)}
+.kafel:hover{border-color:var(--line3-h);box-shadow:0 1px 3px var(--cien-h)}
 .kafel .ini{width:34px;height:34px;border-radius:10px;font-size:12px;margin-bottom:9px}
-.kafel b{font-size:13.5px;font-weight:650;color:#1c1b18;line-height:1.3}
+.kafel b{font-size:13.5px;font-weight:650;color:var(--ink);line-height:1.3}
 /* zielony znacznik „ma aktywny plan" — w kafelku w prawym górnym rogu,
    na liście w jednym rzędzie z nazwiskiem */
-.aktywny{flex:none;padding:3px 8px;border-radius:6px;background:#e8f2e2;color:#41702c;
+.aktywny{flex:none;padding:3px 8px;border-radius:6px;background:var(--akt);color:var(--akt-fg);
   font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 .kafel .aktywny{position:absolute;top:11px;right:11px}
 
 /* ---- Podopieczni: porządki na liście ---- */
 .pagehead .tytul{display:flex;align-items:center;gap:12px}
-.pagehead .narzedzia{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.btn.nowy{display:inline-flex;align-items:center;gap:7px;background:var(--ink);
-  color:#fff;border:1px solid var(--ink);font-weight:650;padding:8px 13px;
-  border-radius:9px;white-space:nowrap;margin-bottom:16px}
-.btn.nowy .plus{font-size:16px;font-weight:400;line-height:1;color:#fff;
+.pagehead .narzedzia{display:flex;align-items:center;gap:8px}
+.btn.nowy{display:inline-flex;align-items:center;gap:7px;background:var(--glowny);
+  color:var(--glowny-fg);border:1px solid var(--glowny-l);font-weight:650;padding:8px 13px;
+  border-radius:9px;white-space:nowrap}
+.btn.nowy .plus{font-size:16px;font-weight:400;line-height:1;color:var(--glowny-fg);
   margin-top:-1px}
-.btn.nowy:hover{background:#000}
-.btn.edyt{background:#fff;border:1px solid #e0ddd4;color:#5c5949;font-weight:650;
+.btn.nowy:hover{background:var(--ink-h2)}
+.btn.edyt{background:var(--card);border:1px solid var(--line5);color:var(--dim2);font-weight:650;
   padding:7px 13px;border-radius:9px}
-.btn.edyt:hover{background:#faf9f6}
-.btn.edyt.on{background:#1c1b18;border-color:#1c1b18;color:#fff}
+.btn.edyt:hover{background:var(--hov)}
+.btn.edyt.on{background:var(--glowny);border-color:var(--glowny-l);color:var(--glowny-fg)}
 .narz{display:flex;gap:4px;flex:none;margin-left:auto}
 .kafel .narz{position:absolute;top:9px;right:9px;margin:0}
-.narz .iconbtn{width:26px;height:26px;border-radius:7px;border:1px solid #eceae3;
-  background:#fff;color:#8a8779;font-size:12px;line-height:1;cursor:pointer}
-.narz .iconbtn:hover{background:#f6f5f1;color:#1c1b18}
-.narz .iconbtn.del:hover{background:#fbecec;border-color:#f0d4d0;color:#b8442f}
+.narz .iconbtn{width:26px;height:26px;border-radius:7px;border:1px solid var(--line3);
+  background:var(--card);color:var(--mute3);font-size:12px;line-height:1;cursor:pointer}
+.narz .iconbtn:hover{background:var(--hov2);color:var(--ink)}
+.narz .iconbtn.del:hover{background:var(--zle2-h);border-color:var(--zle2-l);color:var(--zle2)}
 .osoba.wtrybie,.kafel.wtrybie{cursor:default}
-.kafel.wtrybie:hover{border-color:#eceae3;box-shadow:none}
+.kafel.wtrybie:hover{border-color:var(--line3);box-shadow:none}
 .osoba.wtrybie:hover{background:none}
 .card.ukryci{margin-top:14px}
 .ukrycihead{display:flex;align-items:center;justify-content:space-between;width:100%;
   background:none;border:0;cursor:pointer;font:inherit;padding:0 16px 0 0}
-.ukrycihead:hover .etyk{color:#5c5949}
-.ukrycihead .chev{color:#a5a294;font-size:11px}
+.ukrycihead:hover .etyk{color:var(--dim2)}
+.ukrycihead .chev{color:var(--mute4);font-size:11px}
 .ukryty{display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:9px 16px;border-bottom:1px solid #f4f3ee;font-size:13px;color:#5c5949}
+  padding:9px 16px;border-bottom:1px solid var(--hair4);font-size:13px;color:var(--dim2)}
 .ukryty:last-child{border-bottom:0}
 .btn.mini{padding:4px 10px;font-size:11.5px;border-radius:7px}
 /* okno podopiecznego */
 .modal.waski{max-width:400px}
-.mtxt{margin:0;font-size:13.5px;line-height:1.5;color:#3c3a33}
+.mtxt{margin:0;font-size:13.5px;line-height:1.5;color:var(--ink2)}
 .field .hint{font-size:11.5px;color:var(--mute);margin-top:4px;line-height:1.4}
-.planywyb{display:flex;flex-direction:column;gap:0;border:1px solid #eceae3;
+.planywyb{display:flex;flex-direction:column;gap:0;border:1px solid var(--line3);
   border-radius:9px;overflow:hidden;max-height:212px;overflow-y:auto}
-.planwyb{display:flex;align-items:center;gap:10px;padding:8px 11px;background:#fff;
-  border:0;border-bottom:1px solid #f4f3ee;cursor:pointer;text-align:left;font:inherit;width:100%}
+.planwyb{display:flex;align-items:center;gap:10px;padding:8px 11px;background:var(--card);
+  border:0;border-bottom:1px solid var(--hair4);cursor:pointer;text-align:left;font:inherit;width:100%}
 .planwyb:last-child{border-bottom:0}
-.planwyb:hover{background:#faf9f6}
-.planwyb.on{background:#f2f7ee}
-.planwyb .ptak{flex:none;width:17px;height:17px;border-radius:5px;border:1px solid #d8d5cb;
-  background:#fff;color:#41702c;font-size:11px;font-weight:700;display:flex;
+.planwyb:hover{background:var(--hov)}
+.planwyb.on{background:var(--wyb)}
+.planwyb .ptak{flex:none;width:17px;height:17px;border-radius:5px;border:1px solid var(--line6);
+  background:var(--card);color:var(--akt-fg);font-size:11px;font-weight:700;display:flex;
   align-items:center;justify-content:center}
-.planwyb.on .ptak{background:#41702c;border-color:#41702c;color:#fff}
-.planwyb .pnazwa{font-size:12.5px;font-weight:600;color:#1c1b18;flex:1;min-width:0;
+.planwyb.on .ptak{background:var(--akt-fg);border-color:var(--akt-fg);color:var(--na)}
+.planwyb .pnazwa{font-size:12.5px;font-weight:600;color:var(--ink);flex:1;min-width:0;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.planwyb .pkto{font-size:11.5px;color:#8a8779;flex:none;max-width:130px;
+.planwyb .pkto{font-size:11.5px;color:var(--mute3);flex:none;max-width:130px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .planwyb .pswieze{flex:none;font-size:9.5px;font-weight:700;text-transform:uppercase;
-  letter-spacing:.05em;color:#a5a294;background:#f2f1eb;padding:2px 6px;border-radius:5px}
+  letter-spacing:.05em;color:var(--mute4);background:var(--fill2);padding:2px 6px;border-radius:5px}
 .rozwin{margin-top:7px;align-self:flex-start}
 .pusto.mini{padding:12px;font-size:12.5px}
 .btn.danger{background:#b8442f;border:1px solid #b8442f;color:#fff;font-weight:650}
 .btn.danger:hover{background:#a13c2a}
 
-.in.blad{border-color:#c9553d!important}
-.bladtxt{font-size:11.5px;color:#a8452f;margin-top:4px;font-weight:600}
+.in.blad{border-color:var(--blad)!important}
+.bladtxt{font-size:11.5px;color:var(--red-fg);margin-top:4px;font-weight:600}
 
 /* nagłówek bez podpisu — bez tego h1 dotykał treści pod nim (audyt 2026-09-05) */
 .pagehead.bezsub{margin-bottom:18px}
@@ -516,13 +566,12 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 @media (max-width:700px){
   .app{position:relative;min-height:0}
   .side{position:absolute;left:0;top:0;bottom:0;z-index:70;min-height:100%}
-  .navscrim{display:block;position:absolute;inset:0;z-index:65;background:rgba(28,27,24,.28)}
+  .navscrim{display:block;position:absolute;inset:0;z-index:65;background:var(--scrim2)}
   .page,.main.nocol .page{padding:54px 14px 60px}
   .topbar{padding:12px 14px 0}
   .undobar{margin:12px 14px 0}
   .coachmenu{right:14px}
   h1{font-size:24px}
-  .startkafel{min-height:76px;padding:12px;font-size:16px}
   .cols{grid-template-columns:minmax(0,1fr)}
   .grid2{grid-template-columns:minmax(0,1fr)}
   .grid2 .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -558,10 +607,250 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   .planrow b{flex:1 1 120px}
   .back{padding:10px 0;margin:-10px 0} .modal .mh .iconbtn{min-width:36px;min-height:36px} .seg{padding:9px 11px}
 }
+/* ==========================================================================
+   Ujednolicenie wyglądu (Filip 2026-12-23): jeden zestaw kolorów i zaokrągleń
+   na całą powłokę. Czerń + ciepła biel, żółta kreska z logo APH to jedyny
+   akcent. Zielony / bursztyn / czerwony = wyłącznie stan. Niebieski = lewa
+   noga, pomarańczowy = prawa — nigdzie indziej.
+   ========================================================================== */
+:root{
+  --page:#f6f5f1; --line:#e2dfd6; --line2:#e8e5dd;
+  --accent:#f2c230;
+  --ok-fg:#3d6b2a; --ok-bg:#e8f2e2;
+  --warn-fg:#86601a; --warn-bg:#fbf0d6;
+  --bad-fg:#a8452f; --bad-bg:#fdefeb;
+  --lewa:#3B6FB0; --prawa:#E08A2B; --lz:#2f5f9c; --pz:#944900;
+  --r-s:9px; --r-m:13px; --r-l:16px;
+  --cien:0 1px 2px rgba(28,27,24,.05);
+}
+.card{border-radius:var(--r-m);box-shadow:var(--cien)}
+.btn,.in{border-radius:var(--r-s)}
+.segs{border-radius:11px;padding:3px;background:var(--pig)}
+.seg{border-radius:8px}
+.seg.on{box-shadow:0 1px 2px rgba(28,27,24,.1)}
+.badge,.tab .cnt,.thumb,.thumb img{border-radius:6px}
+.kafel,.kafelplan,.testkafel,.wcard{border-radius:var(--r-m);box-shadow:var(--cien)}
+.wroc{border-radius:var(--r-s)}
+.aktywny{border-radius:999px;padding:3px 9px;background:var(--ok-bg);color:var(--ok-fg)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:999px;
+  padding:4px 10px;background:var(--pig);color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pill.zle{background:var(--bad-bg);color:var(--bad-fg)}
+.pill.uwaga{background:var(--warn-bg);color:var(--warn-fg)}
+.pill.dobrze{background:var(--ok-bg);color:var(--ok-fg)}
+.blokh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 9px;min-height:30px}
+.blokh h2{margin:0;font-size:12px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--ink);
+  display:flex;align-items:center;gap:8px}
+.sekcja h2{font-size:12px;font-weight:800;letter-spacing:.09em;color:var(--ink)}
+.wnota{background:var(--tint);border-left-color:var(--line);color:var(--ink)}
+.wplan{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
+.blokh h2 em{font-style:normal;font-size:11px;font-weight:700;letter-spacing:0;color:var(--dim);
+  background:var(--pig);border-radius:999px;padding:1px 8px}
+
+/* ---- panel boczny: logo APH (klik = Start), ikony, żółty znacznik ---- */
+.brand{padding:0 0 14px;gap:6px}
+.logo{display:flex;align-items:center;gap:10px;flex:1;min-width:0;border:none;background:transparent;
+  padding:4px 6px 4px 4px;border-radius:11px;cursor:pointer;text-align:left;color:var(--ink);font:inherit}
+.logo:hover{background:var(--nav-h)}
+.logo .znak{flex:none;width:38px;height:38px;border-radius:10px;background:#131312;box-shadow:var(--znak-l);display:flex;
+  flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.logo .znak b{font-size:12.5px;font-weight:800;letter-spacing:.03em;color:#fff;line-height:1}
+.logo .znak u{display:block;width:17px;height:2.5px;border-radius:2px;background:var(--accent)}
+.logo .napis{font-size:13px;font-weight:800;letter-spacing:-.01em;line-height:1.2;min-width:0}
+.navitem{border-radius:9px;gap:10px;position:relative}
+.navitem i{display:none}
+.navitem svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;
+  stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+.navitem.on svg{opacity:1}
+.navitem.on::before{content:"";position:absolute;left:-14px;top:7px;bottom:7px;width:3px;
+  border-radius:0 3px 3px 0;background:var(--accent)}
+.navitem.tool{padding-left:37px}
+
+/* ---- Start: „Hej, Filip" i jedna lista rzeczy do zrobienia ---- */
+.hej{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.hej .dzien{font-size:12.5px;font-weight:600;color:var(--mute);margin-bottom:5px}
+.hej .dzien::first-letter{text-transform:uppercase}
+.hej-akcje{display:flex;gap:8px;flex-wrap:wrap}
+.start-cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+.start-cols>div{min-width:0}
+.grupa{margin:0 0 18px}
+.grupa h3{margin:0 0 7px 2px;font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--mute);
+  display:flex;align-items:center;gap:7px}
+.grupa h3 em{font-style:normal;font-weight:700;color:var(--mute2)}
+.zad{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--hair2);min-width:0}
+.zad:last-child{border-bottom:0}
+.zad[data-act]{cursor:pointer}
+.zad[data-act]:hover{background:var(--hover)}
+.zad .co,.kon2 .co{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.zad .co b,.kon2 .co b{font-size:14px;font-weight:650;overflow-wrap:anywhere}
+.zad .co span,.kon2 .co span{font-size:12.5px;color:var(--mute);overflow-wrap:anywhere}
+.zad .pill,.zad .btn,.zad .iconbtn,.kon2 .pill{flex:none}
+.kon2{display:flex;align-items:center;gap:12px;width:100%;border:none;border-bottom:1px solid var(--hair2);
+  background:transparent;padding:11px 16px;cursor:pointer;font:inherit;color:inherit;text-align:left}
+.kon2:last-child{border-bottom:0}
+.kon2:hover{background:var(--hover)}
+.dalsze{display:block;width:100%;border:1px dashed var(--line);border-radius:var(--r-s);background:transparent;
+  padding:9px 14px;font:inherit;font-size:12.5px;font-weight:600;color:var(--dim);cursor:pointer;text-align:left}
+.dalsze:hover{border-color:var(--line7);color:var(--ink)}
+
+/* ---- przegląd podopiecznego: kafelki, starty, trendy z platform ---- */
+.profhead{margin:0 0 20px}
+.profhead .znaczki{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ptaby{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 24px}
+.ptab{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;
+  background:var(--card);border:1px solid var(--line);border-radius:var(--r-l);padding:14px 16px 15px;
+  cursor:pointer;font:inherit;color:var(--ink);box-shadow:var(--cien);min-width:0}
+.ptab:hover{border-color:var(--line7)}
+.ptab.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.ptab.pusty{cursor:default;box-shadow:none;background:transparent}
+.ptab.pusty:hover{border-color:var(--line)}
+.ptab .et{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);padding-right:18px}
+.ptab .ile{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.15;font-variant-numeric:tabular-nums;
+  margin-top:auto}   /* etykieta w dwóch liniach (1180, telefon) nie spycha liczby niżej niż w sąsiednich kaflach */
+.ptab.pusty .ile{color:var(--faint)}
+.ptab .pod{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ptab .idz{position:absolute;top:12px;right:14px;font-size:14px;color:var(--mute2)}
+.kafelplan .tydz{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;color:var(--dim);font-weight:600}
+.kafelplan .tydz i{flex:1;max-width:220px;height:6px;border-radius:999px;background:var(--pig);overflow:hidden;display:block}
+.kafelplan .tydz i u{display:block;height:100%;border-radius:999px;background:var(--ink)}
+/* kalendarz startów: kafelek na górze profilu (Filip 2026-12-25) */
+.kalst{background:var(--card);border:1px solid var(--line);border-radius:var(--r-l);box-shadow:var(--cien);
+  padding:12px 16px 13px;margin:0 0 12px}
+.kalst header{display:flex;align-items:center;gap:2px 12px;min-height:28px}
+.kalst .et,.kalst .btn{white-space:nowrap}
+.kalst .et{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.kalst .brak{font-size:12.5px;color:var(--mute)}
+.kalst header .btn{margin-left:auto}
+.kalst .lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:14px 20px;margin-top:10px;align-items:start}
+.kst{display:flex;align-items:flex-start;gap:8px;min-width:0;border-left:3px solid var(--line7);padding-left:12px}
+.kst .co{flex:1;min-width:0}
+.kst .kiedy{display:flex;align-items:center;flex-wrap:wrap;gap:3px 10px}
+.kst b{font-size:19px;font-weight:800;letter-spacing:-.01em;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kst b.slownie{font-size:15px}      /* „przełom maja i czerwca” */
+.kst .nz{display:block;font-size:13.5px;font-weight:600;color:var(--dim);margin-top:2px;overflow-wrap:anywhere}
+.stform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;align-items:center;gap:10px 14px;margin-top:12px}
+.stform .in{width:100%}
+.stform label{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--dim);cursor:pointer}
+
+/* trendy: wąskie kafelki w kolumnach (układa je ulozKafelki), na telefonie jeden pod drugim */
+.siatka,.siatka .kol,.tkol{display:flex;flex-direction:column;gap:12px}
+.siatka>[data-test="CMJ"]{order:-2}
+.siatka>[data-test="SLJ"]{order:-1}
+.siatka.kolumny{flex-direction:row}
+.siatka.kolumny>.kol{flex:1 1 0;min-width:0;max-width:560px}
+.kol>*,.tkol>*{flex:1 1 auto}               /* dół kolumn wyrównują wykresy, nie puste miejsce */
+.ash{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(262px,100%),1fr));gap:12px;margin-top:12px}
+.tkarta{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:var(--cien);
+  overflow:hidden;display:flex;flex-direction:column}
+.tkarta.klik{cursor:pointer}
+.tkarta.klik:hover{border-color:var(--mute2)}
+.tkarta header{display:flex;align-items:baseline;justify-content:space-between;gap:2px 10px;flex-wrap:wrap;
+  padding:11px 14px 9px;border-bottom:1px solid var(--hair2)}
+.tkarta header b{font-size:14px;font-weight:700}
+.tkarta header span{font-size:12px;color:var(--mute)}
+.metr{display:flex;flex-direction:column;flex:1 1 auto}
+/* metryka: po lewej nazwa, wynik i zmiana, po prawej ostatnie dni */
+.tm{display:grid;grid-template-columns:148px minmax(0,1fr);align-items:center;gap:6px 12px;
+  padding:7px 14px;border-top:1px solid var(--hair2);flex:1 1 auto}
+.tm:first-child,.tm.osd{border-top:0}
+.tm.osd{padding-top:0;padding-bottom:9px;flex:0 0 auto}
+.tm .n{min-width:0}
+.tm .n b{display:block;font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.tm .n>span{font-size:11.5px;color:var(--mute2)}
+.wyk{min-height:72px;min-width:0;align-self:stretch}
+.osd .wyk{height:14px;min-height:0}
+.wyk svg{display:block;overflow:visible}
+.wyk text{font-size:11px;font-weight:600;fill:var(--dim);text-anchor:middle;font-variant-numeric:tabular-nums;
+  paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}
+.wyk text.o{fill:var(--ink);font-weight:800}
+.osd .wyk text{font-weight:500;fill:var(--mute)}
+.wyk .uk{display:none;pointer-events:none}
+.wyk .dz:hover .uk{display:block}
+.wyk .uk rect{fill:var(--ink)}
+.wyk .uk text{fill:var(--card);stroke:none;font-weight:700}
+.tm .w{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:0 10px;margin:2px 0 1px;
+  font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.3}
+.tm .w small{font-size:11px;font-weight:600;color:var(--mute);margin-left:3px}
+.tm .w em{grid-column:1 / -1;font-style:normal;font-size:11.5px;font-weight:600;color:var(--mute)}
+.tm .w .lp{font-size:14.5px}
+.tm .w .lp i{font-style:normal;font-weight:800;margin-right:5px}
+.tm .w .ponad,.tm .w .pom{background:var(--bad-bg);border-radius:6px;padding:1px 6px;justify-self:start}
+.tm .w .pom{background:var(--warn-bg)}
+.tm .w .z{font-size:12px;font-weight:700;color:var(--mute)}
+.tm .w .z.up{color:var(--ok-fg)} .tm .w .z.dn{color:var(--bad-fg)}
+/* jeden dzień testów: bez wykresu, wynik po prawej; asymetria z paskiem pod spodem */
+.jeden .tm{grid-template-columns:minmax(0,1fr) auto}
+.jeden .tm .w{grid-template-columns:auto;text-align:right;margin:0}
+.jeden .wyk{grid-column:1 / -1;height:20px;min-height:0}
+/* EUR, DSI: wynik stoi w tabeli stref, więc obok wykresu jest tylko zmiana */
+.wskaz .tm{grid-template-columns:minmax(0,1fr) 58px;border-top:0;flex:0 0 auto}
+.wskaz .tm .n{order:1}
+.wskaz .tm .n>b,.wskaz .tm .n>span,.wskaz .tm .w>:not(.z){display:none}
+.wskaz .tm .w{grid-template-columns:auto;text-align:right}
+/* tabela stref: wszystkie strefy krótko, przy strefie wyniku — co z niej wynika */
+.zs{display:flex;flex-direction:column;flex:1 1 auto;padding:8px 10px 10px;gap:2px}
+.zw{display:grid;grid-template-columns:minmax(0,1fr) 82px 58px;align-items:center;align-content:center;gap:3px 10px;
+  flex:1 1 auto;min-height:32px;padding:5px 10px 5px 16px;border-radius:8px;position:relative;overflow:hidden}
+.zw::before{content:"";position:absolute;left:3px;top:6px;bottom:6px;width:4px;border-radius:3px;background:var(--zc)}
+.zw b{font-size:13px;font-weight:600;color:var(--dim);overflow-wrap:anywhere}
+.zw span{font-size:12.5px;font-weight:600;color:var(--mute);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.zw.tu{background:color-mix(in srgb,var(--zc) 20%,transparent);padding-top:9px;padding-bottom:10px}
+.zw.tu::before{left:0;top:0;bottom:0;width:5px;border-radius:0}
+.zw.tu b{color:var(--ink);font-weight:800;font-size:14px}
+.zw.tu span{color:var(--ink)}
+.zw u{text-decoration:none;text-align:right;font-size:19px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.zw u small{display:block;font-size:11px;font-weight:600;color:var(--dim)}
+.zw p{grid-column:1 / -1;margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--ink2)}
+.zw p em{display:block;font-style:normal;font-weight:600;color:var(--ink)}
+.zw p em::first-letter{text-transform:uppercase}
+.tkarta .opisw{margin:0;padding:9px 16px 0;font-size:12px;color:var(--mute)}
+.zs.dwa .zw{grid-template-columns:minmax(0,1fr) 76px 74px}
+/* „Dla trenera”: nad czym pracować, test w nawiasie, pod spodem metody (Filip 2026-12-25) */
+.dtk{columns:4 250px;column-gap:12px;margin-bottom:-12px}
+.dtk .tkarta{border-top:3px solid var(--zc);break-inside:avoid;margin-bottom:12px}
+.dtr{padding:10px 16px 14px}
+.dtr p{margin:0;font-size:14.5px;font-weight:700;line-height:1.45;color:var(--ink)}
+.dtr ul+p{margin-top:10px}
+.dtr ul{margin:4px 0 0;padding-left:16px;font-size:13px;line-height:1.5;color:var(--ink2)}
+.dtr em,.dtok em{font-style:normal;font-weight:600}
+.dtr span,.dtok span{font-weight:400;font-size:12.5px;color:var(--mute)}
+.dtok{margin:22px 2px 0;font-size:13px;line-height:1.6;color:var(--ink2)}
+/* osoba: notatka pod nazwiskiem, płeć w oknie */
+.onota{margin:8px 0 0;max-width:640px;font-size:13.5px;line-height:1.45;color:var(--dim);white-space:pre-line}
+.profhead h1 .iconbtn{font-size:15px;color:var(--mute2);vertical-align:2px}
+.plec{align-self:flex-start}
+.plec .seg{padding:8px 16px;font-size:13px}
+.field textarea.in{width:100%;resize:vertical;line-height:1.45}
+
+/* ---- Baza ćwiczeń: kategorie jako pastylki ---- */
+.segrows{gap:8px;margin-top:14px}
+.segrows .segs{background:transparent;padding:0;gap:6px;border-radius:0}
+.segrows .seg{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;box-shadow:none}
+.segrows .seg:hover{border-color:var(--line7);color:var(--ink)}
+.segrows .seg.on{background:var(--glowny);border-color:var(--glowny-l);color:var(--glowny-fg)}
+
+@media (max-width:1000px){
+  .start-cols{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:700px){
+  .ptaby{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .ptab{padding:12px 13px 13px}
+  .ptab:last-child:nth-child(odd){grid-column:1 / -1}      /* piąty kafelek nie zostawia dziury */
+  .ptab .ile{font-size:24px}
+  .stform{grid-template-columns:minmax(0,1fr) auto}
+  .stform .in{grid-column:1 / -1}
+  .kalst header{flex-wrap:wrap}
+  .kalst .brak{order:3;flex-basis:100%}
+  .zad{flex-wrap:wrap;gap:8px 12px}
+  .zad .co{flex:1 1 60%}
+  .start-cols{gap:22px;margin-top:22px}
+  .zad .iconbtn,.kst .iconbtn{min-width:36px;min-height:36px}
+  .segrows .seg{padding:9px 12px}
+}
 </style>
 </head>
 <body>
 <div id="root"></div>
+<div id="tel" hidden></div>
 <script>
 /* ==========================================================================
    Protokół Streamlit — plain JS, bez Node i bez builda.
@@ -573,27 +862,40 @@ const READY = () => parent.postMessage({isStreamlitMessage:true,type:"streamlit:
 const SETH  = h => parent.postMessage({isStreamlitMessage:true,type:"streamlit:setFrameHeight",height:h},"*");
 
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-// „Trening A” z dyktanda dawało „Trening Trening A” — przedrostek tylko przy samej literze/nazwie bez niego
-const trNazwa = t => /^trening\b/i.test(String(t||"").trim()) ? String(t).trim() : "Trening " + String(t||"").trim();
+// „Trening A” z dyktanda dawało „Trening Trening A” — przedrostek tylko przy nazwie bez niego; „Day B” bez przedrostka
+const trNazwa = t => /^(trening|day|dzie[nń])(\s|$)/i.test(String(t||"").trim()) ? String(t).trim() : "Trening " + String(t||"").trim();
+
+/* szukanie bez ogonków, „c” jak „k” (Copenhagen / Kopenhagen), słowa w dowolnej kolejności */
+const szukN = s => (s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ł/g,"l").replace(/c/g,"k");
+const szukaj = (q, t) => { const n = szukN(t); return szukN(q).split(/\s+/).filter(Boolean).every(s => n.includes(s)); };
+
+/* kto już ma tę nazwę („” = nikt) — ta sama reguła co shell._osoba: wielkość liter,
+   spacje i polskie litery bez znaczenia; nazwa z testów prowadzi do osoby z planów */
+const osobaN = s => (s||"").trim().replace(/\s+/g," ").toLowerCase().replace(/ł/g,"l").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+const ktoMa = nazwa => { const z = D.nazwy||{}, n = osobaN(nazwa);
+  return z[nazwa] || z[Object.keys(z).find(k => osobaN(k)===n)] || ""; };
 
 /* kolory kategorii i statusów — muszą zgadzać się z sekcjami panelu treningowego */
 const CAT = {
-  "Movement Prep" :["oklch(0.44 0.11 155)","oklch(0.95 0.035 155)"],
-  "Plyometrics"   :["oklch(0.46 0.11 60)","oklch(0.95 0.035 60)"],
-  "Jump"          :["oklch(0.47 0.12 40)","oklch(0.95 0.04 40)"],
-  "Throws"        :["oklch(0.44 0.10 200)","oklch(0.95 0.03 200)"],
-  "Run"           :["oklch(0.45 0.13 350)","oklch(0.95 0.04 350)"],
-  "Sled variation":["oklch(0.44 0.09 145)","oklch(0.95 0.03 145)"],
-  "Isometrics"    :["oklch(0.45 0.10 285)","oklch(0.95 0.03 285)"],
-  "Wzorce ruchu"  :["oklch(0.44 0.11 255)","oklch(0.95 0.03 255)"],
-  "Staw / mięsień":["oklch(0.44 0.10 310)","oklch(0.95 0.03 310)"],
-  "Nieprzypisane" :["#a8452f","#fdf1ee"],
+  "Movement Prep" :["var(--k-prep)","var(--k-prep-t)"],
+  "Plyometrics"   :["var(--k-plyo)","var(--k-plyo-t)"],
+  "Jump"          :["var(--k-jump)","var(--k-jump-t)"],
+  "Throws"        :["var(--k-throws)","var(--k-throws-t)"],
+  "Run"           :["var(--k-run)","var(--k-run-t)"],
+  "Sled variation":["var(--k-sled)","var(--k-sled-t)"],
+  "Isometrics"    :["var(--k-iso)","var(--k-iso-t)"],
+  "Wzorce ruchu"  :["var(--k-wzor)","var(--k-wzor-t)"],
+  "Staw / mięsień":["var(--k-staw)","var(--k-staw-t)"],
+  "Nieprzypisane" :["var(--red-fg)","var(--red-bg)"],
 };
 const STATUS = {
-  "Trwa"     :["oklch(0.45 0.12 155)","oklch(0.95 0.04 155)"],
-  "Szkic"    :["#8a6420","#fdf6e8"],
-  "Zamknięty":["#6f6b61","#f2f1ec"],
+  "Trwa"     :["var(--trwa-fg)","var(--trwa)"],
+  "Szkic"    :["var(--amber-fg)","var(--amber-bg)"],
+  "Zamknięty":["var(--dim)","var(--fill)"],
 };
+// kolor sekcji w Wykonaniu przychodzi z Pythona (_PV_SEKCJE) — tu dostaje odcień z trybu
+const ACC = {"oklch(0.58 0.13 155)":"var(--a-prep)", "oklch(0.58 0.13 60)":"var(--a-plyo)",
+             "oklch(0.58 0.13 255)":"var(--a-main)", "oklch(0.55 0.02 90)":"var(--a-inne)"};
 
 /* ---------------------------------------------------------------- dane
    Puste do pierwszego „streamlit:render" — Python podaje wszystko przez args
@@ -620,6 +922,7 @@ let S = {screen:"start", planTab:"plany", askBase:false, exTab:"all", cat:"Wszys
          rosterEdit:false, amodal:null,   // tryb porządków na liście podopiecznych
          q:{name:"",plan:"",date:""}};
 const FORM = {};   // wartosci pol, wysylane razem z akcja (przezywaja przebudowe DOM)
+const czyscNowyPlan = () => Object.keys(FORM).filter(k=>k.startsWith("np.")).forEach(k=>delete FORM[k]);
 const ytId = u => { const m = /(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/.exec(u||""); return m ? m[1] : ""; };
 
 const act = (action, extra) => SEND(Object.assign(
@@ -632,6 +935,16 @@ const act = (action, extra) => SEND(Object.assign(
   extra||{}));
 
 /* ---------------------------------------------------------------- sidebar */
+// ikony pozycji menu: kreska 1,6 px, siatka 20 × 20
+const IKONY = {
+  start:     '<path d="M3 9.4 10 3.8l7 5.6V16a1 1 0 0 1-1 1h-3.4v-4.6H7.4V17H4a1 1 0 0 1-1-1Z"/>',
+  plans:     '<rect x="4" y="3.2" width="12" height="14" rx="2"/><path d="M7.4 7.6h5.2M7.4 10.6h5.2M7.4 13.6h3"/>',
+  exercises: '<path d="M6.2 6v8M13.8 6v8M3.6 8v4M16.4 8v4M6.2 10h7.6"/>',
+  testing:   '<path d="M2.6 10.6h3.1l2-5.6 3.7 10 2.2-6 .9 1.6h2.9"/>',
+  athletes:  '<circle cx="7.6" cy="7" r="2.8"/><path d="M2.6 16.4c.4-2.7 2.4-4.2 5-4.2s4.6 1.5 5 4.2M13.2 4.6a2.6 2.6 0 0 1 0 4.9M14.9 12.5c1.4.5 2.3 1.8 2.6 3.9"/>',
+  jasny:     '<circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v1.7M10 16.5v1.7M1.8 10h1.7M16.5 10h1.7M4.2 4.2l1.2 1.2M14.6 14.6l1.2 1.2M15.8 4.2l-1.2 1.2M5.4 14.6l-1.2 1.2"/>',
+  ciemny:    '<path d="M16.6 12.1A7.2 7.2 0 0 1 7.9 3.4a7.2 7.2 0 1 0 8.7 8.7Z"/>',
+};
 const NAV = [
   {group:"Workspace", items:[{id:"start", label:"Start"}]},
   {group:"Trening",   items:[{id:"plans", label:"Training Plans"},
@@ -661,13 +974,19 @@ function sidebar(){
     : `<h3>${esc(g.group)}</h3><div class="navgroup">` + g.items.map(it=>{
     const on = S.screen===it.id || (it.id==="plans" && S.screen==="plan")
       || (it.id==="testing" && S.screen==="brak_pt");
-    return `<button class="navitem${on?" on":""}" data-act="nav" data-v="${it.id}"><i></i>${esc(it.label)}</button>`;
+    return `<button class="navitem${on?" on":""}" data-act="nav" data-v="${it.id}"><i></i>${IKONY[it.id]
+      ? `<svg viewBox="0 0 20 20" aria-hidden="true">${IKONY[it.id]}</svg>` : ""}${esc(it.label)}</button>`;
   }).join("") + `</div>`).join("");
   if(S.navCollapsed) return "";
+  const naJaki = document.documentElement.dataset.tryb === "ciemny" ? "jasny" : "ciemny";
   return `<div class="side">
-    <div class="brand"><i></i><span>Athletic<br>Performance Hub</span>
+    <div class="brand">
+      <button class="logo" data-act="nav" data-v="start" title="Start">
+        <span class="znak"><b>APH</b><u></u></span>
+        <span class="napis">Athletic<br>Performance Hub</span></button>
       <button class="navtoggle" data-act="navtoggle" title="Zwiń panel">‹</button></div>
     ${groups}
+    <div class="wygl"><button class="navitem wyglad" data-act="wyglad"><i></i><svg viewBox="0 0 20 20" aria-hidden="true">${IKONY[naJaki]}</svg>${naJaki === "jasny" ? "Jasny" : "Ciemny"}</button></div>
     <div class="spacer"></div>
     <div class="me"><i>${esc(D.user.initials)}</i><span>${esc(D.user.name)}</span>
       ${D.wyloguj ? `<button class="wyloguj" data-act="wyloguj" title="Wyloguj">Wyloguj</button>` : ""}</div>
@@ -701,63 +1020,93 @@ function odm(n, poj, kilka, wiele){
 }
 
 function screenStart(){
-  // plany kończące się w ciągu 7 dni — czas rozpisać kolejny (Filip 2026-09-29)
-  const kon = D.konczace || [];
-  // tylko osoba, ile dni i światełko: czerwone 0–2 dni, pomarańczowe 3–7 (Filip 2026-09-29)
-  const konczy = kon.length ? `
-    <div class="eyebrow" style="margin:26px 0 8px">Kończy się plan</div>
-    <div class="card">${kon.map(k=>`<button class="kon" data-act="open_plan" data-id="${esc(k.id)}">
-        <i class="sw ${k.dni<=2?"czerw":"pom"}"></i><b>${esc(k.athlete)}</b>
-        <span class="ile">${k.dni===0?"dziś":k.dni===1?"1 dzień":esc(k.dni)+" dni"}</span></button>`).join("")}</div>` : "";
+  // Start = co wymaga uwagi (Filip 2026-12-23), podzielone, żeby nie było napchane:
+  // zadania w trzech grupach czasu (dalsze zwinięte), kończące się plany osobno
+  // z boku. Jedna osoba = jeden wiersz; koniec planu osoby z zadaniem jest dopiskiem.
+  const zad = D.zadania || [];
+  const DNI = ["niedz.", "pon.", "wt.", "śr.", "czw.", "pt.", "sob."];
+  // dzień tygodnia z samej daty terminu — nie z zegara przeglądarki
+  const dzienTyg = iso => iso ? DNI[new Date(iso + "T12:00").getDay()] + " " : "";
+  const koniecTxt = k => k.dni < 0 ? "plan skończył się " + esc(k.termin)
+    : k.dni === 0 ? "plan kończy się dziś" : "plan kończy się za " + k.dni + " " + odm(k.dni, "dzień", "dni", "dni");
+  const termin = z => z.dni == null ? ["bez terminu", ""]
+    : z.dni < 0 ? ["po terminie · " + esc(z.termin), "zle"]
+    : z.dni === 0 ? ["dziś", "uwaga"] : z.dni === 1 ? ["jutro", ""]
+    : z.dni <= 7 ? [dzienTyg(z.iso) + esc(z.termin), ""] : [esc(z.termin), ""];
+  const wiersz = z => {
+    const otw = z.osoba ? ` data-act="open_athlete" data-przeglad="1" data-name="${esc(z.osoba)}"` : "";
+    // pozycja z TO DO: tytuł słowami Filipa (dopasowana osoba to tylko link)
+    const tytul = z.typ === "dash" ? (z.kto || z.tekst) : (z.osoba || z.kto || z.tekst);
+    let pod = z.typ === "rozpisz" ? "Do rozpisania" + (z.tekst && z.tekst !== tytul ? " · " + esc(z.tekst) : "") : esc(z.co || "");
+    if(z.koniec) pod += (pod ? " · " : "") + koniecTxt(z.koniec);
+    const [txt, ton] = termin(z);
+    const akcje = z.typ === "rozpisz" ? `<button class="btn xs" data-act="zad_rozpisz" data-id="${esc(z.id)}">Rozpisz</button>
+        <button class="iconbtn del" data-act="zad_done" data-id="${esc(z.id)}" title="Zrobione">×</button>` : "";
+    return `<div class="zad"${otw}>
+      <span class="co"><b>${esc(tytul)}</b>${pod ? `<span>${pod}</span>` : ""}</span>
+      <span class="pill ${ton}">${txt}</span>${akcje}</div>`;
+  };
+  const zadania = zad.filter(z => z.typ !== "konczy"),
+        teraz   = zadania.filter(z => z.dni != null && z.dni <= 1),
+        tydzien = zadania.filter(z => z.dni != null && z.dni > 1 && z.dni <= 7),
+        pozniej = zadania.filter(z => z.dni == null || z.dni > 7),
+        // najpierw plany, które dopiero się kończą, potem zakończone (najświeższe wyżej)
+        konczy  = zad.filter(z => z.typ === "konczy").sort((a, b) =>
+          (a.dni < 0) - (b.dni < 0) || (a.dni < 0 ? b.dni - a.dni : a.dni - b.dni));
+  const grupa = (nazwa, lista) => lista.length ? `<div class="grupa"><h3>${nazwa} <em>${lista.length}</em></h3>
+      <div class="card">${lista.map(wiersz).join("")}</div></div>` : "";
+  const dalsze = pozniej.length ? (S.pozniej ? grupa("Później i bez terminu", pozniej) : "")
+    + `<button class="dalsze" data-act="pozniej_toggle">${S.pozniej ? "Zwiń dalsze"
+        : "Później i bez terminu · " + pozniej.length}</button>` : "";
 
-  const queue = D.queue.length
-    ? D.queue.map((q,i)=>`<div class="qrow">
-        <span class="d">${esc(q.date)}</span><span class="n">${esc(q.name)}</span>
-        <span class="p">${esc(q.plan)}</span>
-        <button class="btn xs" data-act="queue_open" data-i="${i}">Rozpisz</button>
-        <button class="iconbtn del" data-act="queue_del" data-i="${i}" title="Zrobione">×</button></div>`).join("")
-    : `<div class="empty">Nic nie czeka.</div>`;
+  const dodaj = S.qAdd ? `<div class="card" style="margin-bottom:14px"><div class="addrow" style="border-bottom:0">
+      <input class="in sm" style="flex:1 1 150px" data-f="q.name" value="${esc(S.q.name)}" placeholder="imię i nazwisko">
+      <input class="in sm" style="flex:1 1 130px" data-f="q.plan" value="${esc(S.q.plan)}" placeholder="nazwa planu">
+      <input class="in sm" style="flex:0 0 118px;font-size:13px" type="date" data-f="q.date" value="${esc(S.q.date)}">
+      <button class="btn primary sm" style="flex:0 0 auto" data-act="queue_add">Dodaj</button>
+    </div></div>` : "";
+
+  // kończące się plany osób, które nie mają zadania na liście — czyli te,
+  // o których łatwo zapomnieć; klik otwiera przegląd osoby
+  const konce = konczy.map(z => `<button class="kon2" data-act="open_athlete" data-przeglad="1" data-name="${esc(z.osoba)}">
+      <span class="co"><b>${esc(z.osoba)}</b><span>${esc(z.tekst)}</span></span>
+      <span class="pill ${z.dni < 0 ? "" : z.dni <= 2 ? "zle" : "uwaga"}">${z.dni < 0
+        ? (-z.dni) + " " + odm(-z.dni, "dzień", "dni", "dni") + " temu"
+        : z.dni === 0 ? "dziś" : "za " + z.dni + " " + odm(z.dni, "dzień", "dni", "dni")}</span></button>`).join("");
 
   // Powiadomienia (Filip 2026-09-30): kto zakończył trening, z datą; stuknięcie
   // otwiera profil na Wykonaniu. „Wykonany trening” — bez zgadywania rodzaju
   const pow = D.powiadomienia || [];
   const powiad = pow.length
     ? pow.map(n=>`<button class="nrow" data-act="open_wykonanie" data-name="${esc(n.athlete)}">
-        <span class="d">${esc(n.date)}</span><span class="t"><b>${esc(n.athlete)}</b>
-        <s>Wykonany ${esc(trNazwa(n.trening).replace(/^Trening/i,"trening"))} · W${esc(n.week)} · ${esc(n.plan)}</s></span></button>`).join("")
+        <span class="d">${esc(n.date)}</span><span class="t"><b>${esc(n.athlete)}${n.ocena ? `<em>${esc(n.ocena)}/10</em>` : ""}</b>
+        <s>Wykonany ${esc(trNazwa(n.trening).replace(/^Trening/i,"trening"))} · Week ${esc(n.week)} · ${esc(n.plan)}</s>
+        ${(n.niezrobione || []).length ? `<s class="nie">Nie zrobione: ${n.niezrobione.map(x=>esc(x.exercise) + (x.note ? ` (${esc(x.note)})` : "")).join(", ")}</s>` : ""}
+        ${n.uwaga ? `<s class="uw">„${esc(n.uwaga)}”</s>` : ""}</span></button>`).join("")
     : `<div class="empty">Nic nowego.</div>`;
 
-  const recent = D.recent.map(r=>`<button class="rrow" data-act="open_plan" data-id="${esc(r.id)}">
-      <i>${esc(r.initials)}</i><span class="t"><b>${esc(r.plan)}</b><s>${esc(r.meta)}</s></span>
-      <span class="chev">→</span></button>`).join("");
-
+  const dzien = new Date().toLocaleDateString("pl-PL", {weekday:"long", day:"numeric", month:"long"});
   return `<div class="page">
-    <div class="pagehead">
-      <div><h1>Start</h1></div>
+    <div class="hej">
+      <div><div class="dzien">${esc(dzien)}</div><h1>Hej${D.imie ? ", " + esc(D.imie) : ""}</h1></div>
+      <div class="hej-akcje">
+        <button class="btn sm" data-act="new_plan_start">＋ Rozpisz plan</button>
+        <button class="btn sm ghost" data-act="tryb_trenera">Prowadź trening</button>
+      </div>
     </div>
-    <div class="startkafle">
-      <button class="startkafel" data-act="tryb_trenera">Prowadzenie treningu</button>
-      <button class="startkafel ciemny" data-act="new_plan_start">Rozpisz plan</button>
-    </div>
-    ${konczy}
-    <div class="cols">
+    <div class="start-cols">
       <div>
-        <div class="eyebrow" style="margin-bottom:8px">Do rozpisania</div>
-        <div class="card">
-          <div class="addrow">
-            <input class="in sm" style="flex:1 1 150px" data-f="q.name" value="${esc(S.q.name)}" placeholder="imię i nazwisko">
-            <input class="in sm" style="flex:1 1 130px" data-f="q.plan" value="${esc(S.q.plan)}" placeholder="nazwa planu">
-            <input class="in sm" style="flex:0 0 118px;font-size:13px" type="date" data-f="q.date" value="${esc(S.q.date)}">
-            <button class="btn primary" style="flex:0 0 auto" data-act="queue_add">Dodaj</button>
-          </div>
-          ${queue}
-        </div>
-        <div class="eyebrow" style="margin:20px 0 8px">Powiadomienia</div>
-        <div class="card">${powiad}</div>
+        <div class="blokh"><h2>Do zrobienia</h2>
+          <button class="btn xs ghost" data-act="q_toggle">${S.qAdd ? "Zwiń" : "＋ Dodaj"}</button></div>
+        ${dodaj}
+        ${zadania.length ? grupa("Teraz", teraz) + grupa("Najbliższe 7 dni", tydzien) + dalsze
+          : `<div class="card"><div class="empty">Nic nie czeka.</div></div>`}
       </div>
       <div>
-        <div class="eyebrow" style="margin-bottom:8px">Ostatnio edytowane</div>
-        <div class="card">${recent || `<div class="empty">Brak.</div>`}</div>
+        ${konce ? `<div class="blokh"><h2>Kończą się plany</h2></div>
+        <div class="card" style="margin-bottom:22px">${konce}</div>` : ""}
+        <div class="blokh"><h2>Powiadomienia</h2></div>
+        <div class="card">${powiad}</div>
       </div>
     </div>
   </div>`;
@@ -772,9 +1121,9 @@ function screenPlans(){
   // folderze — klub ma tam wisieć bez zaśmiecania listy. Szukanie po nazwie
   // sięga wszędzie, inaczej plan spoza bazy byłby nie do znalezienia.
   const rows = D.plans.filter(p=>{
-    if(q && !(p.name.toLowerCase().includes(q)||p.athlete.toLowerCase().includes(q))) return false;
+    if(q && !szukaj(q, p.name+" "+p.athlete)) return false;      // „lukasz”, „popławski filip”
     if(S.grp==="Bez folderu") return !p.group;
-    if(S.grp!=="Wszystkie")   return p.group===S.grp;
+    if(S.grp!=="Wszystkie")   return p.group===S.grp || p.group2===S.grp;
     return (q || S.pokazPoza) ? true : p.in_base === true;
   });
   const GRID = "grid-template-columns:86px minmax(140px,1fr) minmax(110px,170px) minmax(90px,150px) 96px 30px 26px;min-width:680px";
@@ -788,7 +1137,7 @@ function screenPlans(){
     + `</div>`;
   const list = `
     <div style="display:flex;align-items:center;gap:10px;margin-top:18px;flex-wrap:wrap">
-      <input class="in" style="flex:1;min-width:220px;max-width:340px;background:#fff" data-f="planQuery"
+      <input class="in" style="flex:1;min-width:220px;max-width:340px;background:var(--pole-f)" data-f="planQuery"
              value="${esc(S.planQuery)}" placeholder="Szukaj…">
       ${segs}
       <span style="font-size:12.5px;color:var(--mute)">${rows.length} z ${D.plans.length}</span>
@@ -802,7 +1151,7 @@ function screenPlans(){
           <span style="font-size:13.5px;font-weight:600">${esc(p.name)}</span>
           <span style="font-size:13px;color:var(--dim)">${esc(p.athlete)}</span>
           <span class="cellbtn" data-act="row_group" data-id="${esc(p.id)}" title="Zmień folder"
-                style="font-size:12px;color:${p.group?"var(--dim)":"#c3c0b8"}">${esc(p.group||"—")}</span>
+                style="font-size:12px;color:${p.group?"var(--dim)":"var(--ph)"}">${esc([p.group,p.group2].filter(Boolean).join(", ")||"—")}</span>
           <span class="badge" style="color:${fg};background:${bg}">${esc(p.status)}</span>
           <span class="cellbtn" data-act="edit_plan_row" data-id="${esc(p.id)}" title="Edytuj plan"
                 style="text-align:center;color:var(--mute2)">✎</span>
@@ -898,14 +1247,15 @@ function screenPlan(){
           <span class="badge" style="color:${fg};background:${bg};padding:4px 8px">${esc(p.status)}</span>
           <button class="badge" data-act="toggle_in_base"
             style="padding:4px 8px;cursor:pointer;border:1px solid var(--hair2);${p.in_base===true
-              ? "color:#4a7c3f;background:#eaf3e4" : "color:var(--mute);background:#fff"}"
+              ? "color:var(--baza-fg);background:var(--baza)" : "color:var(--mute);background:var(--card)"}"
             >${p.in_base===true?"✓ w bazie planów":"tylko w folderze"}</button>
         </div>
         <div class="sub" style="font-size:13.5px">${esc(p.athlete)} · <span style="white-space:nowrap">${esc(p.range)}</span> · <span style="white-space:nowrap">${esc(p.weeks)} ${odm(p.weeks,"tydzień","tygodnie","tygodni")}</span></div>
       </div>
       <div class="planakcje" style="display:flex;align-items:center;gap:8px">
         <button class="btn" data-act="pdf">PDF</button>
-        <button class="btn" data-act="share" style="background:${S.share?"var(--fill)":"#fff"}">Udostępnij</button>
+        ${p.share_url ? `<button class="btn" data-act="tel_podglad" title="Tak widzi plan zawodnik">Telefon</button>` : ""}
+        <button class="btn" data-act="share" style="background:${S.share?"var(--fill)":"var(--card)"}">Udostępnij</button>
         <span class="menuwrap"><button class="btn ghost" style="font-weight:700;padding:8px 12px${S.menu?";background:var(--fill)":""}" data-act="menu">···</button>${menu}</span>
       </div>
     </div>
@@ -958,7 +1308,7 @@ function screenExercises(){
     // wzorce ruchu i staw mięsień"); kolor badge'a nadal wg grupy
     const w = e => S.cat==="Wszystkie" || e.cat===S.cat
                    || e.cat2===S.cat || e.cat3===S.cat || e.cat4===S.cat;
-    const rows = D.exercises.filter(e=>w(e)&&(!q||e.name.toLowerCase().includes(q)));
+    const rows = D.exercises.filter(e => w(e) && szukaj(q, e.name));
     // przy filtrze konkretnej kategorii najpierw te, dla ktorych jest ona
     // GLOWNA, a dopiero potem doklejone przez druga kategorie
     // (Filip 2026-09-03: „najwazniejsza jest ta pierwsza kategoria")
@@ -994,7 +1344,7 @@ function screenExercises(){
     const GRID = "grid-template-columns:44px minmax(190px,.5fr) 1fr 34px;min-width:480px";
     body = pick + `
       <div style="margin-top:18px">
-        <input class="in" style="width:100%;max-width:380px;background:#fff" data-f="exQuery"
+        <input class="in" style="width:100%;max-width:380px;background:var(--pole-f)" data-f="exQuery"
                value="${esc(S.exQuery)}" placeholder="Szukaj ćwiczenia…">
         <div class="segrows">${segs}</div>
       </div>
@@ -1052,7 +1402,7 @@ function screenExercises(){
             + CATS.filter(c=>!zajete.includes(c.name))
                   .map(c=>`<option${wyb===c.name?" selected":""}>${esc(c.name)}</option>`).join("");
           return `<div class="trow static ncrow" style="grid-template-columns:minmax(150px,1.4fr) repeat(3,minmax(100px,1fr)) 80px 34px;min-width:660px">
-          <input class="in sm" style="min-width:0;font-weight:600;background:#fff"
+          <input class="in sm" style="min-width:0;font-weight:600;background:var(--pole-f)"
                  data-f="ncname.${esc(k)}" value="${esc(n)}" title="Popraw nazwę ćwiczenia">
           <select class="in" style="padding:7px 10px;font-size:13px" data-f="cat.${esc(k)}">${opcje(c1,[])}</select>
           <select class="in" style="padding:7px 10px;font-size:13px" data-f="cat2.${esc(k)}">${opcje(c2,[c1])}</select>
@@ -1131,6 +1481,12 @@ function modal(){
       .map(c=>`<option${cur4===c.name?" selected":""}>${esc(c.name)}</option>`).join("");
   const vid = ytId(FORM["ex.film"]||"");
   const isEdit = !!FORM["ex.id"];
+  // ten sam film pod inną nazwą: 24.12 w Bazie było tak 7 razy, z czego 4 to
+  // pomyłka przy wklejaniu (Front squat z filmem Trap bar dl). Podpowiedź,
+  // nie blokada — wariant (easy) dzieli film z wersją podstawową celowo
+  const bezInt = n => (n||"").replace(/\s*\((easy|medium|high)\)\s*$/i, "").trim().toLowerCase();
+  const tenSamFilm = vid ? (D.exercises||[]).filter(x => x.id !== (FORM["ex.id"]||"") && ytId(x.url) === vid
+    && bezInt(x.name) !== bezInt(FORM["ex.name"])).map(x => x.name) : [];
   // Bez data-act na tle: klik obok okna NIE zamyka formularza. Filip tracił
   // przez to wpisane zmiany, gdy kliknął minimalnie poza modal
   // (2026-09-04). Zamyka ×, „Anuluj" i Escape.
@@ -1148,12 +1504,13 @@ function modal(){
       </div>
       <label class="field"><span>Wideo (link YT)</span>
         <input class="in" data-f="ex.film" value="${esc(FORM["ex.film"]||"")}"></label>
+      ${tenSamFilm.length?`<div class="notice amber" style="margin:0 0 10px"><i></i>Ten film ma już: ${esc(tenSamFilm.join(", "))}</div>`:""}
       ${vid?`<iframe class="ytprev" src="https://www.youtube.com/embed/${esc(vid)}" allow="fullscreen" title="Podgląd"></iframe>`:""}
     </div>
     <div class="mf">
       <button class="btn primary" data-act="save_exercise">Zapisz</button>
       <button class="btn ghost" data-act="close_modal">Anuluj</button>
-      ${isEdit?`<span style="flex:1"></span><button class="btn ghost" style="color:#c0392b" data-act="delete_exercise">Usuń</button>`:""}
+      ${isEdit?`<span style="flex:1"></span><button class="btn ghost" style="color:var(--zle)" data-act="delete_exercise">Usuń</button>`:""}
     </div>
   </div></div>`;
 }
@@ -1238,25 +1595,203 @@ function screenAthletes(){
   </div>`;
 }
 
+/* liczba po polsku, data z ISO, mały wykres trendu, słupki asymetrii */
+const plNum = (v, dec) => v == null ? "—" : Number(v).toFixed(dec).replace(".", ",");
+const dmr = iso => iso ? iso.slice(8,10) + "." + iso.slice(5,7) + "." + iso.slice(0,4) : "";
+/* Wykresy przeglądu mają tyle miejsca, ile zostawi im kafelek, a to wiadomo dopiero po
+   wstawieniu strony: widok zostawia puste pole, rysunek wchodzi w nie na końcu render(). */
+let WYK = [];
+const poleWyk = rysuj => `<div class="wyk" data-w="${WYK.push(rysuj) - 1}"></div>`;
+function rysujWykresy(){
+  const pola = [...document.querySelectorAll(".wyk")].map(el => [el, el.clientWidth, el.clientHeight]);
+  pola.forEach(([el, W, H]) => { el.innerHTML = WYK[el.dataset.w](W, H); });
+}
+// dni testów w równych odstępach (jak w Performance testing): bliskie sesje się nie zlewają
+const osX = (W, n) => i => n < 2 ? W / 2 : 18 + i * (W - 36) / (n - 1);
+const szerT = t => t.length * 6.2;                       // cyfry 11 px, z zapasem
+const svgW = (W, H, w) => `<svg width="${W}" height="${H}" aria-hidden="true">${w}</svg>`;
+// dymek z datą i wynikiem dnia pod kursorem — przy wielu testach nie każda liczba ma podpis
+const dymki = (W, H, dni, X, tekst) => dni.map((d, i) => {
+  const t = tekst(d); if(!t) return "";
+  const kr = dni.length > 1 ? X(1) - X(0) : W, b = szerT(t) + 14, x = Math.max(0, Math.min(W - b, X(i) - b / 2));
+  return `<g class="dz"><rect x="${(X(i) - kr / 2).toFixed(1)}" width="${kr.toFixed(1)}" height="${H}" fill="transparent"/>
+    <g class="uk"><rect x="${x.toFixed(1)}" y="-9" width="${b.toFixed(1)}" height="19" rx="6"/><text x="${(x + b / 2).toFixed(1)}" y="4.5">${t}</text></g></g>`;
+}).join("");
+// serie: [{pkt:[{d,v}], kolor}] — kropka na każdy dzień testu
+function liniowy(W, H, dni, serie, dec){
+  const n = dni.length, X = osX(W, n), krok = n > 1 ? X(1) - X(0) : W, r = krok < 15 ? 2.8 : 4.2;
+  const all = serie.flatMap(q => q.pkt.map(p => p.v));
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const sr = (lo + hi) / 2, zak = Math.abs(sr) * .2 || 1;    // drobnej różnicy nie rozciągam na całą wysokość
+  if(hi - lo < zak){ lo = sr - zak / 2; hi = sr + zak / 2; }
+  const Y = v => H - 19 - (v - lo) / (hi - lo) * (H - 38);
+  const na = q => dni.map(d => { const p = q.pkt.find(p => p.d === d); return p ? p.v : null; });
+  const w = serie.map(na), lab = [];
+  let linie = "", kropki = "";
+  serie.forEach((q, s) => {
+    const x = i => X(i) + (serie.length > 1 && krok > 34 ? (s ? 6 : -6) : 0);   // dwie nogi obok siebie, kropki się nie zasłaniają
+    const p = w[s].map((v, i) => v == null ? null : [x(i), Y(v)]).filter(Boolean);
+    if(p.length > 1) linie += `<polyline points="${p.map(a => a.map(b => b.toFixed(1)).join(",")).join(" ")}" fill="none"
+      stroke="${q.kolor}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const ma = w[s].map((v, i) => v == null ? -1 : i).filter(i => i >= 0), ost = ma[ma.length - 1];
+    const wart = ma.map(i => w[s][i]), mx = Math.max(...wart), mn = Math.min(...wart);
+    ma.forEach((i, k) => {
+      const v = w[s][i], inna = w[1 - s] && w[1 - s][i];
+      kropki += `<circle cx="${x(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${i === ost ? r + .8 : r}" stroke-width="2"
+        fill="${i === ost ? q.kolor : "var(--card)"}" stroke="${q.kolor}"/>`;
+      // nad kropką: wyższa z dwóch nóg albo wierzchołek linii; pod kropką: niższa albo dolina
+      const sas = [w[s][ma[k - 1]], w[s][ma[k + 1]]].filter(x => x != null);
+      const gora = inna != null ? v > inna || (v === inna && !s) : !sas.length || v >= sas.reduce((a, b) => a + b, 0) / sas.length;
+      lab.push({t: plNum(v, dec), x: x(i), y: gora ? Y(v) - r - 5 : Y(v) + r + 13, o: i === ost, kol: serie.length > 1 ? q.kolor : "",
+        waga: i === ost ? 0 : v === mx ? 1 : v === mn ? 2 : !k ? 3 : 4});
+    });
+  });
+  // gdy liczby nie mieszczą się przy każdym dniu: ostatnia, najwyższa, najniższa i pierwsza
+  const ciasno = krok < Math.max(...lab.map(l => szerT(l.t))) + 5, zaj = [];
+  const napisy = lab.sort((a, b) => a.waga - b.waga).filter(l => {
+    if(ciasno && l.waga > 3) return false;
+    const h = szerT(l.t) / 2 + 2, wolne = zaj.every(z => Math.abs(z.x - l.x) >= z.h + h || Math.abs(z.y - l.y) >= 12);
+    if(wolne) zaj.push({x: l.x, y: l.y, h});
+    return wolne;
+  }).map(l => `<text${l.o ? ' class="o"' : ""} x="${Math.max(szerT(l.t) / 2, Math.min(W - szerT(l.t) / 2, l.x)).toFixed(1)}" y="${l.y.toFixed(1)}"${l.kol ? ` style="fill:${l.kol}"` : ""}>${l.t}</text>`).join("");
+  return svgW(W, H, linie + kropki + napisy + dymki(W, H, dni, X, d => {
+    const v = serie.map(q => q.pkt.find(p => p.d === d)).map((p, s) => p ? (serie.length > 1 ? "LP"[s] + " " : "") + plNum(p.v, dec) : "").filter(Boolean);
+    return v.length ? dmr(d) + " · " + v.join(" · ") : "";
+  }));
+}
+// asymetria w czasie: słupek od środka, w górę niebieski = lewa ma więcej, w dół
+// pomarańczowy = prawa (tak samo jak w Performance testing); przerywane linie = próg
+function asymSlupki(W, H, dni, pkt, prog, kol){
+  const n = dni.length, X = osX(W, n), krok = n > 1 ? X(1) - X(0) : W, sz = Math.max(4, Math.min(20, krok * .56)), mid = H / 2;
+  const max = Math.max(prog * 1.3, ...pkt.map(p => Math.abs(p.v))), h = v => Math.abs(v) / max * (mid - 14), yp = h(prog);
+  const linia = (y, k, kres) => `<line x1="0" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(${k})"${kres ? ' stroke-dasharray="3 3"' : ""}/>`;
+  const ciasno = krok < 32;
+  return svgW(W, H, linia(mid - yp, "--prog", 1) + linia(mid + yp, "--prog", 1) + linia(mid, "--faint") + pkt.map((p, k) => {
+      const x = X(dni.indexOf(p.d)), l = p.v < 0, wys = Math.max(2, h(p.v)), o = k === pkt.length - 1;
+      return `<rect x="${(x - sz / 2).toFixed(1)}" width="${sz.toFixed(1)}" y="${(l ? mid - wys : mid).toFixed(1)}" height="${wys.toFixed(1)}" rx="2" fill="${l ? kol.L : kol.P}"/>`
+        + (ciasno && !o ? "" : `<text${o ? ' class="o"' : ""} x="${x.toFixed(1)}" y="${(l ? mid - wys - 4 : mid + wys + 12).toFixed(1)}" style="fill:${l ? kol.L : kol.P}">${plNum(Math.abs(p.v), 1)}</text>`);
+    }).join("") + dymki(W, H, dni, X, d => { const p = pkt.find(p => p.d === d); return p ? `${dmr(d)} · ${p.v < 0 ? "L" : "P"} ${plNum(Math.abs(p.v), 1)} %` : ""; }));
+}
+// asymetria z jednego dnia: poziomy słupek od środka, w lewo lewa, w prawo prawa
+function asymTor(W, H, v, prog, kol){
+  const max = Math.max(prog * 1.3, Math.abs(v)), x = q => W / 2 + q / max * (W / 2 - 1), y = H / 2 - 5, a = Math.min(x(0), x(v));
+  return svgW(W, H, `<rect x="0" y="${y}" width="${W}" height="10" rx="5" fill="var(--fill)"/>
+    <rect x="${a.toFixed(1)}" y="${y}" width="${Math.max(2, Math.abs(x(v) - x(0))).toFixed(1)}" height="10" rx="2" fill="${v < 0 ? kol.L : kol.P}"/>`
+    + [-prog, 0, prog].map(q => `<line x1="${x(q).toFixed(1)}" x2="${x(q).toFixed(1)}" y1="${q ? y - 3 : y - 5}" y2="${q ? y + 13 : y + 15}" stroke="var(${q ? "--prog" : "--faint"})"/>`).join(""));
+}
+// daty pod wykresami kafelka: ostatnia i pierwsza zawsze, reszta w równych odstępach
+function datyOsi(W, H, dni){
+  const n = dni.length, X = osX(W, n), lata = new Set(dni.map(d => d.slice(0, 4))).size > 1;
+  const t = d => d.slice(8, 10) + "." + d.slice(5, 7) + (lata ? "." + d.slice(2, 4) : ""), b = t(dni[0]).length * 5.7 + 4;
+  const co = Math.max(1, Math.ceil(b / (n > 1 ? X(1) - X(0) : W))), ile = [];
+  for(let i = n - 1; i >= 0; i -= co) ile.push(i);
+  if(ile[ile.length - 1] !== 0){ if(X(ile[ile.length - 1]) - X(0) < b) ile.pop(); ile.push(0); }
+  return svgW(W, H, ile.map(i => `<text x="${Math.max(b / 2 - 3, Math.min(W - b / 2 + 3, X(i))).toFixed(1)}" y="10">${t(dni[i])}</text>`).join(""));
+}
+// Δ % do poprzedniego dnia testu; kier 1 = więcej to lepiej, 0 = bez oceny
+function zmTxt(zm, kier, n){
+  if(n < 2) return "";
+  if(zm == null) return `<span class="z" title="Inne warunki testu — nie porównuję">—</span>`;
+  const kl = !kier || !zm ? "" : zm * kier > 0 ? " up" : " dn";
+  return `<span class="z${kl}" title="Do poprzedniego dnia testu">${zm > 0 ? "+" : zm < 0 ? "−" : ""}${plNum(Math.abs(zm), 1)} %</span>`;
+}
+// wiersz metryki: nazwa, wykres, wynik i Δ %; `dni` — wspólna oś kafelka, pusta przy jednym dniu testów
+function trendWiersz(m, kol, dni){
+  const j = m.j === "× masa ciała" ? "× m.c." : m.j, jedn = j ? `<small>${esc(j)}</small>` : "", jeden = dni.length < 2;
+  const wid = l => l.filter(p => dni.includes(p.d));
+  let wyk = "", w;
+  if(m.typ === "asym"){
+    const o = m.pkt[m.pkt.length - 1], a = Math.abs(o.v), kl = a <= m.prog ? "" : m.prog2 && a > m.prog2 ? "ponad" : "pom";
+    wyk = poleWyk((W, H) => jeden ? asymTor(W, H, o.v, m.prog, kol) : asymSlupki(W, H, dni, wid(m.pkt), m.prog, kol));
+    w = `<span class="${kl}" style="color:${kl ? `var(--${o.v < 0 ? "lz" : "pz"})` : o.v < 0 ? kol.L : kol.P}">${o.v < 0 ? "L" : "P"} ${plNum(Math.abs(o.v), 1)} %</span>`;
+  } else if(m.typ === "lp"){
+    // obie nogi z tego samego, ostatniego dnia; noga bez wyniku tego dnia = „—”
+    const dOst = [m.L[m.L.length - 1], m.P[m.P.length - 1]].filter(Boolean).map(x => x.d).sort().pop();
+    const noga = (n, zm) => { const o = m[n][m[n].length - 1], v = o && o.d === dOst ? o : null;
+      return `<span class="lp"><i style="color:${kol[n]}">${n}</i>${v ? plNum(v.v, m.dec) : "—"}${jedn}</span>`
+        + (jeden ? "" : (v && zmTxt(zm, m.kier, m[n].length)) || "<span></span>"); };
+    if(!jeden) wyk = poleWyk((W, H) => liniowy(W, H, dni, [{pkt:wid(m.L), kolor:kol.L}, {pkt:wid(m.P), kolor:kol.P}], m.dec));
+    w = noga("L", m.zmL) + noga("P", m.zmP);
+  } else {
+    const o = m.pkt[m.pkt.length - 1];
+    if(!jeden) wyk = poleWyk((W, H) => liniowy(W, H, dni, [{pkt:wid(m.pkt), kolor:"var(--ink)"}], m.dec));
+    w = `<span>${plNum(o.v, m.dec)}${jedn}</span>${jeden ? "" : zmTxt(m.zm, m.kier, m.pkt.length)}${m.dop ? `<em>${esc(m.dop)}</em>` : ""}`;
+  }
+  const reg = m.regula ? `<span>${esc(m.regula)}</span>` : "", wynik = `<div class="w">${w}</div>`;
+  return `<div class="tm"><div class="n"><b>${esc(m.nazwa)}</b>${jeden ? reg : wynik + reg}</div>${jeden ? wynik + wyk : wyk}</div>`;
+}
+const dniKarty = k => [...new Set(k.metryki.flatMap(m => m.typ === "lp" ? [...m.L, ...m.P] : m.pkt).map(p => p.d))].sort();
+const osDat = dni => dni.length < 2 ? "" : `<div class="tm osd"><div class="n"></div>${poleWyk((W, H) => datyOsi(W, H, dni))}</div>`;
+const OST = 5;      // przegląd: ostatnie dni każdego testu, wszystkie są w Performance testing (Filip 2026-12-25)
+const ileDni = (n, o) => `${n > OST ? `ostatnie ${OST} z ${n}` : `${n} ${ile(n,"dzień","dni","dni")} testów`} · ${dmr(o)}`;
+function trendKarta(k, kol){
+  const dni = dniKarty(k).slice(-OST);
+  return `<div class="tkarta klik${dni.length < 2 ? " jeden" : ""}" data-act="open_testing" data-test="${esc(k.test)}">
+    <header><b>${esc(k.nazwa)}</b><span>${ileDni(k.dni, k.ostatni)}</span></header>
+    <div class="metr">${k.metryki.map(m => trendWiersz(m, kol, dni)).join("")}</div>${osDat(dni)}</div>`;
+}
+// tabela stref; wyniki: [{strefa, v, n}] stoją w wierszu swojej strefy, a pod nimi krótko, co z tego wynika
+function tabStref(strefy, wyniki, opis){
+  return `<div class="zs${wyniki.length > 1 ? " dwa" : ""}">` + strefy.map(z => {
+    const tu = wyniki.filter(w => w.strefa === z.n);
+    return `<div class="zw${tu.length ? " tu" : ""}" style="--zc:${esc(z.k)}"><b>${esc(z.n)}</b><span>${esc(z.z.replace(/\./g, ",").replace(" – ", "–"))}</span>
+      ${tu.map((w, i) => `<u${i ? ' style="grid-column:3"' : ""}>${wyniki.length > 1 ? `<small>${esc(w.n)}</small>` : ""}${plNum(w.v, 2)}</u>`).join("")}
+      ${tu.length ? `<p>${opis(z)}</p>` : ""}</div>`; }).join("") + `</div>`;
+}
+
+/* Kolumny kafelków: każdy następny trafia do najkrótszej (przy podobnych do tej z lewej), a na końcu
+   kolumny wyrównują się do najdłuższej. Na telefonie zostaje jeden pod drugim. */
+function ulozKafelki(){
+  document.querySelectorAll(".siatka").forEach(s => {
+    const t = [...s.children], n = Math.min(t.length, Math.floor((s.clientWidth + 12) / 352));
+    if(n < 2) return;
+    const kol = Array.from({length:n}, () => document.createElement("div")), h = kol.map(() => 0);
+    kol.forEach(k => k.className = "kol");
+    s.classList.add("kolumny"); s.append(...kol); kol[0].append(...t);           // wysokości w docelowej szerokości
+    const wys = t.map(e => e.offsetHeight + 12);
+    t.forEach((e, i) => { const k = h.findIndex(x => x <= Math.min(...h) + 60); kol[k].append(e); h[k] += wys[i]; });
+  });
+}
+
 function screenAthlete(){
   const a = D.athlete;
+  // formularz startu należy do jednej osoby — nie przenosi się na następną
+  if(S.stKto !== a.name){ FORM["st.nazwa"] = ""; FORM["st.kiedy"] = ""; S.stSzac = false; S.stForm = false; S.stKto = a.name; }
   const np = a.plans.length + (a.upcoming || []).length + (a.current ? 1 : 0),
-        nt = a.tests.length, nsk = (a.skoki||[]).length;
-  const tab = S.profTab || "przeglad";
+        nt = a.tests.length, nsk = a.vald ? 0 : (a.skoki||[]).length;
+  // „Dla trenera”: zalecenia z testów mają swój kafelek, nie stoją na przeglądzie (Filip 2026-12-25)
+  const tren = (a.vald || {}).trener, jestTren = !!tren && tren.kafle.length + tren.ok.length > 0;
+  const tab = S.profTab === "trener" && !jestTren ? "przeglad" : S.profTab || "przeglad";
 
   const wyk = a.wykonanie || [];
-  const zakladki = `<div class="segs profzak">
-      <button class="seg${tab==="przeglad"?" on":""}" data-act="prof_tab" data-v="przeglad">Przegląd</button>
-      <button class="seg${tab==="wykonanie"?" on":""}" data-act="prof_tab" data-v="wykonanie">Wykonanie${wyk.length?` (${wyk.length})`:""}</button>
-      <button class="seg${tab==="testy"?" on":""}" data-act="prof_tab" data-v="testy">Testy${nt+nsk?` (${nt+nsk})`:""}</button>
+  // kafelki zamiast zakładek i szarego tekstu pod nazwiskiem (Filip 2026-12-23);
+  // drugi klik w otwarty kafelek wraca do przeglądu
+  const ostTest = (a.tests||[]).filter(t => t.iso && !t.future).map(t => t.iso).sort().pop();
+  const kafel = (v, et, ile, pod) => `<button class="ptab${tab===v.slice(8,-1)?" on":""}" data-act="prof_tab"
+      ${v}><span class="et">${et}</span><span class="ile">${ile}</span>
+      <span class="pod">${pod}</span></button>`;
+  const kafelPT = D.tylko_plany ? "" : a.vald
+    ? `<button class="ptab" data-act="open_testing"><span class="idz">↗</span><span class="et">Performance testing</span>
+        <span class="ile">${a.vald.dni}</span><span class="pod">${ile(a.vald.dni,"dzień","dni","dni")} testów · ${dmr(a.vald.ostatni)}</span></button>`
+    : `<div class="ptab pusty"><span class="et">Performance testing</span><span class="ile">—</span>
+        <span class="pod">brak testów z platform</span></div>`;
+  const zakladki = `<div class="ptaby">
+      ${kafel('data-v="plany"', "Plany treningowe", np, a.current ? "aktualny: " + esc(a.current.name) : "brak aktualnego")}
+      ${kafel('data-v="testy"', "Testy siłowe", nt + nsk, ostTest ? "ostatni " + dmr(ostTest) : "brak wyników")}
+      ${kafel('data-v="wykonanie"', "Wykonane treningi", wyk.length, wyk.length ? (wyk[0].iso ? "ostatni " + esc(wyk[0].date) : "bez daty") : "brak wpisów")}
+      ${kafelPT}
+      ${jestTren ? kafel('data-v="trener"', "Dla trenera", tren.kafle.length, ile(tren.kafle.length, "zalecenie", "zalecenia", "zaleceń") + " z testów") : ""}
     </div>`;
 
   /* ---- Przegląd ---- */
+  const bt = a.biez_tydz;
   const biez = a.current ? `
     <div class="kafelplan" data-act="open_plan" data-id="${esc(a.current.id)}">
       <span class="aktywny">aktywny</span>
       <b>${esc(a.current.name)}</b>
       <span class="meta">${esc(a.current.date)} · ${a.current.weeks} tyg. · ${esc(a.current.workouts)}</span>
+      ${bt ? `<span class="tydz"><i><u style="width:${Math.round(bt.nr / bt.z * 100)}%"></u></i>tydzień ${bt.nr} z ${bt.z}${
+        bt.zostalo <= 7 ? " · " + (bt.zostalo === 0 ? "kończy się dziś" : "kończy się za " + bt.zostalo + " " + odm(bt.zostalo, "dzień", "dni", "dni")) : ""}</span>` : ""}
     </div>`
     : `<div class="card"><div class="pusto">Brak planu.</div></div>`;
 
@@ -1276,12 +1811,72 @@ function screenAthlete(){
       <span class="strzalka">›</span>
     </div>`).join("");
 
-  const przeglad = `
+  /* ---- Przegląd: aktualny plan i trendy z platform ---- */
+  const v = a.vald, kol = {L:"var(--lewa)", P:"var(--prawa)"};
+  const trendy = v && (v.karty.length || v.wskazniki.length) ? (() => {
+    const z = (...typy) => v.karty.filter(k => typy.includes(k.test)), rysuj = k => trendKarta(k, kol);
+    const skoki = z("DJ", "HJ"), ash = z("SHLDISOI", "SHLDISOY", "SHLDISOT"), sam = ash.length === 1 ? ash.splice(0) : [];
+    const rsi = skoki.map(k => ({k, m: k.metryki.find(m => m.strefa)})).filter(q => q.m)
+      .map(q => ({test: q.k.test, n: q.k.nazwa, strefa: q.m.strefa, v: q.m.pkt[q.m.pkt.length - 1].v}));
+    const plec = v.rsi.plec;                     // progi Flanagana są męskie
+    const tabRSI = rsi.length ? `<div class="tkarta klik" data-act="open_testing" data-test="${esc(rsi[0].test)}">
+      <header><b>${plec === "M" ? "RSI · Flanagan" : "RSI"}</b><span>${plec === "M" ? "" : plec ? "progi orientacyjne" : "ustaw płeć"}</span></header>
+      ${tabStref(v.rsi.strefy, rsi, z => `<em>${esc(z.rob)}</em>`)}</div>` : "";
+    const wsk = v.wskazniki.map(w => {
+      const o = w.pkt[w.pkt.length - 1], dni = w.pkt.map(p => p.d).slice(-OST);
+      return `<div class="tkarta klik wskaz" data-act="open_testing" data-test="${esc(w.test)}">
+        <header><b>${esc(w.nazwa)}</b><span>${ileDni(w.pkt.length, o.d)}</span></header>
+        <p class="opisw">${esc(w.opis)}</p>
+        ${dni.length > 1 ? trendWiersz({...w, typ: "v"}, kol, dni) + osDat(dni) : ""}
+        ${tabStref(w.strefy, [{strefa: w.strefa, v: o.v}], z => `${esc(z.co)}<em>${esc(z.rob)}</em>`)}</div>`; });
+    // Drop Jump i Hop Test razem, żeby tabela RSI stała obok nich; najpierw wysokie, małe wypełniają resztę
+    return `<div class="sekcja">
+      <div class="blokh"><h2>Trendy z testów</h2>
+        <button class="btn xs" data-act="open_testing">Pełna analiza →</button></div>
+      <div class="siatka">${[...z("CMJ").map(rysuj), skoki.length ? `<div class="tkol">${skoki.map(rysuj).join("")}</div>` : "", tabRSI,
+        ...z("SLJ").map(rysuj), ...wsk, ...[...z("IMTP", "SLHNTI"), ...sam].map(rysuj)].join("")}</div>
+      ${ash.length ? `<div class="ash">${ash.map(rysuj).join("")}</div>` : ""}
+    </div>`; })() : "";
+
+  /* ---- Dla trenera: zalecenia z testów (vald/zalecenia.py, Filip 25.12) ---- */
+  const zrT = q => ` <span>(${q.z.map(y => y.n ? `${esc(y.n)}\u00a0<em style="color:${y.v < 0 ? kol.L : kol.P}">${y.v < 0 ? "L" : "P"}\u00a0${plNum(Math.abs(y.v), 1)}\u00a0%</em>` : esc(y)).join(", ")})</span>`;
+  const dlaTrenera = jestTren ? `<div class="sekcja">
+      <div class="blokh"><h2>Dla trenera</h2></div>
+      <div class="dtk">${tren.kafle.map(x => `<div class="tkarta" style="--zc:${esc(x.kolor)}">
+        <header><b>${esc(x.nazwa)}</b>${x.uwaga ? `<span>${esc(x.uwaga)}</span>` : ""}</header>
+        <div class="dtr">${x.wn.map(q => `<p>${q.plyo ? ["low","moderate","high"].map((n, i) => `${n}\u00a0${q.plyo[i]}\u00a0%`).join(" · ") : esc(q.t)}${zrT(q)}</p>${
+          q.praca.length ? `<ul>${q.praca.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}`).join("")}</div></div>`).join("")}</div>
+      ${tren.ok.length ? `<div class="dtok">W porządku: ${tren.ok.map(q => esc(q.t) + zrT(q)).join(" · ")}</div>` : ""}
+    </div>` : "";
+
+  // starty nad kafelkami: data i nazwa, najbliższy pierwszy; formularz dopiero po „Dodaj start”
+  const starty = a.starty || [];
+  const kalendarz = `<section class="kalst">
+    <header><span class="et">Kalendarz startów</span>${starty.length ? "" : `<span class="brak">Brak wpisanych startów</span>`}
+      <button class="btn xs" data-act="st_form">${S.stForm ? "Zamknij" : "+ Dodaj start"}</button></header>
+    ${starty.length ? `<div class="lista">${starty.map(s => `<div class="kst"><div class="co">
+        <div class="kiedy">${s.kiedy ? `<b${s.kiedy.length > 14 ? ' class="slownie"' : ""}>${esc(s.kiedy)}</b>` : ""}${s.brak ? `<span class="pill${s.brak === "bez daty" ? "" : " zle"}">${esc(s.brak)}</span>`
+          : s.szac ? `<span class="pill uwaga">szacunkowo</span>`
+          : s.dni != null ? `<span class="pill">${s.dni < 0 ? "trwa" : s.dni === 0 ? "dziś" : s.dni === 1 ? "jutro" : "za " + s.dni + " dni"}</span>` : ""}</div>
+        <span class="nz">${esc(s.nazwa || "Start")}</span></div>
+        <button class="iconbtn del" data-act="start_del" data-id="${esc(s.id)}" title="Usuń">×</button></div>`).join("")}</div>` : ""}
+    ${S.stForm ? `<div class="stform">
+      <input class="in sm" data-f="st.nazwa" value="${esc(FORM["st.nazwa"]||"")}" placeholder="co — np. walka, MP">
+      <input class="in sm" data-f="st.kiedy" value="${esc(FORM["st.kiedy"]||"")}" placeholder="kiedy — 14.03 albo przełom maja i czerwca">
+      <label><input type="checkbox" data-act="st_szac"${S.stSzac ? " checked" : ""}>szacunkowo</label>
+      <button class="btn sm primary" data-act="start_add">Dodaj</button>
+    </div>` : ""}
+  </section>`;
+  const przeglad = `<div class="sekcja">
+      <div class="blokh"><h2>Aktualny plan</h2></div>
+      ${biez}
+    </div>
+    ${trendy}`;
+
+  const plany = `
     <div class="sekcja">
       <h2>Aktualny plan</h2>
       ${biez}
-      ${a.current ? `<button class="btn sm" style="margin-top:10px" data-act="tryb_trenera"
-        data-id="${esc(a.current.id)}">Prowadź trening</button>` : ""}
     </div>
     ${zapl ? `<div class="sekcja">
       <h2>Zaplanowane <span class="ilez">${a.upcoming.length}</span></h2>
@@ -1308,7 +1903,7 @@ function screenAthlete(){
           <b>${esc(t.exercise)}</b>
           <span class="twynik">${t.result ? esc(t.result)
             : `<i>${t.future?"przed nami":"bez wyniku"}</i>`}</span>
-          <span class="tskad">${esc(t.plan)} · tydz. ${esc(t.week)}</span>
+          <span class="tskad">${esc(t.plan)} · Week ${esc(t.week)}</span>
         </div>`).join("")}</div>
     </div>`;
   };
@@ -1341,7 +1936,7 @@ function screenAthlete(){
     <div class="sekcja">
       <h2>Postęp <span class="ilez">${esc(pg.plan)}</span></h2>
       <div class="card postep"><table>
-        <thead><tr><th></th>${Array.from({length: pg.weeks}, (_, i) => `<th>W${i+1}</th>`).join("")}</tr></thead>
+        <thead><tr><th></th>${Array.from({length: pg.weeks}, (_, i) => `<th>Week ${i+1}</th>`).join("")}</tr></thead>
         <tbody>${pg.wiersze.map(r=>`<tr data-act="open_plan" data-id="${esc(pg.plan_id)}">
           <th><b>${esc(r.exercise)}</b><span>${esc(r.trening)}${r.slot?" · "+esc(r.slot):""}</span></th>
           ${Array.from({length: pg.weeks}, (_, i) => `<td>${esc(r.tyg[String(i+1)] || "")}</td>`).join("")}
@@ -1364,13 +1959,14 @@ function screenAthlete(){
     const kt = `${w.plan_id}|${w.trening}|${w.week}`, otw = wOtw(kt, true);
     return `<div class="wtr">
       <button class="wtrh" data-act="wotw" data-k="${esc(kt)}" aria-expanded="${otw}">
-        <b>${esc(w.date)} · ${esc(trNazwa(w.trening))}</b><span class="ilez">tydz. ${w.week}</span><s>${otw?"▾":"▸"}</s></button>
+        <b>${esc(w.date)} · ${esc(trNazwa(w.trening))}</b><span class="ilez">Week ${w.week}</span><s>${otw?"▾":"▸"}</s></button>
       <p class="podpis"><span>${esc(w.plan)} · ${w.zrobione} ${ile(w.zrobione,"seria","serie","serii")}
         ${w.pominiete?` · ${w.pominiete} ${ile(w.pominiete,"pominięta","pominięte","pominiętych")}`:""}
-        · ${esc(w.status)}</span><button class="wplan" data-act="open_plan" data-id="${esc(w.plan_id)}">Otwórz plan →</button></p>
+        · ${esc(w.status)}${w.ocena ? ` · ciężkość ${esc(w.ocena)}/10` : ""}</span><button class="wplan" data-act="open_plan" data-id="${esc(w.plan_id)}">Otwórz plan →</button></p>
+      ${w.uwaga ? `<div class="wnota" style="margin:-4px 0 10px">✎ ${esc(w.uwaga)}</div>` : ""}
       ${otw ? `<div class="card">${(w.sekcje || []).map(sec=>{
         const ks = `${kt}|${sec.key}`, so = wOtw(ks, sec.key !== "Prep");
-        return `<div class="wsek" style="--acc:${esc(sec.acc)}">
+        return `<div class="wsek" style="--acc:${ACC[sec.acc] || esc(sec.acc)}">
           <button class="wsekh" data-act="wotw" data-k="${esc(ks)}" aria-expanded="${so}"><i></i><span>${esc(sec.tytul)}</span>
             <em>${sec.wpisane}/${sec.pozycje.length} ${ile(sec.pozycje.length,"ćwiczenie","ćwiczenia","ćwiczeń")}</em><s>${so?"▾":"▸"}</s></button>
           ${so ? sec.pozycje.map(p=>`<div class="wpoz">
@@ -1382,17 +1978,21 @@ function screenAthlete(){
     </div>`;}).join("")
     : `<div class="card"><div class="pusto">Brak wpisów.</div></div>`);
 
-  return `<div class="page">
+  const znaczki = [a.folder, (a.sport||"").toLowerCase() !== (a.folder||"").toLowerCase() ? a.sport : ""].filter(Boolean);
+  return `<div class="page szeroka">
     <button class="wroc" data-act="close_athlete">← Podopieczni</button>
     <div class="profhead">
       <span class="ini big">${esc(a.initials)}</span>
       <div>
-        <h1>${esc(a.name)}</h1>
-        <div class="sub">${np} ${ile(np,"plan","plany","planów")} · ${nt} ${ile(nt,"test","testy","testów")} siły</div>
+        <h1>${esc(a.name)} <button class="iconbtn" title="Edytuj dane" data-act="edit_athlete" data-name="${esc(a.name)}">✎</button></h1>
+        ${znaczki.length ? `<div class="znaczki">${znaczki.map(x => `<span class="pill">${esc(x)}</span>`).join("")}</div>` : ""}
+        ${a.notes ? `<p class="onota">${esc(a.notes)}</p>` : ""}
       </div>
     </div>
+    ${kalendarz}
     ${zakladki}
-    ${tab === "testy" ? testy : tab === "wykonanie" ? wykonanie : przeglad}
+    ${tab !== "przeglad" ? `<button class="wroc" style="margin:-8px 0 18px" data-act="prof_tab" data-v="przeglad">← Przegląd</button>` : ""}
+    ${tab === "testy" ? testy : tab === "wykonanie" ? wykonanie : tab === "plany" ? plany : tab === "trener" ? dlaTrenera : przeglad}
   </div>`;
 }
 
@@ -1451,6 +2051,12 @@ function athleteModal(){
       <label class="field"><span>Imię i nazwisko</span>
         <input class="in${S.amodalBlad?" blad":""}" data-f="am.name" value="${esc(FORM["am.name"]||"")}" placeholder="Jan Kowalski">
         ${S.amodalBlad ? `<span class="bladtxt">${esc(S.amodalBlad)}</span>` : ""}</label>
+      <div class="field"><span>Płeć</span><div class="segs plec">${[["female","Kobieta"],["male","Mężczyzna"]].map(([v,n]) =>
+        `<button class="seg${FORM["am.sex"]===v?" on":""}" data-act="am_plec" data-v="${v}" aria-pressed="${FORM["am.sex"]===v}">${n}</button>`).join("")}</div></div>
+      <label class="field"><span>Sport</span>
+        <input class="in" data-f="am.sport" value="${esc(FORM["am.sport"]||"")}" placeholder="np. koszykówka"></label>
+      <label class="field"><span>Notatka</span>
+        <textarea class="in" data-f="am.notes" rows="3" placeholder="krótko o osobie">${esc(FORM["am.notes"]||"")}</textarea></label>
       ${treners ? `<label class="field"><span>Panel trenera</span>
         <select class="in" data-f="am.coach">${treners}</select></label>` : ""}
       <div class="field">
@@ -1547,6 +2153,7 @@ function render(){
   const fa = document.activeElement;
   const keep = (fa && fa.dataset && fa.dataset.f) ? {f:fa.dataset.f, s:fa.selectionStart, e:fa.selectionEnd} : null;
   let view;
+  WYK = [];
   try {
     view = (SCREENS[S.screen]||screenStart)();
   } catch (err) {
@@ -1565,6 +2172,7 @@ function render(){
       <button data-act="undo_delete_plan">Cofnij</button>
       <button class="x" data-act="zamknij_cofnij" title="Zamknij">✕</button>
     </div>` : "";
+  if(S.screen !== "plan" && !document.getElementById("tel").hidden) telPodglad("");
   const bylModal = !!document.querySelector(".modal");
   document.getElementById("root").innerHTML =
     `<div class="app">${sidebar()}${S.navCollapsed?"":`<div class="navscrim" data-act="navtoggle"></div>`}<div class="main${S.navCollapsed?" nocol":""}">${opener}${coachbar()}${pasekUndo}${view}</div>${modal()}${planModal()}${athleteModal()}${S.askBase?oknoDoBazy():""}</div>`;
@@ -1594,6 +2202,8 @@ function render(){
     const el = [...document.querySelectorAll("[data-f]")].find(x=>x.dataset.f===keep.f);
     if(el){ el.focus(); try{ if(keep.s!=null) el.setSelectionRange(keep.s, keep.e); }catch(_){} }
   }
+  ulozKafelki();
+  rysujWykresy();
   // sidebar ma siegac dolu okna: wysokosc okna rodzica (same-origin), nie 100vh iframe'u
   let H = 720; try { H = Math.max(720, parent.innerHeight - 2); } catch(_) {}
   const app = document.querySelector(".app"); if (app) app.style.minHeight = H + "px";
@@ -1625,7 +2235,11 @@ function sledzHistorie(){
   }
   if(st.aph === k) return;
   if(!st.aph) P.history.replaceState(Object.assign({}, st, {aph:k}), "");
-  else P.history.pushState({aph:k}, "");
+  else {
+    P.history.pushState({aph:k}, "");
+    // nowe miejsce od góry — profil otwarty z dołu listy zaczynał się pod ekranem
+    const m = P.document.querySelector('[data-testid="stMain"]'); if(m) m.scrollTop = 0;
+  }
 }
 function naWstecz(ev){
   const st = (ev && ev.state) || {};
@@ -1633,7 +2247,7 @@ function naWstecz(ev){
   let m; try{ m = JSON.parse(st.aph); }catch(_){ return; }
   window.parent.__aphCel = {k:st.aph, t:Date.now()};
   S.menu = false; S.coachMenu = false; S.share = false; S.askBase = false;
-  S.modal = false; S.pmodal = null; S.amodal = null;
+  S.modal = false; S.pmodal = null; S.amodal = null; S.amodalBlad = "";
   if(m.screen==="plans") S.planTab = m.tab==="nowy" ? "nowy" : "plany";
   if(m.screen==="editor"){ if(m.plan && m.sid) act("open_workout",{plan_id:m.plan, sid:m.sid}); return; }
   act("miejsce",{cel:m});
@@ -1649,6 +2263,12 @@ document.addEventListener("input", e=>{
   if(f==="planQuery"||f==="exQuery"){ S[f]=e.target.value; render(); return; }
   if(f.startsWith("q.")){ S.q[f.slice(2)]=e.target.value; return; }
   FORM[f]=e.target.value;
+  // osoba z listy ALBO wpisana: po wyborze z listy plan szedł do niewidocznie
+  // zapamiętanej „nowej osoby” (2026-12-24)
+  const druga = {"np.athlete":"np.new_athlete", "np.new_athlete":"np.athlete"}[f];
+  if(druga && FORM[druga]){ delete FORM[druga];
+    const el = document.querySelector(`[data-f="${druga}"]`);
+    if(el.tagName==="SELECT") el.selectedIndex = 0; else el.value = ""; }
   if(/^(cat|cat2|cat3|kat|kat2)\./.test(f)){ render(); }
   else if(f==="ex.cat"){ FORM["ex.sub"]="";
     if(FORM["ex.cat2"]===e.target.value) FORM["ex.cat2"]="";
@@ -1657,8 +2277,33 @@ document.addEventListener("input", e=>{
     render(); }
   else if(f==="ex.film"){ render(); }
 });
+// Podgląd telefonu (Filip 2026-12-24: „mam podgląd, jak to wygląda na telefonie”):
+// strona zawodnika w ramce, z dopiskiem podglad=1 — nic się nie zapisuje.
+// Poza #root, bo render() przepisuje #root i przeładowywałby ramkę.
+function telPodglad(url){
+  const el = document.getElementById("tel");
+  let u = null;
+  try { u = url ? new URL(url) : null; } catch(_) {}
+  if(!u){ el.hidden = true; el.innerHTML = ""; return; }
+  // apka otwarta na tym komputerze: strona z kodu apki (port z Pythona), nie wersja wdrożona
+  const port = D.plan && D.plan.podglad_port;
+  const baza = port && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+    ? "http://" + location.hostname + ":" + port : u.origin;
+  let y = document.documentElement.scrollHeight / 2, h = 760;
+  try {
+    const r = frameElement.getBoundingClientRect(), wid = Math.min(parent.innerHeight, r.height);
+    y = Math.max(0, -r.top) + wid / 2; h = Math.max(420, Math.min(800, wid - 48));
+  } catch (_) {}
+  el.innerHTML = `<div class="telscrim" data-act="tel_zamknij"></div>
+    <div class="telramka" style="top:${Math.round(y)}px;height:${Math.round(h)}px">
+      <div class="telhead"><span>Tak widzi to zawodnik · tylko podgląd</span><button data-act="tel_zamknij" aria-label="Zamknij podgląd">✕</button></div>
+      <iframe src="${esc(baza + "/podglad.html" + u.search)}" title="Podgląd telefonu"></iframe></div>`;
+  el.hidden = false;
+}
 document.addEventListener("keydown", e=>{
+  if(e.key === "Enter" && e.target.closest(".stform .in")) document.querySelector('.stform [data-act="start_add"]').click();
   if(e.key!=="Escape") return;
+  if(!document.getElementById("tel").hidden){ telPodglad(""); return; }
   if(S.askBase){ S.askBase=false; render(); }
   else if(S.modal){ S.modal=false; render(); }
   else if(S.amodal){ S.amodal=null; S.amodalAll=false; S.amodalBlad=""; render(); }
@@ -1666,6 +2311,7 @@ document.addEventListener("keydown", e=>{
   else if(S.menu||S.coachMenu){ S.menu=false; S.coachMenu=false; render(); }
   else if(S.share){ S.share=false; render(); }
 });
+let KLIK = {t:0, x:0, y:0};
 document.addEventListener("click", e=>{
   const b = e.target.closest("[data-act]");
   // klik w srodku okna (data-stop) nie moze uruchamiac akcji z ZEWNATRZ —
@@ -1683,12 +2329,43 @@ document.addEventListener("click", e=>{
     return;
   }
   if(!b){ if(S.menu||S.coachMenu){ S.menu=false; S.coachMenu=false; render(); } return; }
+  // Dwuklik = jedno kliknięcie. Po pierwszym ekran się przerysowuje i drugie trafiało
+  // w to, co stanęło pod kursorem: „Utwórz plan” otwierało plan innej osoby, a ×
+  // przy zadaniu odhaczał też następne (2026-12-24). detail 0 = klawiatura.
+  const teraz = Date.now();
+  if(e.detail && teraz-KLIK.t<400 && Math.abs(e.screenX-KLIK.x)<8 && Math.abs(e.screenY-KLIK.y)<8) return;
+  KLIK = {t:teraz, x:e.screenX, y:e.screenY};   // ekran, nie ramka: po zmianie wysokości ramka się przesuwa
   const a = b.dataset.act, i = +b.dataset.i;
   switch(a){
     case "toggle_hidden":
       S.hiddenOpen = !S.hiddenOpen; render(); break;
-    case "prof_tab":
-      S.profTab = b.dataset.v; render(); break;
+    case "prof_tab":      // drugi klik w otwarty kafelek wraca do przeglądu
+      S.profTab = S.profTab === b.dataset.v ? "przeglad" : b.dataset.v; render(); break;
+    case "st_form":
+      S.stForm = !S.stForm; render(); break;
+    case "st_szac":
+      S.stSzac = !S.stSzac; render(); break;
+    case "start_add": {
+      const nazwa = (FORM["st.nazwa"]||"").trim(), kiedy = (FORM["st.kiedy"]||"").trim();
+      if(nazwa || kiedy){ act("start_add", {item:{nazwa, kiedy, szac:!!S.stSzac}});
+        FORM["st.nazwa"] = ""; FORM["st.kiedy"] = ""; S.stSzac = false; S.stForm = false; render(); }
+      break; }
+    case "start_del":
+      act("start_del", {id: b.dataset.id}); break;
+    case "open_testing":
+      act("open_testing", b.dataset.test ? {test: b.dataset.test} : {}); break;
+    case "pozniej_toggle":
+      S.pozniej = !S.pozniej; render(); break;
+    case "q_toggle":
+      S.qAdd = !S.qAdd; render(); break;
+    case "zad_done": {
+      const id = b.dataset.id;
+      D.zadania = (D.zadania||[]).filter(z => z.id !== id); render();
+      act("queue_del", {id}); break; }
+    case "zad_rozpisz": {
+      const it = (D.queue||[]).find(q => q.id === b.dataset.id);
+      if(it) act("queue_open", {item: it});
+      break; }
     case "wotw": {
       // zwijanie treningu / sekcji w Wykonaniu — domyślnie otwarte, Prep zwinięty
       const el = b.getAttribute("aria-expanded") === "true";
@@ -1700,13 +2377,18 @@ document.addEventListener("click", e=>{
       S.amodal = {tryb:"nowy", name:"", coach:D.coach||""};
       S.amodalAll = false;
       FORM["am.name"]=""; FORM["am.coach"]=D.coach||""; FORM["am.plans"]="";
+      FORM["am.sex"]=""; FORM["am.sport"]=""; FORM["am.notes"]="";
       render(); break;
     case "edit_athlete": {
       const kto = b.dataset.name||"";
       S.amodal = {tryb:"edycja", name:kto};
       S.amodalAll = false;
       FORM["am.name"]=kto; FORM["am.coach"]=D.coach||""; FORM["am.plans"]="";
+      const o = D.athlete && D.athlete.name===kto ? D.athlete : (D.roster||[]).find(x => x.name===kto) || {};
+      FORM["am.sex"]=o.sex||""; FORM["am.sport"]=o.sport||""; FORM["am.notes"]=o.notes||"";
       render(); break; }
+    case "am_plec":
+      FORM["am.sex"] = FORM["am.sex"]===b.dataset.v ? "" : b.dataset.v; render(); break;
     case "del_athlete":
       S.amodal = {tryb:"usun", name:b.dataset.name||""}; render(); break;
     case "close_amodal":
@@ -1725,15 +2407,21 @@ document.addEventListener("click", e=>{
       // z wpisanymi danymi, zamiast znikać razem z nimi (audyt 2026-09-05)
       const nazwa = (FORM["am.name"]||"").trim();
       const edycja = S.amodal && S.amodal.tryb==="edycja";
-      const zajete = (D.roster||[]).some(a => a.name.toLowerCase() === nazwa.toLowerCase()
-                                              && !(edycja && a.name === S.amodal.name));
+      const kto = ktoMa(nazwa);
       if(!nazwa){ S.amodalBlad = "Podaj imię i nazwisko."; render(); break; }
-      if(zajete){ S.amodalBlad = `„${nazwa}” już jest na liście.`; render(); break; }
+      if(edycja && kto && kto!==S.amodal.name){
+        S.amodalBlad = `Nie zmieniłem nazwy — „${kto}” już istnieje.`; render(); break; }
+      // zdjęty z listy i dodany od nowa wraca (Python), reszta zajętych nazw = odmowa
+      if(!edycja && kto && !(D.hidden||[]).includes(kto)){
+        S.amodalBlad = `„${kto}” już jest na liście.`; render(); break; }
       S.amodalBlad = "";
       act("save_athlete", {name:nazwa, old: edycja ? S.amodal.name : "",
                            coach:FORM["am.coach"]||D.coach||"",
+                           sex:FORM["am.sex"]||"", sport:FORM["am.sport"]||"", notes:FORM["am.notes"]||"",
                            plans:(FORM["am.plans"]||"").split(",").filter(Boolean)});
-      S.amodal = null; S.amodalAll = false; break; }
+      // render tu, nie po odpowiedzi: gdy nic się nie zmieniło, Python przysyła te
+      // same dane, Streamlit nie budzi ramki i okno wisiało (2026-12-24)
+      S.amodal = null; S.amodalAll = false; render(); break; }
     case "hide_athlete":
       act("hide_athlete", {name:b.dataset.name||""});
       S.amodal = null; break;
@@ -1746,7 +2434,8 @@ document.addEventListener("click", e=>{
     case "open_athlete":
       // Przegląd od nowa tylko przy wejściu w inną osobę; powrót do tej
       // samej zostaje na zakładce, na której byłem
-      if(!D.athlete || D.athlete.name !== b.dataset.name) S.profTab = "przeglad";
+      // ze Startu zawsze na przegląd — po to się tam klika
+      if(b.dataset.przeglad || !D.athlete || D.athlete.name !== b.dataset.name) S.profTab = "przeglad";
       act("open_athlete", {name: b.dataset.name}); break;
     case "open_wykonanie":
       S.profTab = "wykonanie";
@@ -1761,6 +2450,7 @@ document.addEventListener("click", e=>{
       // otwarty plan zostaje otwarty (Filip 2026-09-05) — Python i tak odeśle
       // ekran planu, więc bez skoku przez listę
       if(!(b.dataset.v==="plans" && S.screen==="plan")) S.screen = b.dataset.v;
+      if(b.dataset.v==="athletes") D.athlete = null;   // zawsze lista, nie ostatni profil
       if(b.dataset.tab) S.exTab = b.dataset.tab;
       if(S.screen==="plans") S.planTab = "plany";
       S.share = false; S.menu = false; render(); act("navigate",{to:b.dataset.v}); break;
@@ -1773,12 +2463,17 @@ document.addEventListener("click", e=>{
       act("przejmij_cwiczenie", {name: b.dataset.name}); break;
     case "wyloguj":
       act("wyloguj"); break;
+    case "wyglad": act("wyglad"); break;
     case "tryb_trenera":
       act("tryb_trenera", {plan_id: b.dataset.id || ""}); break;
     case "new_plan_start":
+      czyscNowyPlan();
       S.screen = "plans"; S.planTab = "nowy"; S.share = false; S.menu = false;
       render(); act("navigate",{to:"plans"}); break;
-    case "plantab": S.planTab = b.dataset.v; render(); break;
+    case "plantab":
+      // „Anuluj” i nowe otwarcie = pusty formularz; klik przy otwartym nie kasuje wpisanego
+      if(b.dataset.v!==S.planTab) czyscNowyPlan();
+      S.planTab = b.dataset.v; render(); break;
     case "in_base_pozniej":
       // bez decyzji: plan się zamyka, pytanie wróci przy następnym wyjściu
       // (audyt 2026-09-28: bez Tak/Nie nie dało się wrócić do listy)
@@ -1792,6 +2487,8 @@ document.addEventListener("click", e=>{
     case "extab":   S.exTab   = b.dataset.v; render(); break;
     case "cat":     S.cat     = b.dataset.v; render(); break;
     case "share":   S.share = !S.share; S.menu = false; render(); break;
+    case "tel_podglad": telPodglad(D.plan && D.plan.share_url); break;
+    case "tel_zamknij": telPodglad(""); break;
     case "pokaz_poza": S.pokazPoza = true; render(); break;
     case "menu":    S.menu = !S.menu; render(); break;
     case "coachmenu": S.coachMenu = !S.coachMenu; render(); break;
@@ -1801,13 +2498,18 @@ document.addEventListener("click", e=>{
       if(n && n.trim()) act("add_group",{name:n.trim()});
       } break;
     case "rename_group": {
-      const n = prompt("Nowa nazwa folderu „"+S.grp+"”:", S.grp);
-      if(n && n.trim() && n.trim()!==S.grp){ const stara=S.grp; S.grp=n.trim(); render();
-        act("rename_group",{old:stara, name:n.trim()}); }
+      const stara = S.grp, n = (prompt("Nowa nazwa folderu „"+stara+"”:", stara)||"").trim().replace(/\s+/g," ");
+      if(!n || n===stara) break;
+      // jak shell._folder: inna wielkość liter = ten sam folder; nazwę innego
+      // folderu Python odrzuci, więc widok zostaje na starym
+      const m = t => t.replace(/\s+/g," ").toLowerCase(), inne = (D.groups||[]).filter(g=>g!==stara);
+      const jest = inne.find(g=>g===n) || inne.find(g=>m(g)===m(n));
+      if(!jest || m(jest)===m(stara)){ S.grp = jest||n; render(); }
+      act("rename_group",{old:stara, name:n});
       } break;
     case "del_group": {
-      const ile = D.plans.filter(x=>x.group===S.grp).length;
-      const tekst = ile ? "Usunąć folder „"+S.grp+"”?\n"+ile+" planów zostanie bez folderu."
+      const ile = (D.groups_n||{})[S.grp]||0;
+      const tekst = ile ? "Usunąć folder „"+S.grp+"”?\n"+ile+" "+odm(ile,"plan zostanie","plany zostaną","planów zostanie")+" bez folderu."
                         : "Usunąć pusty folder „"+S.grp+"”?";
       if(confirm(tekst)){ const g=S.grp; S.grp="Wszystkie"; render(); act("delete_group",{name:g}); }
       } break;
@@ -1828,13 +2530,13 @@ document.addEventListener("click", e=>{
       const lista = (D.groups||[]).join(" · ");
       const g = prompt("Folder dla planu „"+(pl.name||"")+"”"
                        + (lista ? "\nistniejące: "+lista : "")
-                       + "\n(puste = bez folderu)", pl.group||"");
+                       + "\n(puste = bez folderu, dwa foldery po przecinku)", [pl.group,pl.group2].filter(Boolean).join(", "));
       if(g!==null) act("set_group",{plan_id:b.dataset.id, group:g.trim()});
       } break;
     case "ask_group": {
       S.menu = false; render();
-      const g = prompt("Folder dla planu „"+D.plan.name+"” (puste = bez folderu):",
-                       (D.plans.find(x=>x.id===D.plan.id)||{}).group||"");
+      const g = prompt("Folder dla planu „"+D.plan.name+"” (puste = bez folderu, dwa foldery po przecinku):",
+                       (p=>[p.group,p.group2].filter(Boolean).join(", "))(D.plans.find(x=>x.id===D.plan.id)||{}));
       if(g!==null) act("set_group",{plan_id:D.plan.id, group:g.trim()});
       } break;
     case "switch_coach":
@@ -1845,11 +2547,14 @@ document.addEventListener("click", e=>{
     case "dyktando": act("dyktando",{}); break;
     case "undo_delete_plan": case "zamknij_cofnij":
       D.undo = null; render(); act(a, {}); break;
-    case "edit_plan": case "copy_plan": case "dup_plan": case "pdf_kartka": case "regen_link":
+    case "edit_plan": case "copy_plan": case "dup_plan": case "pdf_kartka":
       S.menu = false; render(); act(a,{plan_id:D.plan.id}); break;
+    case "regen_link":
+      S.menu = false; render();
+      if(confirm("Zrobić nowy link do planu „"+D.plan.name+"”?\n\nLink, który zawodnik ma teraz w telefonie, przestanie działać.")) act("regen_link",{plan_id:D.plan.id}); break;
     case "delete_plan":
       S.menu = false; render();
-      if(confirm("Usunąć plan „"+D.plan.name+"”?\n\nOdzyskasz z kosza na liście planów.")) act("delete_plan",{plan_id:D.plan.id}); break;
+      if(confirm("Usunąć plan „"+D.plan.name+"”?\n\nZaraz po usunięciu możesz kliknąć „Cofnij” na górze ekranu.")) act("delete_plan",{plan_id:D.plan.id}); break;
     case "pick_exercise": act("pick_exercise",{name:b.dataset.name, section:FORM["pick.section"]||(D.pick&&D.pick.section)||"Main"}); break;
     case "pick_back":     act("pick_back",{}); break;
     case "delete_exercise":
@@ -1874,7 +2579,7 @@ document.addEventListener("click", e=>{
         .filter(([k])=>k.startsWith("np.")).map(([k,v])=>[k.slice(3),v]))});
       // formularz zostawal wypelniony i nastepna rozpiska dziedziczyla
       // nazwe oraz folder poprzedniej
-      Object.keys(FORM).filter(k=>k.startsWith("np.")).forEach(k=>delete FORM[k]);
+      czyscNowyPlan();
       render();
       } break;
     case "pdf":           act("pdf",{plan_id:D.plan.id}); break;
@@ -1953,6 +2658,7 @@ let EXVIEW_ZASTOSOWANY = false;
 window.addEventListener("message", ev=>{
   const d = ev.data; if(!d || d.type!=="streamlit:render") return;
   const args = d.args || {};
+  document.documentElement.dataset.tryb = args.tryb === "ciemny" ? "ciemny" : "jasny";
   if(args.data)   D = Object.assign({}, D, args.data);
   if(args.screen) S.screen = args.screen;
   if(args.data)   MAMY_DANE = true;
@@ -1975,7 +2681,9 @@ window.addEventListener("message", ev=>{
   if(!args.data || !args.data.pick) D.pick = null;
   const pf = args.prefill;
   if(pf && pf.nonce!==LAST_PF){ LAST_PF = pf.nonce; S.planTab = "nowy";
-    FORM["np.new_athlete"]=pf.athlete||""; FORM["np.name"]=pf.name||""; FORM["np.athlete"]=""; }
+    czyscNowyPlan();
+    FORM["np.name"]=pf.name||"";
+    FORM[(D.athletes_list||[]).includes(pf.athlete) ? "np.athlete" : "np.new_athlete"]=pf.athlete||""; }
   render();
   const dl = args.download;
   if(dl && dl.nonce!==LAST_DL){ LAST_DL = dl.nonce;

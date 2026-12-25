@@ -1,5 +1,5 @@
 """Eksport planu treningowego do xlsx — arkusz na trening, kolumny
-Nr | Ćwiczenie | Week 1..N | Uwagi | Film.
+Nr | Ćwiczenie | Week 1..N | Tempo (tylko Main) | Uwagi | Film.
 
 Zasady Filipa: bez wypełnień kolorem i bez conditional formatting,
 bold tylko w nagłówkach. Dawki tygodni pokazujemy EFEKTYWNE (pusty
@@ -7,18 +7,27 @@ tydzień dziedziczy z poprzedniego — jak w edytorze i w PDF).
 """
 from __future__ import annotations
 
+import html
 import io
+import re
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
+from .exlib import film
 from .plan_pdf_adapter import _kap, _txt
-from .training import ensure_sessions, week_params
+from .training import ensure_sessions, nazwa_dnia, week_params
 
 _SEKCJE = (("Prep", "MOVEMENT PREP"),
            ("Plyo & Power", "PLYO & POWER"),
            ("Main", "MAIN STRENGTH"))
+
+
+def _tekst(s: str) -> str:
+    """`_txt` szykuje tekst pod PDF, gdzie „&” musi być encją — w komórce
+    Excela „Bound &amp; Land” widać dosłownie."""
+    return html.unescape(_txt(s))
 
 
 def _dawka(it: dict, wk: int) -> str:
@@ -40,14 +49,18 @@ def build_plan_xlsx(plan: dict, url_map: dict | None = None) -> bytes:
 
     sessions = ensure_sessions(plan) or []
     for idx, sess in enumerate(sessions):
-        litera = chr(ord("A") + idx) if idx < 26 else str(idx + 1)
-        ws = wb.create_sheet(f"Trening {litera}")
-        ws.append([_txt(plan.get("name", "")), "",
-                   _txt(plan.get("athlete", ""))])
-        ws["A1"].font = naglowek
+        dzien = _tekst(nazwa_dnia(sess, idx))
+        # Excel: do 31 znaków i bez []:*?/\\ w nazwie arkusza
+        ws = wb.create_sheet(re.sub(r"[\[\]:*?/\\]", "-", dzien)[:31])
+        ws.append([_tekst(plan.get("name", "")), "",
+                   _tekst(plan.get("athlete", ""))])
+        ws["A2"] = dzien
+        ws["A1"].font = ws["A2"].font = naglowek
         wiersz = 3
 
         items = sess.get("items") or []
+        tempo = int(any((it.get("tempo") or "").strip() for it in items
+                        if it.get("section") not in ("Prep", "Plyo & Power")))
         for sec_key, sec_tytul in _SEKCJE:
             if sec_key == "Main":
                 sec_items = [it for it in items
@@ -64,7 +77,7 @@ def build_plan_xlsx(plan: dict, url_map: dict | None = None) -> bytes:
             wiersz += 1
             kol = ["Nr", "Ćwiczenie"] \
                 + [f"Week {k}" for k in range(1, weeks_n + 1)] \
-                + ["Uwagi", "Film"]
+                + ["Tempo" if sec_key == "Main" else ""] * tempo + ["Uwagi", "Film"]
             for c, v in enumerate(kol, start=1):
                 kom = ws.cell(row=wiersz, column=c, value=v)
                 kom.font = naglowek
@@ -72,7 +85,7 @@ def build_plan_xlsx(plan: dict, url_map: dict | None = None) -> bytes:
                     kom.alignment = srodek
             wiersz += 1
             for it in sec_items:
-                nazwa = _kap(_txt(it.get("exercise") or ""))
+                nazwa = _kap(_tekst(it.get("exercise") or ""))
                 ws.cell(row=wiersz, column=1,
                         value=it.get("slot", "") or "")
                 ws.cell(row=wiersz, column=2, value=nazwa)
@@ -80,11 +93,14 @@ def build_plan_xlsx(plan: dict, url_map: dict | None = None) -> bytes:
                     kom = ws.cell(row=wiersz, column=2 + k,
                                   value=_dawka(it, k) or "—")
                     kom.alignment = srodek
-                ws.cell(row=wiersz, column=3 + weeks_n,
-                        value=_txt(it.get("note") or ""))
-                url = yt.get((it.get("exercise") or "").strip().lower())
+                if tempo and sec_key == "Main":
+                    ws.cell(row=wiersz, column=3 + weeks_n,
+                            value=_tekst(it.get("tempo") or ""))
+                ws.cell(row=wiersz, column=3 + weeks_n + tempo,
+                        value=_tekst(it.get("note") or ""))
+                url = film(yt, it.get("exercise"))
                 if url:
-                    kom = ws.cell(row=wiersz, column=4 + weeks_n,
+                    kom = ws.cell(row=wiersz, column=4 + weeks_n + tempo,
                                   value="FILM")
                     kom.hyperlink = url
                     kom.font = Font(color="0563C1", underline="single")
@@ -95,8 +111,10 @@ def build_plan_xlsx(plan: dict, url_map: dict | None = None) -> bytes:
         ws.column_dimensions["B"].width = 34
         for k in range(1, weeks_n + 1):
             ws.column_dimensions[get_column_letter(2 + k)].width = 20
-        ws.column_dimensions[get_column_letter(3 + weeks_n)].width = 36
-        ws.column_dimensions[get_column_letter(4 + weeks_n)].width = 8
+        if tempo:
+            ws.column_dimensions[get_column_letter(3 + weeks_n)].width = 24
+        ws.column_dimensions[get_column_letter(3 + weeks_n + tempo)].width = 36
+        ws.column_dimensions[get_column_letter(4 + weeks_n + tempo)].width = 8
 
     buf = io.BytesIO()
     wb.save(buf)
