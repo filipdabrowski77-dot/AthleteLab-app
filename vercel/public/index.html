@@ -190,15 +190,19 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .lp .mv{font-size:40px}
 .lp .zm{display:block;margin-top:3px;font-size:14px}
 
-/* film ćwiczenia: cały ekran, pionowy (shorts) na całą wysokość */
+/* film ćwiczenia: cały ekran, pionowy (shorts) na całą wysokość; schowany czeka z gotowym odtwarzaczem,
+   więc trzyma rozmiar (zwinięta ramka wczytałaby film w najgorszej jakości) */
+#film[hidden]{display:flex!important;visibility:hidden}
 #film{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--tlo);touch-action:none;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .fg{display:flex;align-items:center;gap:8px;min-height:56px;padding:4px 6px 4px 16px}
 .fn{flex:1;min-width:0;font-size:18px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 .fx{flex:none;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--txt);font-size:20px}
 .fo{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
-.fo iframe{display:block;border:0;background:#000;width:100%;max-height:100%;aspect-ratio:16/9}
-.fo.pion iframe{width:auto;max-width:100%;height:100%;aspect-ratio:9/16}
+.fr{position:relative;background:#000 center/cover no-repeat;width:100%;max-height:100%;aspect-ratio:16/9}
+.fo.pion .fr{width:auto;max-width:100%;height:100%;aspect-ratio:9/16}
+.fr iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0}     /* do pierwszego ruchu stoi kadr z filmu */
+.fr.gra iframe{opacity:1}
 .fy{display:flex;align-items:center;justify-content:center;min-height:56px;color:var(--lewa);text-decoration:none;font-size:15px;font-weight:700}
 
 .zamek{max-width:420px;margin:80px auto;text-align:center;color:var(--dim)}
@@ -248,7 +252,11 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
        potrafiła wysłać „componentReady” przed nim i trening się nie rysował -->
   <iframe id="panel" scrolling="no" title="Trening" hidden></iframe>
 </div>
-<div id="film" role="dialog" aria-modal="true" aria-label="Film" hidden></div>
+<div id="film" role="dialog" aria-modal="true" aria-label="Film" hidden>
+  <div class="fg"><div class="fn"></div><button type="button" class="fx" data-act="film_zamknij" aria-label="Zamknij film">✕</button></div>
+  <div class="fo"><div class="fr"></div></div>
+  <a class="fy" target="_blank" rel="noopener noreferrer">Otwórz w YouTube</a>
+</div>
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
@@ -824,18 +832,80 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   // Film ćwiczenia gra na stronie, bez wychodzenia do YouTube (Filip 2026-12-25). Bez dźwięku i w kółko:
   // tylko wyciszony rusza na telefonie od jednego stuknięcia. referrerpolicy: strona nie wysyła swojego
   // adresu (vercel.json), a bez niego odtwarzacz YouTube pokazuje błąd zamiast filmu.
+  // Odtwarzacz wczytuje się raz, schowany, zaraz po wejściu w trening; stuknięcie daje mu tylko numer filmu (Filip
+  // 2026-12-26: „żeby filmiki szybciej się otwierały”, wcześniej każde stawiało go od zera). Rozmowa wiadomościami,
+  // bez skryptu YouTube na tej stronie: w jej adresie jest klucz do planu.
+  const YT = "https://www.youtube-nocookie.com", FO = $("film").querySelector(".fo"), FR = FO.firstElementChild;
+  // el: ramka, t: od kiedy, gotowa: przyjmuje polecenia, id: film, który ma grać, ma: film, który w niej jest, sama: rusza bez polecenia
+  const F = {};
+  const filmOk = (m) => /^[\w-]{11}$/.test(m.id || "");
+  const kazFilm = (func, ...args) => F.el.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), YT);
+  const kadrFilmu = (m) => { FO.classList.toggle("pion", !!m.pion); FR.style.backgroundImage = `url(https://i.ytimg.com/vi/${m.id}/hqdefault.jpg)`; };
+  function ramkaFilmu(id, sama) {
+    const el = document.createElement("iframe");
+    Object.assign(F, { el, id, sama, t: Date.now(), gotowa: false, ma: "" });
+    el.title = "Film";
+    el.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    el.allowFullscreen = true;
+    el.referrerPolicy = "strict-origin-when-cross-origin";
+    el.src = `${YT}/embed/${id}?enablejsapi=1&origin=${encodeURIComponent(location.origin)}&mute=1&playsinline=1&rel=0`
+      + (sama ? `&autoplay=1&loop=1&playlist=${id}` : "");
+    el.onload = () => setTimeout(() => bezOdpowiedzi(el), 3000);
+    FR.classList.toggle("gra", !!sama);
+    FR.replaceChildren(el);
+    const z = setInterval(() => {
+      if (F.el !== el || F.gotowa) clearInterval(z);
+      else el.contentWindow.postMessage('{"event":"listening"}', "*");
+    }, 150);
+  }
+  // odtwarzacz milczy (brak zasięgu, zmiana u YouTube): film otwiera się od zera i rusza sam, jak przed 2026-12-26
+  function bezOdpowiedzi(el) {
+    if (F.el !== el || F.gotowa || F.sama) return;
+    FR.replaceChildren(); F.el = null;
+    if (!$("film").hidden) ramkaFilmu(F.id, true);
+  }
+  function puscFilm(id) {
+    F.id = id;
+    kazFilm("mute");
+    kazFilm("loadVideoById", id);
+    // nie ruszył sam (iPhone w trybie oszczędzania baterii): widać ▶ odtwarzacza
+    setTimeout(() => { if (F.id === id && !$("film").hidden) FR.classList.add("gra"); }, 2000);
+  }
+  function gotujFilm(m) {
+    if (!filmOk(m) || !$("film").hidden) return;
+    kadrFilmu(m);
+    if (!F.el || (!F.gotowa && Date.now() - F.t > 10000)) ramkaFilmu(m.id);
+  }
   function pokazFilm(m) {
-    if (!/^[\w-]{11}$/.test(m.id || "")) return;
-    $("film").innerHTML = `<div class="fg"><div class="fn">${esc(m.nazwa)}</div>`
-      + `<button type="button" class="fx" data-act="film_zamknij" aria-label="Zamknij film">✕</button></div>`
-      + `<div class="fo${m.pion ? " pion" : ""}"><iframe title="Film" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"`
-      + ` allowfullscreen referrerpolicy="strict-origin-when-cross-origin"`
-      + ` src="https://www.youtube-nocookie.com/embed/${m.id}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${m.id}&rel=0"></iframe></div>`
-      + `<a class="fy" href="https://www.youtube.com/${m.pion ? "shorts/" : "watch?v="}${m.id}" target="_blank" rel="noopener noreferrer">Otwórz w YouTube</a>`;
+    if (!filmOk(m)) return;
+    $("film").querySelector(".fn").textContent = m.nazwa;
+    $("film").querySelector(".fy").href = `https://www.youtube.com/${m.pion ? "shorts/" : "watch?v="}${m.id}`;
+    kadrFilmu(m);
     $("film").hidden = false;
+    if (F.gotowa) puscFilm(m.id);
+    else if (F.el && Date.now() - F.t < 10000) {              // jeszcze się wczytuje: ruszy, gdy odpowie
+      const el = F.el;
+      F.id = m.id;
+      setTimeout(() => bezOdpowiedzi(el), 8000);
+    } else ramkaFilmu(m.id, true);
     stan(Object.assign({}, history.state, { film: 1 }));      // Wstecz w telefonie zamyka film, trening zostaje
   }
-  function zamknijFilm() { $("film").hidden = true; $("film").innerHTML = ""; }
+  function zamknijFilm() {
+    $("film").hidden = true;
+    if (F.gotowa) { FR.classList.remove("gra"); kazFilm("pauseVideo"); }
+    else if (F.sama) { FR.replaceChildren(); F.el = null; }
+  }
+  window.addEventListener("message", (ev) => {
+    if (!F.el || ev.source !== F.el.contentWindow || ev.origin !== YT) return;
+    let d;
+    try { d = JSON.parse(ev.data) || {}; } catch (e) { return; }
+    const otwarty = !$("film").hidden, info = d.info || {}, w = info.videoData || {};
+    if (w.video_id) F.ma = w.video_id;
+    if (d.event === "onReady" && !F.gotowa) { F.gotowa = true; if (otwarty && !F.sama) puscFilm(F.id); }
+    if (info.playerState === 1 && !otwarty) kazFilm("pauseVideo");      // zamknięty, zanim ruszył: nie gra w tle
+    else if (info.playerState === 0 && otwarty) { kazFilm("seekTo", 0, true); kazFilm("playVideo"); }
+    if (otwarty && F.ma === F.id && (info.playerState === 1 || w.isPlayable === false)) FR.classList.add("gra");
+  });
   window.addEventListener("popstate", () => { if ($("film").hidden) doWidoku(history.state); else zamknijFilm(); });
   // wybrany tydzień i dzień zostają w historii — przeładowanie w trakcie treningu wraca w to samo miejsce
   function zapiszWybor() {
@@ -901,6 +971,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const m = ev.data || {};
     if (m.type === "aph:tryb") { S.tryb = m.tryb || ""; if (S.widok === "plan" && P()) rysujPlan(); return; }
     if (m.type === "aph:film") { pokazFilm(m); return; }
+    if (m.type === "aph:film_gotuj") { gotujFilm(m); return; }
     if (!m.isStreamlitMessage) return;
     if (m.type === "streamlit:componentReady") { S.gotowy = true; rysuj(); }
     else if (m.type === "streamlit:setFrameHeight") frame.style.height = Math.max(0, +m.height || 0) + "px";

@@ -1236,6 +1236,12 @@ try {
 // Numer filmu z adresu YouTube (zwykły, shorts, youtu.be). Strona z linku (S.filmy) puszcza taki film
 // u siebie, na całym ekranie (Filip 2026-12-25); adres bez numeru otwiera się jak dotąd.
 const filmId = (u) => (/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/.exec(u || "") || [])[1] || "";
+// „aph:film” puszcza, „aph:film_gotuj” wczytuje zawczasu film ćwiczenia, które ktoś właśnie otworzył (2026-12-26)
+function dajFilm(typ, karta) {
+  if (!S.filmy || !karta || !filmId(karta.film)) return;
+  S.filmDany = true;
+  try { parent.postMessage({ type: typ, id: filmId(karta.film), pion: /\/shorts\//.test(karta.film), nazwa: karta.exercise }, "*"); } catch (e) {}
+}
 function htmlFilm(karta) {
   if (S.filmy && filmId(karta.film)) return `<button type="button" class="filmbtn" data-act="film" data-k="${esc(kl(karta))}">▶︎ Zobacz film</button>`;
   if (karta.film && S.rola === "zawodnik") return `<a class="filmbtn" href="${esc(karta.film)}" target="_blank" rel="noopener noreferrer">▶︎ Zobacz film</a>`;
@@ -1624,6 +1630,7 @@ function renderTrening() {
   wysokosc();
   renderArkusz();
   timerTik();
+  if (S.cel) dajFilm("aph:film_gotuj", S.meta[S.cel.k]);
   if (S.przewin) {
     S.przewin = false;
     setTimeout(() => { try { root.scrollIntoView({ block: "start", behavior: "smooth" }); } catch (e) {} }, 40);
@@ -2163,6 +2170,11 @@ window.addEventListener("message", (ev) => {
   const fp = JSON.stringify([a.ctx || null, a.sekcje || [], a.karty || [], a.status || {}]);
   if (fp !== S.fp || przerysuj) { S.fp = fp; S.odlozone = a; }
   if (!sprobujOdlozone()) { renderStopka(); aktualizujPasek(); aktualizujKropki(); }
+  // odtwarzacz staje chwilę po liście, zanim ktoś otworzy pierwsze ćwiczenie
+  if (S.filmy && !S.filmDany && S.karty.length) setTimeout(() => {
+    const zFilmem = S.karty.filter((x) => filmId(x.film));
+    if (!S.filmDany) dajFilm("aph:film_gotuj", zFilmem.find((x) => S.otwarte[kl(x)]) || zFilmem[0]);
+  }, 800);
   if (!S.gotowy) {                 // pierwsze dane: wyślij kolejkę z poprzedniej wizyty
     S.gotowy = true;
     const wybor = S.rola === "zawodnik" ? zapamietanyTrening(a.ctx) : null;
@@ -2410,6 +2422,7 @@ root.addEventListener("click", (e) => {
       S.otwRecznie.add(k);
       if (S.tr) S.trOtw[k] = true;
       render();
+      dajFilm("aph:film_gotuj", S.meta[k]);
       break;
     case "odhacz_wiersz": {
       // Prep / Plyo: cały wiersz zrobiony albo cofnięty jednym stuknięciem
@@ -2624,7 +2637,7 @@ root.addEventListener("click", (e) => {
       render();
       break;
     case "film":
-      try { parent.postMessage({ type: "aph:film", id: filmId(S.meta[k].film), pion: /\/shorts\//.test(S.meta[k].film), nazwa: S.meta[k].exercise }, "*"); } catch (e) {}
+      dajFilm("aph:film", S.meta[k]);
       break;
     case "arkusz_zamknij":
       nowyWidok();
