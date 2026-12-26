@@ -201,8 +201,11 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .fo{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
 .fr{position:relative;background:#000 center/cover no-repeat;width:100%;max-height:100%;aspect-ratio:16/9}
 .fo.pion .fr{width:auto;max-width:100%;height:100%;aspect-ratio:9/16}
-.fr iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0}     /* do pierwszego ruchu stoi kadr z filmu */
-.fr.gra iframe{opacity:1}
+.fr iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;pointer-events:none}   /* do pierwszego ruchu stoi kadr z filmu */
+.fr.gra iframe{opacity:1;pointer-events:auto}
+#film:not([hidden]) .fr:not(.gra)::after{content:"";position:absolute;inset:0;margin:auto;width:36px;height:36px;box-sizing:border-box;border-radius:50%;border:3px solid rgba(255,255,255,.35);border-top-color:#fff;box-shadow:0 0 0 12px rgba(0,0,0,.45);background:rgba(0,0,0,.45);opacity:0;animation:krec .9s linear infinite,wejdz .2s .7s forwards}
+@keyframes krec{to{transform:rotate(360deg)}}
+@keyframes wejdz{to{opacity:1}}
 .fy{display:flex;align-items:center;justify-content:center;min-height:56px;color:var(--lewa);text-decoration:none;font-size:15px;font-weight:700}
 
 .zamek{max-width:420px;margin:80px auto;text-align:center;color:var(--dim)}
@@ -858,7 +861,9 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       else el.contentWindow.postMessage('{"event":"listening"}', "*");
     }, 150);
   }
-  // odtwarzacz milczy (brak zasięgu, zmiana u YouTube): film otwiera się od zera i rusza sam, jak przed 2026-12-26
+  // odtwarzacz milczy (brak zasięgu, zmiana u YouTube): film otwiera się od zera i rusza sam, jak przed 2026-12-26;
+  // Safari nie zgłasza zerwanego wczytywania, stąd granica w czasie
+  const CZEKAM = 20000, czeka = () => F.el && Date.now() - F.t < CZEKAM;
   function bezOdpowiedzi(el) {
     if (F.el !== el || F.gotowa || F.sama) return;
     FR.replaceChildren(); F.el = null;
@@ -874,7 +879,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   function gotujFilm(m) {
     if (!filmOk(m) || !$("film").hidden) return;
     kadrFilmu(m);
-    if (!F.el || (!F.gotowa && Date.now() - F.t > 10000)) ramkaFilmu(m.id);
+    if (!F.gotowa && !czeka()) ramkaFilmu(m.id);
   }
   function pokazFilm(m) {
     if (!filmOk(m)) return;
@@ -883,17 +888,17 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     kadrFilmu(m);
     $("film").hidden = false;
     if (F.gotowa) puscFilm(m.id);
-    else if (F.el && Date.now() - F.t < 10000) {              // jeszcze się wczytuje: ruszy, gdy odpowie
+    else if (czeka()) {                                       // jeszcze się wczytuje: ruszy, gdy odpowie
       const el = F.el;
       F.id = m.id;
-      setTimeout(() => bezOdpowiedzi(el), 8000);
+      setTimeout(() => bezOdpowiedzi(el), CZEKAM - (Date.now() - F.t));
     } else ramkaFilmu(m.id, true);
     stan(Object.assign({}, history.state, { film: 1 }));      // Wstecz w telefonie zamyka film, trening zostaje
   }
   function zamknijFilm() {
     $("film").hidden = true;
     if (F.gotowa) { FR.classList.remove("gra"); kazFilm("pauseVideo"); }
-    else if (F.sama) { FR.replaceChildren(); F.el = null; }
+    else { FR.replaceChildren(); F.el = null; }               // nie doczekał się: następne stuknięcie zaczyna od nowa
   }
   window.addEventListener("message", (ev) => {
     if (!F.el || ev.source !== F.el.contentWindow || ev.origin !== YT) return;
