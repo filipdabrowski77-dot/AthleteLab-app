@@ -179,7 +179,10 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .wv{font:600 10.5px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums}
 .wv.ost{font-weight:700;font-size:11.5px;fill:#f4f2ed}
 .wsn{font:500 10px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums} .wsn.ost{fill:#b7b3aa}
-.wd{font:500 10px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums}
+.wd{font:500 10px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums} .wd.ost{font-weight:700;fill:#f4f2ed}
+.wl{stroke:#f4f2ed;stroke-opacity:.2}
+.wdt{position:relative}
+.wdz{position:absolute;top:0;bottom:0;padding:0;border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .lp{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
 .lp .str{font-family:var(--waski);font-size:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .lp .str.l{color:var(--lewa)}
@@ -267,7 +270,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   // "plany" (lista poprzednich), "testy" (Performance tests)
   // d = aktualny plan, stary = poprzedni plan otwarty do obejrzenia (albo null)
   const S = { d: null, stary: null, stare: {}, sid: null, wk: null, widok: "dom", ostatni: null,
-              gotowy: false, wynik: null, offline: false, blad: "", zPamieci: false, tryb: "", powt: "", powod: "" };
+              gotowy: false, wynik: null, offline: false, blad: "", zPamieci: false, tryb: "", powt: "", powod: "", kropka: {} };
   const api = (n) => `/api/${n}?plan=${encodeURIComponent(TOKEN)}` + (WS ? `&ws=${encodeURIComponent(WS)}` : "");
   const P = () => S.stary || S.d;          // plan, który jest teraz na ekranie
 
@@ -490,14 +493,15 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const kl = !kier || !zm ? "" : (zm > 0) === (kier > 0) ? " plus" : " minus";
     return `<span class="zm${kl}">${zm > 0 ? "+" : zm < 0 ? "−" : ""}${liczba(Math.abs(zm), 1)} %</span>`;
   }
-  // mały wykres wyników w czasie (Filip 2026-12-24): kolejne dni testów od lewej,
-  // ostatni punkt pełny; tło pola jaśniejsze niż kafelek, żeby punkty się nie zlewały
+  // mały wykres wyników w czasie (Filip 2026-12-24): kolejne dni testów od lewej; tło pola jaśniejsze
+  // niż kafelek, żeby punkty się nie zlewały. Pełna kropka z kreską to dzień, którego wynik stoi nad
+  // wykresem: ostatni albo dotknięty (Filip 2026-12-26: „jak kliknę na jakąś kropkę, to widzę wyniki”)
   // stref: progi RSI (Filip 2026-12-26: „tylko na wykresie”) — strefy to pasy w tle z nazwą po prawej,
   // widać wszystkie, więc wystarczy jeden wynik
-  function wykres(serie, dec, stref, inne = []) {
+  function wykres(serie, dec, stref, inne = [], test = "") {
     const dni = [...new Set([...serie, ...inne].flatMap((s) => s.pkt.map((p) => p.d)))].sort(), n = dni.length;
     if (n < 2 && !stref) return "";
-    const W = 320, H = stref ? 188 : 118, L = 16, R = stref ? 112 : 16, T = stref ? 0 : 24, B = stref ? 18 : 40;
+    const W = 320, H = stref ? 188 : 118, L = 16, R = stref ? 128 : 16, T = stref ? 0 : 24, B = stref ? 18 : 40;
     const vs = [...serie, ...inne].flatMap((s) => s.pkt.map((p) => p.v)), prog = (stref || []).slice(1).map((z) => z.od);
     // cała wysokość to co najmniej 10 % wyniku, jak w panelu trenera: zmiana o 1 % nie wygląda na skok
     let min = Math.min(...vs), max = Math.max(...vs);
@@ -506,14 +510,18 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const lo = (min + max - zak) / 2;
     const x = (d) => n < 2 ? (L + W - R) / 2 : L + (W - L - R) * dni.indexOf(d) / (n - 1);
     const y = (v) => T + (H - T - B) * (1 - (v - lo) / zak);
+    const dz = dni.includes(S.kropka[test]) ? S.kropka[test] : dni[n - 1];
+    // liczby i daty obok wybranego dnia ustępują mu miejsca
+    const ciasno = (d, ile) => d !== dz && Math.abs(x(d) - x(dz)) < ile;
     let h = `<svg class="wyk" viewBox="0 0 ${W} ${H}" role="img" aria-label="Wyniki w kolejnych testach">`
       + `<rect class="wtlo" x="0" y="0" width="${W}" height="${H - 18}" rx="4"/>`;
-    const tu = stref && serie[0].pkt[serie[0].pkt.length - 1].s;
+    const tu = stref && ([...serie, ...inne].map((s) => s.pkt.find((p) => p.d === dz)).find(Boolean) || {}).s;
     (stref || []).forEach((z, i) => {
       const g = i < prog.length ? y(prog[i]) : 0, d = i ? y(prog[i - 1]) : H - 18, jest = z.n === tu;
       h += `<rect x="0" y="${(g + .5).toFixed(1)}" width="${W}" height="${(d - g - 1).toFixed(1)}" fill="${esc(z.k)}" fill-opacity="${jest ? .24 : .09}"/>`
         + `<text class="ws" x="${W - 10}" y="${((g + d) / 2 + 4).toFixed(1)}" text-anchor="end"${jest ? ` style="fill:${esc(z.k)};font-weight:700"` : ""}>${esc(z.n.toUpperCase())}</text>`;
     });
+    if (n > 1) h += `<line class="wl" x1="${x(dz).toFixed(1)}" y1="0" x2="${x(dz).toFixed(1)}" y2="${H - 18}"/>`;
     // przy prawym brzegu tekst idzie w lewo, żeby nie wejść na nazwy stref
     const tekst = (kl, cx, cy, co) => { const pr = cx > W - R - 26; return `<text class="${kl} hal" x="${(cx + (pr ? 12 : 0)).toFixed(1)}" y="${cy.toFixed(1)}"`
       + ` text-anchor="${cx < 30 ? "start" : pr ? "end" : "middle"}">${co}</text>`; };
@@ -524,36 +532,42 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       if (s.pkt.length > 1) h += `<polyline points="${s.pkt.map((p) => x(p.d).toFixed(1) + "," + y(p.v).toFixed(1)).join(" ")}"`
         + ` fill="none" stroke="#cfccc4" stroke-opacity=".35" stroke-width="1.4" stroke-dasharray="3 4"/>`;
       s.pkt.forEach((p, i) => {
-        const o = i === s.pkt.length - 1, cx = x(p.d), cy = y(p.v), g = wDniu(serie[0], p.d), dol = g && g.v > p.v;
-        h += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.6" fill="#1e2126" stroke="#cfccc4" stroke-width="1.6"/>`;
-        if (o || i === 0) h += tekst("wv", cx, cy + (dol ? 17 : -9), liczba(p.v, dec));
-        if (o) h += tekst("wn", cx, cy + (dol ? 30 : -22), esc(s.nazwa));
+        const o = i === s.pkt.length - 1, cx = x(p.d), cy = y(p.v), g = wDniu(serie[0], p.d), dol = g && g.v > p.v, w = p.d === dz;
+        h += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.6" fill="${w && !g ? "#cfccc4" : "#1e2126"}" stroke="#cfccc4" stroke-width="1.6"/>`;
+        if (w || (o || i === 0) && !ciasno(p.d, 34)) h += tekst(w && !g ? "wv ost" : "wv", cx, cy + (dol ? 17 : -9), liczba(p.v, dec));
+        if (o && !ciasno(p.d, 42)) h += tekst("wn", cx, cy + (dol ? 30 : -22), esc(s.nazwa));
       });
     });
     serie.forEach((s, si) => {
       const pk = s.pkt, ost = pk[pk.length - 1];
       if (pk.length > 1) h += `<polyline points="${pk.map((p) => x(p.d).toFixed(1) + "," + y(p.v).toFixed(1)).join(" ")}"`
         + ` fill="none" stroke="${s.kol}" stroke-opacity=".5" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`;
-      // dwie serie (lewa/prawa): liczba tylko przy ostatnim punkcie — wyższa nad punktem, niższa pod
-      const inna = serie.length > 1 ? serie[1 - si].pkt[serie[1 - si].pkt.length - 1] : null;
-      const pod = !!inna && ost && (ost.v < inna.v || (ost.v === inna.v && si === 1));
       pk.forEach((p, i) => {
-        const o = p === ost, cx = x(p.d), cy = y(p.v);
-        h += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${o ? 4.4 : 2.9}" fill="${o ? s.kol : "#1e2126"}" stroke="${s.kol}" stroke-width="1.6"/>`;
-        const opis = serie.length > 1 ? o : ((inne.length ? n <= 5 : pk.length <= 6) || o || i === 0);
+        const o = p === ost, w = p.d === dz, cx = x(p.d), cy = y(p.v);
+        // dwie serie (lewa/prawa): liczba tylko w wybranym dniu — wyższa nad punktem, niższa pod
+        const inna = serie.length > 1 && wDniu(serie[1 - si], p.d), pod = inna && (p.v < inna.v || (p.v === inna.v && si === 1));
+        h += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${w ? 4.4 : 2.9}" fill="${w ? s.kol : "#1e2126"}" stroke="${s.kol}" stroke-width="1.6"/>`;
+        const opis = w || (serie.length < 2 && ((inne.length ? n <= 5 : pk.length <= 6) || o || i === 0) && !ciasno(p.d, 34));
         // liczba pod punktem, gdy linia idzie stąd w górę (albo do ostatniego punktu schodzi z góry)
         const obok = inne.map((q) => wDniu(q, p.d)).find(Boolean);
-        const dol = serie.length > 1 ? (o && pod) : obok ? obok.v >= p.v
+        const dol = serie.length > 1 ? pod : obok ? obok.v >= p.v
           : (o ? (i > 0 && pk[i - 1].v > p.v) : (pk[i + 1].v > p.v)) || cy < 20;
-        if (opis) h += `<text class="wv${o ? " ost" : ""}" x="${cx.toFixed(1)}" y="${(cy + (dol ? 17 : -9)).toFixed(1)}"`
-          + ` text-anchor="${cx < 30 ? "start" : cx > W - 30 ? "end" : "middle"}"${serie.length > 1 ? ` fill="${s.kol}"` : ""}>${liczba(p.v, dec)}</text>`;
+        if (opis) h += `<text class="wv${w ? " hal ost" : ""}" x="${cx.toFixed(1)}" y="${(cy + (dol ? 17 : -9)).toFixed(1)}"`
+          + ` text-anchor="${cx < 30 ? "start" : cx > W - 30 ? "end" : "middle"}"${serie.length > 1 ? ` style="fill:${s.kol}"` : ""}>${liczba(p.v, dec)}</text>`;
       });
     });
     dni.forEach((d, i) => {
-      if (n <= 5 || i === 0 || i === n - 1) h += `<text class="wd" x="${x(d).toFixed(1)}" y="${H - 4}"`
+      if (d === dz || (n <= 5 || i === 0 || i === n - 1) && !ciasno(d, 42)) h += `<text class="wd${d === dz ? " ost" : ""}" x="${x(d).toFixed(1)}" y="${H - 4}"`
         + ` text-anchor="${n < 2 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(dm(d))}</text>`;
     });
-    return h + `</svg>`;
+    // dotyk: cały pas dnia, bo sama kropka jest za mała na palec; przyciski nad wykresem, nie kształty w nim —
+    // z tych Safari nie wysyła kliknięcia
+    const pr = (v) => (v / W * 100).toFixed(2) + "%";
+    return `<div class="wdt">${h}</svg>` + (n < 2 ? "" : dni.map((d, i) => {
+      const a = i ? (x(dni[i - 1]) + x(d)) / 2 : 0, b = i < n - 1 ? (x(d) + x(dni[i + 1])) / 2 : W;
+      return `<button type="button" class="wdz" data-act="kropka" data-v="${esc(test + "|" + d)}" style="left:${pr(a)};width:${pr(b - a)}"`
+        + ` aria-pressed="${d === dz}" aria-label="Wynik z ${esc(dm(d))}"></button>`;
+    }).join("")) + `</div>`;
   }
   // słupki 3D jak na Przeglądzie u trenera (Filip 2026-12-26): od zera, starszy dzień ciemniejszy;
   // biały punkt na słupku = Force at 100 ms, obok × masy ciała i N. serie: jedna albo para lewa / prawa
@@ -617,26 +631,29 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   }
   function htmlMetryka(m, test) {
     const cele = m.cele || [];
-    const j = m.j ? `<small>${esc(m.j)}</small>` : "", klucz = test + "|" + m.nazwa;
+    const j = m.j ? `<small>${esc(m.j)}</small>` : "", klucz = test + "|" + m.nazwa, kr = S.kropka[test];
+    const dzien = (d) => esc(dm(d) + (d.slice(0, 4) === S.d.testy.ostatni.slice(0, 4) ? "" : "." + d.slice(0, 4)));
     const ik = ikonaOpisu(m.nazwa, klucz), op = ik && S.opis === klucz ? `<div class="topis">${esc(OPISY[m.nazwa])}</div>` : "";
     if (m.typ === "lp") {
-      const dni = [...new Set([...(m.L || []), ...(m.P || [])].map((p) => p.d))].sort(), ost = dni[dni.length - 1];
+      const dni = [...new Set([...(m.L || []), ...(m.P || [])].map((p) => p.d))].sort(), ost = dni.includes(kr) ? kr : dni[dni.length - 1];
       const w = (lista, d) => (lista || []).find((p) => p.d === d);
       const strona = (kl, nazwa, p) => `<div><div class="str ${kl}">${nazwa}</div>`
-        + `<span class="mv">${p ? liczba(p.v, m.dec) : "—"}${p ? j : ""}</span>${p ? zmiana(p.zm, m.kier) : ""}</div>`;
-      return `<div class="met"><div class="mn">${esc(m.nazwa)}${ik}<span>${esc(dm(ost))}</span></div>${op}`
+        + `<span class="mv">${p ? liczba(p.v, m.dec) : "—"}${p ? j : ""}</span>${p && zmiana(p.zm, m.kier) || (dni.length > 1 && !m.s3 ? `<span class="zm">&nbsp;</span>` : "")}</div>`;
+      return `<div class="met"><div class="mn">${esc(m.nazwa)}${ik}<span>${dzien(ost)}</span></div>${op}`
         + `<div class="lp">${strona("l", "Lewa", w(m.L, ost))}${strona("p", "Prawa", w(m.P, ost))}</div>`
         + strefy(m, [{ s: (w(m.L, ost) || {}).s, kto: "L", kl: "l" }, { s: (w(m.P, ost) || {}).s, kto: "P", kl: "p" }])
         + (m.s3 ? slupy3d([{ pkt: m.L || [], kol: "#8fbcff" }, { pkt: m.P || [], kol: "#f5a959" }], m.dec, cele, m.kier)
-          : wykres([{ pkt: m.L || [], kol: "#8fbcff" }, { pkt: m.P || [], kol: "#f5a959" }].filter((s) => s.pkt.length), m.dec))
+          : wykres([{ pkt: m.L || [], kol: "#8fbcff" }, { pkt: m.P || [], kol: "#f5a959" }].filter((s) => s.pkt.length), m.dec, null, [], test))
         + `</div>`;
     }
-    const p = m.pkt, o = p[p.length - 1], pasy = (m.strefy || []).some((z) => z.od) ? m.strefy : null;
-    return `<div class="met"><div class="mn">${esc(m.nazwa)}${ik}<span>${esc(dm(o.d))}</span></div>${op}`
+    // dotknięta kropka drugiego testu (Drop Jump przy Hop Test): nad wykresem stoi jego wynik
+    const wDniu = (q) => q.pkt.find((x) => x.d === kr), g = wDniu(m) ? m : (m.inne || []).find(wDniu) || m;
+    const p = m.pkt, o = wDniu(g) || p[p.length - 1], pasy = (m.strefy || []).some((z) => z.od) ? m.strefy : null;
+    return `<div class="met"><div class="mn">${esc(g.nazwa)}${ik}<span>${dzien(o.d)}</span></div>${op}`
       + `<div class="mw"><span class="mv">${liczba(o.v, m.dec)}${j}</span>${zmiana(o.zm, m.kier)}</div>`
-      + (o.dop ? `<div class="mdop">${esc(o.dop)}</div>` : "")
+      + (g.pkt.some((x) => x.dop) ? `<div class="mdop">${esc(o.dop || "") || "&nbsp;"}</div>` : "")
       + (pasy ? "" : strefy(m, [{ s: o.s }]))
-      + (m.s3 ? slupy3d([{ pkt: p, kol: "#cfccc4" }], m.dec, cele, m.kier) : wykres([{ pkt: p, kol: "#cfccc4" }], m.dec, pasy, m.inne))
+      + (m.s3 ? slupy3d([{ pkt: p, kol: "#cfccc4" }], m.dec, cele, m.kier) : wykres([{ pkt: p, kol: "#cfccc4" }], m.dec, pasy, m.inne, test))
       + (m.uw ? `<div class="muw">${esc(m.uw)}</div>` : "") + `</div>`;
   }
   // „dowiedz się więcej” przy teście i przy metryce: RSI, RSI-mod i SJ słowami Filipa (2026-12-26)
@@ -861,7 +878,8 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     else if (a === "powt_nie") rysujPlan();
     else if (a === "powt_tak" || a === "powt_cofnij") kolejkaOps = kolejkaOps.then(() => powtorz(a === "powt_cofnij"));
     else if (a === "plan") otworzPlan();
-    else if (a === "plany" || a === "testy") otworzWidok(a);
+    else if (a === "plany" || a === "testy") { S.kropka = {}; otworzWidok(a); }
+    else if (a === "kropka") { const [test, d] = b.dataset.v.split("|"); S.kropka[test] = S.kropka[test] === d ? "" : d; rysujTesty(); }
     else if (a === "opis") { S.opis = S.opis === b.dataset.v ? "" : b.dataset.v; rysujTesty(); }
     else if (a === "stary") otworzStary(b.dataset.v, false);
     else if (a === "wroc") wroc();
