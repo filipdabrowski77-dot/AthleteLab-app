@@ -7,13 +7,19 @@ testu (jak w aplikacji) i mały wykres wyników w czasie. Bez asymetrii.
 Link (Vercel) nie ma biblioteki VALD, więc gotowe liczby liczy aplikacja
 trenera (`opublikuj`) i zapisuje do dokumentu `testy_link`; link tylko je
 czyta (`czytaj`). Liczby są te same co w Performance testing (pt_dane) —
-z tymi samymi wyłączeniami prób i dni. Tylko osoby z listy Performance testing,
-które trener sam wskazał: `opublikuj(["Imię Nazwisko"])`. Kto raz dostał wyniki,
-dostaje je przy każdym następnym `opublikuj()`.
+z tymi samymi wyłączeniami prób i dni.
+
+Od 2026-12-26 wyniki ma każda osoba z listy Performance testing, która ma plan
+(Filip: „natywnie dodajesz testy każdej osoby, tylko zmienia się plan”). Apka na
+komputerze trenera sama je odświeża (`dopilnuj`, wątek w app.py), gdy zmienią się
+testy, ustalenia o próbach, profile albo plany. Dzień z próbą, która odstaje,
+czeka na sprawdzenie (`pt_dane.do_sprawdzenia`).
 """
 from __future__ import annotations
 
 import json
+import logging
+from collections import Counter
 from datetime import date
 
 from .library import LIBRARY_DIR
@@ -97,6 +103,7 @@ def dla_osoby(vald: str, plec: str = "") -> dict | None:
                           plec={"male": "M", "female": "K"}.get((plec or "").lower()))
     testy = dane.get("testy") or {}
     tabele = dane.get("strefy") or {}
+    czeka = pt_dane.do_sprawdzenia(vald, dane)
     def punkty(v: dict, zm: dict | None, dec: int, obce: set, strefa: dict | None = None) -> list:
         dni = [d for d in sorted(v) if v[d] is not None and d not in obce]
         wszystkie = [d for d in sorted(v) if v[d] is not None]
@@ -119,12 +126,13 @@ def dla_osoby(vald: str, plec: str = "") -> dict | None:
             w = t and next((w for w in t["wiersze"] if w["id"] == wid), None)
             if not w or w["typ"] == "asym":
                 continue
-            # dni, w których na platformie stał ktoś inny — nie wynik tej osoby
-            obce = set(t.get("inna_masa") or [])
+            # dni, w których na platformie stał ktoś inny — nie wynik tej osoby; i dni do sprawdzenia
+            obce = set(t.get("inna_masa") or []) | czeka
             m = {"nazwa": nazwa or w["nazwa"], "j": w["j"], "dec": w["dec"], "kier": w["kier"]}
             # osadzenie w tabeli stref (RSI, ASH), od najniższej; RSI z progami — strefy są tłem wykresu
             tab = tabele.get(w.get("strefy") or "")
-            if isinstance(tab, list) and tab:
+            # (strefy RSI są inne dla kobiet i mężczyzn: bez płci w profilu ich nie pokazuję)
+            if isinstance(tab, list) and tab and (plec or wid != "rsi"):
                 m["strefy"] = [{"n": z["name"], "k": z["color"]} for z in sorted(
                     tab, key=lambda z: (z.get("lo") is not None, z.get("lo") or 0))]
                 if wid == "rsi":
@@ -182,7 +190,7 @@ def dla_osoby(vald: str, plec: str = "") -> dict | None:
             # EUR w opisie SJ: najlepszy CMJ ÷ SJ z tego samego dnia (tak liczy pt_dane), więc wyższy CMJ
             # za dwa tygodnie go nie zmieni; SJ z dipem to nie jest czysty SJ — ten dzień się nie liczy
             eur = tytul == "SJ" and next((x for x in dane.get("wskazniki") or [] if x["id"] == "eur"), None)
-            obce = {d for k in ("SJ", "CMJ") for d in (testy.get(k) or {}).get("inna_masa") or []}
+            obce = czeka | {d for k in ("SJ", "CMJ") for d in (testy.get(k) or {}).get("inna_masa") or []}
             dni = [d for d, x in (eur["v"] if eur else {}).items()
                    if x is not None and d not in obce and (eur.get("czysty") or {}).get(d) is not False]
             if dni:
@@ -201,41 +209,74 @@ def _lista() -> set:
     return {a["name"] for a in get_athletes_summary()}
 
 
-def zbierz(dodaj=()) -> dict:
-    """Dokument dla linku: osoby wskazane teraz (`dodaj`) albo wcześniej, o ile
-    są na liście Performance testing. Reszta listy nie trafia do linku (Filip 2026-12-24)."""
+def zbierz() -> dict:
+    """Dokument dla linków: każda osoba z Performance testing, która ma plan."""
     from . import profiles
     from .training import _load_all
-    lista = _lista()
-    byli = _wczytaj().get("osoby") or {}
-    ich_plany = {i for w in byli.values() for i in (w.get("plany") or [])}
-    dodaj = {n.strip().lower() for n in dodaj}
+    lista, byli = _lista(), _wczytaj().get("osoby") or {}
     plany: dict[str, list] = {}
     for p in _load_all()["plans"]:
         if (p.get("athlete") or "").strip():
             plany.setdefault(_klucz_osoby(p["athlete"], p.get("group") or ""), []).append(p)
+    foldery = Counter(k.split("|")[0] for k in plany)
     osoby = {}
     for klucz, jej in plany.items():
-        nazwa, ids = jej[0]["athlete"].strip(), [p["id"] for p in jej if p.get("id")]
-        if nazwa.lower() not in dodaj and klucz not in byli and not ich_plany & set(ids):
-            continue
+        nazwa = jej[0]["athlete"].strip()
         prof = profiles.get_profile(nazwa) or {}
-        vald = prof.get("vald") or nazwa
-        if vald not in lista:
+        vald, stare = prof.get("vald") or nazwa, byli.get(klucz) or {}
+        # samo imię w dwóch folderach to mogą być dwie osoby: wyniki zostają tam, gdzie już były
+        if vald not in lista or (" " not in nazwa and foldery[klucz.split("|")[0]] > 1 and not stare):
             continue
-        w = dla_osoby(vald, prof.get("sex") or "")      # błąd ma być widać: po cichu zabrałby tej osobie wyniki z linku
+        try:
+            w = dla_osoby(vald, prof.get("sex") or "")
+        except Exception:       # tej osobie zostają poprzednie wyniki, reszta idzie dalej
+            logging.getLogger(__name__).exception("wyniki na link: %s", nazwa)
+            w = stare
         if w:
-            osoby[klucz] = {**w, "plany": ids}
+            # plan przeniesiony do innego folderu `czytaj` poznaje po numerze
+            obok = {p.get("id") for k, v in plany.items() if k.split("|")[0] == klucz.split("|")[0] for p in v}
+            osoby[klucz] = {**w, "plany": sorted({p["id"] for p in jej if p.get("id")} | obok & set(stare.get("plany") or []))}
     return {"aktualizacja": date.today().isoformat(), "osoby": osoby}
 
 
-def opublikuj(dodaj=()) -> dict:
-    """Przelicza i zapisuje dokument dla linku. Zwraca {klucz osoby: data ostatniego testu}."""
+def opublikuj() -> dict:
+    """Przelicza wyniki i zapisuje dokument dla linków, gdy coś się w nim zmieniło.
+    Zwraca {klucz osoby: data ostatniego testu}."""
     from . import store
-    dok = zbierz(dodaj)
-    if store.enabled():
-        store.kv_put(_KLUCZ, dok)
-    else:
-        _PLIK.parent.mkdir(parents=True, exist_ok=True)
-        _PLIK.write_text(json.dumps(dok, ensure_ascii=False), encoding="utf-8")
+    dok = zbierz()
+    # nikogo = nie wczytały się plany albo biblioteka, nie „nikt nie ma testów”: linki zostają, jak były
+    if dok["osoby"] and dok["osoby"] != (_wczytaj().get("osoby") or {}):
+        if store.enabled():
+            store.kv_put(_KLUCZ, dok)
+        else:
+            _PLIK.parent.mkdir(parents=True, exist_ok=True)
+            _PLIK.write_text(json.dumps(dok, ensure_ascii=False), encoding="utf-8")
     return {k: v["ostatni"] for k, v in dok["osoby"].items()}
+
+
+def _znak() -> tuple:
+    """Od czego zależą wyniki na linkach. Bez sieci: plany i profile z ostatniego pobrania apki."""
+    from . import library, profiles, pt_dane, store, training
+    pliki = [pt_dane._odcisk(p) for p in (library.LIBRARY_PATH, pt_dane._plik_osob(), library.LIBRARY_DIR / "przebiegi")]
+    if not store.enabled():
+        return (*pliki, pt_dane._odcisk(training.PLANS_PATH), pt_dane._odcisk(profiles.PROFILES_PATH))
+    plany, prof = ((store._cache.get(k) or (0, None))[1] or {} for k in (training._STORE_KEY, profiles._STORE_KEY))
+    return (*pliki, frozenset((p.get("athlete"), p.get("group"), p.get("id")) for p in plany.get("plans") or []),
+            frozenset((n, p.get("vald"), p.get("sex")) for n, p in (prof.get("profiles") or {}).items()))
+
+
+_ostatni_znak = None
+
+
+def dopilnuj() -> bool:
+    """Wątek apki trenera (app.py) woła to co chwilę: coś się zmieniło → wyniki na linkach liczę od nowa.
+    True, gdy liczył. Tylko na komputerze z biblioteką testów: chmura i drugi trener jej nie mają,
+    więc zostawiliby wszystkich bez wyników."""
+    global _ostatni_znak
+    from . import library, store
+    znak = library.LIBRARY_DIR == library._LOCAL_DIR and _znak()
+    if not znak or znak == _ostatni_znak or store.workspace() or store.tylko_plany() or not _lista():
+        return False
+    opublikuj()
+    _ostatni_znak = znak
+    return True

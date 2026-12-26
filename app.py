@@ -4491,6 +4491,32 @@ def _start_auto_refresh_daemon() -> bool:
     return True
 
 
+def _wyniki_na_linkach_loop() -> None:
+    """Wyniki testów na linkach zawodników odświeżają się same (Filip 2026-12-26: „natywnie dodajesz
+    testy każdej osoby, tylko zmienia się plan”). Import w pętli: po zmianie kodu bierze nowy."""
+    while True:
+        co_ile = 20
+        try:
+            from vald import testy_link
+            testy_link.dopilnuj()
+        except Exception as e:      # brak sieci: spróbuję za 5 minut
+            co_ile = 300
+            try:
+                with open(_AUTO_REFRESH_LOG, "a", encoding="utf-8") as f:
+                    f.write(f"\n{pd.Timestamp.now():%Y-%m-%d %H:%M:%S} wyniki na linkach: {e!r}\n")
+            except OSError:
+                pass
+        time.sleep(co_ile)
+
+
+def _start_wyniki_na_linkach() -> None:
+    """Jeden wątek na proces serwera, także po przeładowaniu kodu. Bez testów i stanowisk (jak pull z VALD)."""
+    if os.environ.get("APH_DISABLE_AUTOREFRESH") or any(
+            t.name == "aph-wyniki-linki" for t in threading.enumerate()):
+        return
+    threading.Thread(target=_wyniki_na_linkach_loop, daemon=True, name="aph-wyniki-linki").start()
+
+
 def _ikonka_trenera(nazwa: str = "APH training app", manifest: bool = True) -> None:
     """Ikonka „APH" na ekranie początkowym telefonu (Safari → Udostępnij →
     „Do ekranu początkowego"), nazwa „APH training app” (Filip 2026-10-03).
@@ -4519,6 +4545,7 @@ def main() -> None:
         return
     zapamietaj_logowanie()
     _start_auto_refresh_daemon()
+    _start_wyniki_na_linkach()
 
     # Deep-link: ?athlete=Imię+Nazwisko otwiera profil od razu (np. link
     # wysłany treneowi / zakładka). Konsumowany raz — potem nawigacja normalna.

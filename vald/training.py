@@ -344,6 +344,13 @@ def create_plan(athlete: str, name: str, start: date, weeks: int = 4,
     return plan
 
 
+def folder_osoby(athlete: str) -> str:
+    """Folder najnowszego planu osoby. Nowy plan trafia tam, gdy nikt nie wskazał innego: link
+    zawodnika szuka następnego planu tylko w tym samym folderze (`ten_sam_folder`)."""
+    return next(((p.get("group") or "").strip() for p in sorted(
+        get_plans(athlete), key=lambda p: p.get("created") or "", reverse=True) if (p.get("group") or "").strip()), "")
+
+
 def plan_end(plan: dict) -> date | None:
     """Ostatni dzień zakresu planu (start + weeks·7 − 1)."""
     try:
@@ -1284,19 +1291,36 @@ def duplicate_session(sess: dict, title_suffix: str = " (kopia)") -> dict:
             "items": items, "done_date": ""}
 
 
+def _tytul_dla(plan: dict, athlete: str) -> str:
+    """„Jan Testowy 4.0” skopiowany do Ewy to „Ewa Nowak 4.0”, a gdy taki już ma, to 5.0. Tytuł widać
+    w linku, więc nie może w nim zostać nazwisko innej osoby (2026-12-26)."""
+    nazwa, skad = plan.get("name", "Plan"), (plan.get("athlete") or "").strip()
+    imie, _, reszta = skad.partition(" ")
+    for kto in filter(None, (skad, reszta and f"{imie} {reszta[0]}.", imie)):
+        nowa, ile = re.subn(rf"(?<!\w){re.escape(kto)}(?!\w)", lambda _m: athlete, nazwa, flags=re.I)
+        if ile:
+            nazwa = nowa
+            break
+    zajete = {p.get("name") for p in get_plans(athlete)}
+    while nazwa in zajete:
+        nazwa = next_block_name(nazwa)
+    return nazwa
+
+
 def copy_plan_to_athlete(plan: dict, athlete: str, start: date) -> dict:
     """Kopia planu dla INNEGO zawodnika: pełna progresja tygodni,
     zero wyników/notatek wykonania/done_date, świeże id, BEZ share_token
     (nowy zawodnik dostaje własny link po wygenerowaniu)."""
     new = {
         "id": new_id(), "athlete": athlete,
-        "name": plan.get("name", "Plan"),
+        "name": _tytul_dla(plan, athlete),
         "created": date.today().isoformat(),
         "start_date": start.isoformat(),
         "weeks": int(plan.get("weeks", 4)),
         # bez tego kopia znikała: lista „Wszystkie" pokazuje in_base=True,
-        # a folder decyduje o pozostałych zakładkach (2026-09-06)
-        "group": (plan.get("group") or "").strip(),
+        # a folder decyduje o pozostałych zakładkach (2026-09-06). Folder tej osoby, nie
+        # tej, od której kopiuję: jej link nie otwierał skopiowanego planu (2026-12-26)
+        "group": folder_osoby(athlete) if get_plans(athlete) else (plan.get("group") or "").strip(),
         "in_base": plan.get("in_base"),
         "sessions": [
             {**duplicate_session(s, title_suffix=""), }

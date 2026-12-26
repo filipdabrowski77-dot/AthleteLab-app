@@ -835,7 +835,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   // Film ćwiczenia gra na stronie, bez wychodzenia do YouTube (Filip 2026-12-25). Bez dźwięku i w kółko:
   // tylko wyciszony rusza na telefonie od jednego stuknięcia. referrerpolicy: strona nie wysyła swojego
   // adresu (vercel.json), a bez niego odtwarzacz YouTube pokazuje błąd zamiast filmu.
-  // Odtwarzacz wczytuje się raz, schowany, zaraz po wejściu w trening; stuknięcie daje mu tylko numer filmu (Filip
+  // Odtwarzacz wczytuje się raz, schowany, już na ekranie głównym; stuknięcie daje mu tylko numer filmu (Filip
   // 2026-12-26: „żeby filmiki szybciej się otwierały”, wcześniej każde stawiało go od zera). Rozmowa wiadomościami,
   // bez skryptu YouTube na tej stronie: w jej adresie jest klucz do planu.
   const YT = "https://www.youtube-nocookie.com", FO = $("film").querySelector(".fo"), FR = FO.firstElementChild;
@@ -868,6 +868,14 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     if (F.el !== el || F.gotowa || F.sama) return;
     FR.replaceChildren(); F.el = null;
     if (!$("film").hidden) ramkaFilmu(F.id, true);
+  }
+  // pierwszy z brzegu film planu: na wolnym Wi-Fi sam odtwarzacz wczytuje się 3–5 s, więc nie czeka na wejście w trening
+  function gotujZawczasu() {
+    if (F.el || S.offline || !S.d) return;
+    for (const { karty = [] } of Object.values(S.d.dane)) for (const k of karty) {
+      const [, id] = /(?:v=|youtu\.be\/|\/shorts\/)([\w-]{11})/.exec(k.film || "") || [];
+      if (id) return ramkaFilmu(id);
+    }
   }
   function puscFilm(id) {
     F.id = id;
@@ -993,6 +1001,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       S.offline = true;
     }
     if (pam && S.d) rysuj(); else doWidoku(history.state);
+    setTimeout(gotujZawczasu, 800);
   }
   start();
   // strona i komponent zostają w telefonie — link otwiera się także bez zasięgu

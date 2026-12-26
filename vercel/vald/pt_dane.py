@@ -1722,6 +1722,71 @@ def _zapisz_osoby(stan: dict) -> None:
         raise
 
 
+# ── próby do obejrzenia ───────────────────────────────────────────────────────
+# Progi do pokazania palcem, nie do wyrzucania; z danych 10 osób z 25.12.2026: najlepsza próba dnia
+# jest zwykle do 4 % przed drugą (CMJ, 77 dni; najwięcej 11 %), najlepszy hop do 6 % (62 serie; najwięcej
+# 9 %), na jednej nodze do 17 %; wysokość z lotu mieści się 4 cm od tego, co jest zwykłe u danej osoby,
+# a lądowanie w 99 na 100 skoków do 62 punktów od jej zwykłej asymetrii.
+OBUNOZ, JEDNONOZ, LOT_CM, LADOWANIE, DZIEN = 1.10, 1.20, 4, 60, 1.20
+GLOWNE = ("jh", "rsi", "pf", "pfkg")
+
+
+def _pl(x: float) -> str:
+    return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def odstaje(d: dict, wpis: dict, df) -> list[tuple]:
+    """[(dzień, zdanie)] — próby, które robią wynik dnia, a nie pasują do reszty."""
+    u = []
+    for t, x in d["testy"].items():
+        nazwy = {k["k"]: k["nazwa"] for k in x["kolumny"]}
+        zestawy = []                                   # (dzień, noga, pole, [(wartość, która próba)])
+        if t in ("HJ", "SLHJ"):
+            for dz, proby in _proby(df[df["_dzien"].isin(x["dni"])], t, wpis).items():
+                zestawy += [(dz, q["noga"], "rsi", [(h["x"]["rsi"], f"seria {q['nr']}, skok {i}")
+                                                     for i, h in enumerate(q["powt"], 1)]) for q in proby]
+        else:
+            for dz, proby in x["proby"].items():
+                zestawy += [(dz, noga, k, [(q["w"].get(k), f"próba {q['nr']}") for q in proby
+                                           if q["liczona"] and q["noga"] == noga])
+                            for noga in sorted({q["noga"] for q in proby}) for k in GLOWNE if k in nazwy]
+        for dz, noga, k, w in zestawy:
+            w = sorted((v for v in w if v[0]), reverse=True)
+            if len(w) > 1 and w[0][0] > w[1][0] * (OBUNOZ if noga == "Both" else JEDNONOZ):
+                strona = {"Left": ", lewa", "Right": ", prawa"}.get(noga, "")
+                u.append((dz, f"{t} {dz}{strona}: {w[0][1]} odstaje — {nazwy[k]} {_pl(w[0][0])}, następna {_pl(w[1][0])}"))
+        if t in ("CMJ", "SJ", "SLJ"):                  # nagranie: czy próba zgadza się sama ze sobą i z innymi tej osoby
+            s = df[(df["Test Type"] == t) & df["_dzien"].isin(x["dni"])].drop_duplicates("TrialId")
+            poza = {q for q, v in (wpis.get("proby") or {}).items() if v.get("liczona") is False}
+            bledne = {q["id"] for proby in x["proby"].values() for q in proby if q["powod"] == "błąd rejestracji"}
+            s = s[~s["TrialId"].isin(poza) & ~s["TrialId"].str[:8].isin(bledne)]
+            lot = [None if None in p else p[0] - p[1] for p in zip(_liczby(s, "Jump Height (Flight Time)"),
+                                                                   _liczby(s, "Jump Height (Imp-Mom) [cm] "))]
+            lad = _liczby(s, "Peak Landing Force % (Asym) (%)") if t != "SLJ" else []
+            for v, prog, co in ((lot, LOT_CM, "wysokość z lotu minus z impulsu, cm"), (lad, LADOWANIE, "asymetria lądowania, %")):
+                if not any(a is not None for a in v):
+                    continue
+                zwykle, dziwne = statistics.median(a for a in v if a is not None), {}
+                for dz, nr, a in zip(s["_dzien"], s["_nr"], v):
+                    if a is not None and abs(a - zwykle) > prog:
+                        dziwne.setdefault(dz, []).append((int(nr), a))
+                u += [(dz, f"{t} {dz}: {'próby' if len(w) > 1 else 'próba'} {', '.join(str(nr) for nr, _ in w)} — {co}: "
+                           f"{', '.join(f'{a:.0f}' for _, a in w)} (zwykle {zwykle:.0f})") for dz, w in dziwne.items()]
+        w = x["wiersze"][0]
+        for strona, v in ((", lewa", w["L"]), (", prawa", w["P"])) if w["typ"] == "lp" else (("", w["v"]),):
+            dni = [dz for dz in x["dni"] if v.get(dz)]
+            u += [(dz, f"{t} {dz}{strona}: {w['nazwa']} {_pl(v[dz])}, poprzednio {_pl(v[pop])} ({pop}) — na pewno ta osoba?")
+                  for pop, dz in zip(dni, dni[1:]) if not 1 / DZIEN < v[dz] / v[pop] < DZIEN and t != "SQT"]
+    return u
+
+
+def do_sprawdzenia(nazwa: str, d: dict) -> set:
+    """Dni z próbą, która odstaje, nowsze niż ostatni przegląd osoby (`przejrzane` w jej wpisie,
+    stawia je tools/pt_osoba.py --nowe … --przejrzane). Na link zawodnika czekają na sprawdzenie."""
+    wpis = _wpis(nazwa)
+    return {dz for dz, _ in odstaje(d, wpis, _wczytaj(nazwa)) if dz > (wpis.get("przejrzane") or "")}
+
+
 # ── nowsze testy w VALD ───────────────────────────────────────────────────────
 def _czarna_lista() -> set:
     """Testy wykluczone z importu w całości (vald-api/data/blacklist_trials.json)."""

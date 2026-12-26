@@ -614,7 +614,9 @@ def zbuduj_items(pozycje: list[dict]) -> list[dict]:
 def osoba(athlete: str) -> str:
     """Pisownia osoby, która już jest w apce. „Filip Dabrowski” to „Filip Dąbrowski”:
     różnica tylko w polskich literach, wielkości liter albo spacjach zakładała drugą
-    osobę i drugi plan (2026-12-24). Nikt taki albo kilka osób → zostaje, jak podano."""
+    osobę i drugi plan (2026-12-24). Nazwa z VALD to osoba, do której testy są podpięte: inaczej
+    jej stały link nie dostawał planu (2026-12-26). Nikt taki albo kilka osób → zostaje, jak podano."""
+    from .profiles import load_profiles, podpiete
     from .shell import _all_names
     from .training import get_all_plans
 
@@ -622,6 +624,7 @@ def osoba(athlete: str) -> str:
         t = unicodedata.normalize("NFD", (t or "").lower().replace("ł", "l"))
         return " ".join("".join(c for c in t if not unicodedata.combining(c)).split())
 
+    athlete = next((o for t, o in podpiete(load_profiles()).items() if klucz(t) == klucz(athlete)), athlete)
     znane = {*_all_names(), *((p.get("athlete") or "").strip() for p in get_all_plans())}
     pasuja = [athlete] if athlete in znane else [o for o in znane if klucz(o) == klucz(athlete)]
     return pasuja[0] if len(pasuja) == 1 else athlete
@@ -799,7 +802,7 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
     zakładania drugiego planu. Rzuca ValueError, gdy któraś nazwa nie jest
     rozstrzygnięta (pewność < prog) — najpierw popraw plik (`=> Nazwa` albo `!`)."""
     from .shell import _folder, _przypisz_zawodnika
-    from .training import create_plan, litera_treningu, new_id, upsert_plan
+    from .training import create_plan, folder_osoby, litera_treningu, new_id, upsert_plan
     p = dane["plan"]
     p["athlete"] = osoba(p["athlete"])
     if not (p["athlete"] and p["name"]):
@@ -855,7 +858,7 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
         start = date.fromisoformat(p["start"]) if p["start"] else date.today()
         sesje = _nowe_dni(dane)  # dni przed create_plan: ono już zapisuje, a odmowa ma nie zostawić pustego planu
         plan = create_plan(p["athlete"], p["name"], start, int(p["weeks"] or 4),
-                           group=_folder(p.get("group", "")))      # „triathlon” to folder „Triathlon”
+                           group=_folder(p.get("group", "")) or folder_osoby(p["athlete"]))      # „triathlon” to folder „Triathlon”
         plan["created"] = _dt.datetime.now().isoformat(timespec="seconds")
         plan["in_base"] = None
         plan["sessions"] = sesje

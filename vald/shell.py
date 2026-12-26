@@ -32,7 +32,7 @@ from .profiles import (coach_of, get_profile, hidden_names, load_profiles,
 from .training import (_kosz_load, _kosz_save,
                        create_plan, current_week, delete_plan, duplicate_as_next_block,
                        restore_plan,
-                       ensure_sessions, get_all_plans,
+                       ensure_sessions, folder_osoby, get_all_plans,
                        get_or_create_share_token, is_current, new_id,
                        plan_end, regenerate_share_token, upsert_plan,
                        upsert_plans)
@@ -415,15 +415,27 @@ def _nazwy_osob() -> dict[str, str]:
     return {**{n: n for n in [*_all_names(), *profile]}, **podpiete(profile)}
 
 
+def _goly(t: str) -> str:
+    t = unicodedata.normalize("NFD", " ".join((t or "").split()).lower().replace("ł", "l"))
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
 def _osoba(nazwa: str) -> str:
     """Kto już ma tę nazwę, „” gdy nikt. „filip  dabrowski” to Filip Dąbrowski:
     wielkość liter, spacje i polskie litery bez znaczenia (tak samo ktoMa w JS)."""
-    def goly(t: str) -> str:
-        t = unicodedata.normalize("NFD", " ".join((t or "").split()).lower().replace("ł", "l"))
-        return "".join(c for c in t if not unicodedata.combining(c))
-    nazwy, n = _nazwy_osob(), goly(nazwa)
+    nazwy, n = _nazwy_osob(), _goly(nazwa)
     return nazwy.get(" ".join((nazwa or "").split())) or next(
-        (o for k, o in nazwy.items() if goly(k) == n), "")
+        (o for k, o in nazwy.items() if _goly(k) == n), "")
+
+
+def _daj_plan(plan: dict, kto: str) -> bool:
+    """Plan przechodzi na osobę `kto`. True: link sprzed zmiany przestaje działać, bo ten, kto go dostał,
+    otworzyłby plan i wyniki testów innej osoby (2026-12-26). Poprawiona pisownia go nie rusza."""
+    inna = bool(plan.get("athlete")) and _goly(plan["athlete"]) != _goly(kto) and bool(plan.get("share_token"))
+    if inna:
+        plan["share_token"] = ""
+    plan["athlete"] = kto
+    return inna
 
 
 def _przepnij_osobe(stara: str, nowa: str) -> None:
@@ -1730,19 +1742,21 @@ def handle_action(ev: dict) -> None:
         if pola:
             set_info(nowa, **pola)
 
+        zgasl = False
         if przypisz:
             wsz = {p["id"]: p for p in get_all_plans()}
             zmienione = []
             for pid in przypisz:
                 pl = wsz.get(pid)
                 if pl is not None and (pl.get("athlete") or "").strip() != nowa:
-                    pl["athlete"] = nowa
+                    zgasl = _daj_plan(pl, nowa) or zgasl
                     zmienione.append(pl)
             upsert_plans(zmienione)
 
         ile = len(przypisz)
         dymek(f"Zapisano: {nowa}"
-              + (f" · przypisano {ile} {_planow(ile)}" if ile else ""))
+              + (f" · przypisano {ile} {_planow(ile)}" if ile else "")
+              + (" · stary link nie działa" if zgasl else ""))
         st.rerun()
 
     elif a == "hide_athlete":
@@ -1847,15 +1861,9 @@ def handle_action(ev: dict) -> None:
         except Exception:
             weeks = 4
         _przypisz_zawodnika(kto)
-        grupa = _folder(f.get("group") or "")
-        if not grupa:
-            # zawodnik ma już plany w folderze klubowym →
-            # nowy plan ląduje tam sam, bez klikania
-            for q in sorted(get_all_plans(),
-                            key=lambda x: (x.get("created") or ""), reverse=True):
-                if q.get("athlete") == kto and (q.get("group") or "").strip():
-                    grupa = q["group"].strip()
-                    break
+        # zawodnik ma już plany w folderze klubowym →
+        # nowy plan ląduje tam sam, bez klikania
+        grupa = _folder(f.get("group") or "") or folder_osoby(kto)
         plan = create_plan(kto, nazwa, start, weeks, group=grupa)
         # pelny znacznik czasu — lista sortuje po "created", sama data
         # ladowalaby pod planami z godzina z tego samego dnia
@@ -2007,8 +2015,9 @@ def handle_action(ev: dict) -> None:
             dymek("Podaj nazwę planu.")
             st.rerun()
         plan["name"] = nazwa
+        zgasl = False
         if kto and kto != plan.get("athlete"):
-            plan["athlete"] = kto
+            zgasl = _daj_plan(plan, kto)
             _przypisz_zawodnika(kto)
         plan["group"] = _folder(ev.get("group") or "")
         if not plan["group"] or plan["group"] == plan.get("group2"):
@@ -2017,7 +2026,7 @@ def handle_action(ev: dict) -> None:
         plan["status_set"] = "" if st_ == "Auto" else st_
         upsert_plan(plan)
         touch_recent(plan["id"])
-        dymek(f"Zapisano: {nazwa}", icon="✅")
+        dymek(f"Zapisano: {nazwa}" + (" · stary link nie działa" if zgasl else ""), icon="✅")
         st.rerun()
 
     elif a == "set_group":
