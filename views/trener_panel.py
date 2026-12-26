@@ -65,4 +65,4 @@ def trener_panel(
         return None
     if _component is None:
         _component = components.declare_component("trener_panel", path=_DIR)
-    return _component(**dane, default=None, height=height, key=key)
+    return _component(**{"motyw": "ciemny", "tlo": "#14161a", **dane}, default=None, height=height, key=key)

@@ -14,10 +14,6 @@ import json
 def wstaw(nazwa: str = "APH", manifest: bool = True) -> None:
     import streamlit as st
     import streamlit.components.v1 as components
-    ciemny = False
-    if manifest and st.query_params.get("mode") != "gym":   # link zawodnika i siłownia są zawsze jasne
-        from .wyglad import tryb
-        ciemny = tryb() == "ciemny"
     components.html("""<script>
     const NAZWA = """ + json.dumps(nazwa) + """, MANIFEST = """ + ("true" if manifest else "false") + """;
     try {
@@ -47,7 +43,7 @@ def wstaw(nazwa: str = "APH", manifest: bool = True) -> None:
         if (cap) cap.remove();
       }
       ustaw("meta", 'meta[name="apple-mobile-web-app-title"]', {name: "apple-mobile-web-app-title", content: NAZWA}, true);
-      // kolor tła apki, nie czarny pas nad jasną apką na pełnym ekranie
-      ustaw("meta", 'meta[name="theme-color"]', {name: "theme-color", content: """ + json.dumps("#14161a" if ciemny else "#F6F8FB") + """}, true);
+      // kolor tła apki, żeby na pełnym ekranie pasek telefonu nie odcinał się od strony
+      ustaw("meta", 'meta[name="theme-color"]', {name: "theme-color", content: "#14161a"}, true);
     } catch (e) {}
     </script>""", height=0)

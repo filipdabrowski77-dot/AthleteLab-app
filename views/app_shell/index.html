@@ -131,7 +131,6 @@ select{appearance:none;background-image:none}
 .me span{font-size:12.5px;font-weight:600;color:var(--dim)}
 .me .wyloguj{margin-left:auto;border:none;background:transparent;color:var(--mute);font-size:12px;cursor:pointer;padding:4px 2px}
 .me .wyloguj:hover{color:var(--ink);text-decoration:underline}
-.wygl{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair);display:flex;flex-direction:column}
 
 /* ---- page ---- */
 .main{flex:1;min-width:0;position:relative}
@@ -225,18 +224,27 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .nrow .t s.uw{color:var(--ink);overflow-wrap:anywhere}
 
 /* ---- plan detail ---- */
-.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(268px,1fr));gap:12px}
-.wcard{display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left;background:var(--card);
-  border:1px solid var(--line);border-radius:10px;padding:15px 16px 16px;cursor:pointer;text-decoration:none;color:var(--ink)}
-.wcard:hover{background:var(--card-h);border-color:var(--line-h);text-decoration:none}
-.wcard .h{display:flex;align-items:center;gap:9px}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:12px;align-items:start;margin-bottom:12px}
+.wcard{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer}
+.wcard:hover{background:var(--card-h);border-color:var(--line-h)}
+.wcard .h{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;color:var(--ink);text-align:left;padding:13px 16px;cursor:pointer}
 .wcard .h i{width:24px;height:24px;border-radius:6px;background:var(--glowny);color:var(--glowny-fg);font-size:11.5px;
   font-weight:700;display:inline-flex;align-items:center;justify-content:center;font-style:normal}
 .wcard .h b{font-size:15px;font-weight:700}
-.wcard .m{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;color:var(--mute)}
+.wcard .m{display:flex;align-items:center;gap:7px;flex-wrap:wrap;flex:1;font-size:12.5px;color:var(--mute)}
+/* ćwiczenia treningu na wybrany tydzień; kreska z lewej spina superserię, jak na telefonie */
+.wtresc{padding:0 16px 14px}
+.wtresc h4{margin:10px 0 7px;font-size:10.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--kol)}
+.wtresc .gr{border-left:2px solid var(--kol);padding-left:9px;margin-bottom:5px}
+.wtresc .cw{display:grid;grid-template-columns:22px minmax(0,1.2fr) minmax(0,1fr);gap:8px;padding:1px 0;font-size:13px;line-height:1.4}
+.wtresc .cw i{font-style:normal;font-weight:700;color:var(--mute)}
+.wtresc .cw b{font-weight:600}
+.wtresc .cw b u{display:inline-block;width:6px;height:6px;margin-left:7px;border-radius:50%;background:var(--red-fg);vertical-align:2px}
+.wtresc .cw span{color:var(--ink2);font-variant-numeric:tabular-nums}
+.wtresc .cw s{display:inline-block;text-decoration:none}   /* łamie się między częściami dawki, nie w środku */
+.wtresc .cw .t{color:var(--mute)}
 .warn{font-size:11px;font-weight:600;color:var(--red-fg);background:var(--red-bg);
   border:1px solid var(--red-line);border-radius:4px;padding:2px 7px}
-.addcard{min-height:88px}
 .sharebar{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);
   border-radius:8px;padding:11px 14px;margin-top:16px;max-width:640px}
 .sharebar span{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
@@ -251,6 +259,8 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .seg{border:none;background:transparent;color:var(--dim);font-size:12px;font-weight:600;
   padding:6px 9px;border-radius:5px;cursor:pointer;white-space:nowrap}
 .seg.on{background:var(--seg-on);color:var(--ink)}
+/* wybrany folder dokłada ✎ i ✕ — przy 1470 px ✕ spadał sam do drugiego rzędu */
+@media (min-width:701px){.segs.foldery .seg{padding:6px 7px}}
 .thumb{width:44px;height:28px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;
   font-size:10px;font-weight:700;background:var(--wyp);color:var(--mute)}
 .thumb.no{background:var(--red-bg);color:var(--uw-r-i)}
@@ -264,9 +274,9 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .filminput:focus{border-style:solid;border-color:var(--mute2);background:var(--pole-f)}
 
 /* ---- modal ---- */
-.scrim{position:absolute;inset:0;background:var(--scrim);z-index:60}
+.scrim{position:fixed;inset:0;background:var(--scrim);z-index:60}
 /* podgląd telefonu: prawdziwa strona zawodnika w ramce (tylko do obejrzenia) */
-#tel{position:absolute;inset:0;z-index:70}
+#tel{position:fixed;inset:0;z-index:70}
 #tel[hidden]{display:none}
 .telscrim{position:absolute;inset:0;background:var(--scrim)}
 .telramka{position:absolute;left:50%;transform:translate(-50%,-50%);width:min(390px,calc(100vw - 24px));display:flex;flex-direction:column;
@@ -562,6 +572,16 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
    Na wąskim ekranie panel to szuflada nad treścią (zamknięta na start),
    szerokie tabele przewijają się w poziomie wewnątrz karty. ---- */
 .navscrim{display:none}
+/* laptop i tablet: ramka ma wysokość okna i przewija się w środku, więc menu stoi w miejscu (Filip 2026-12-25: laptop to priorytet) */
+@media (min-width:701px){
+  html{scrollbar-gutter:stable}
+  .app{min-height:100vh}
+  .side{position:sticky;top:0;align-self:flex-start;height:100vh;overflow-y:auto}
+  .navopen{position:fixed}
+}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line-h);border-radius:8px}
+.side::-webkit-scrollbar{width:0}   /* niskie okno i rozwinięte TOOLS: menu się przewija, ale nie zwęża */
 .card{overflow-x:auto;overflow-y:hidden}
 @media (max-width:700px){
   .app{position:relative;min-height:0}
@@ -695,7 +715,7 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 /* ---- przegląd podopiecznego: kafelki, starty, trendy z platform ---- */
 .profhead{margin:0 0 20px}
 .profhead .znaczki{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.ptaby{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 24px}
+.ptaby{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:12px;margin:0 0 24px}
 .ptab{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;
   background:var(--card);border:1px solid var(--line);border-radius:var(--r-l);padding:14px 16px 15px;
   cursor:pointer;font:inherit;color:var(--ink);box-shadow:var(--cien);min-width:0}
@@ -708,7 +728,14 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   margin-top:auto}   /* etykieta w dwóch liniach (1180, telefon) nie spycha liczby niżej niż w sąsiednich kaflach */
 .ptab.pusty .ile{color:var(--faint)}
 .ptab .pod{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.ptab .idz{position:absolute;top:12px;right:14px;font-size:14px;color:var(--mute2)}
+/* Performance testing otwiera osobny widok, więc odcina się od reszty (Filip 2026-12-25) */
+.ptab.pt{background:color-mix(in srgb,var(--accent) 13%,var(--card));border-color:color-mix(in srgb,var(--accent) 48%,var(--line))}
+.ptab.pt:hover{background:color-mix(in srgb,var(--accent) 20%,var(--card));border-color:var(--accent)}
+.ptab.pt .et,.ptab.pt .pod{color:var(--ink2)}
+.ptab .idz{position:absolute;right:13px;bottom:35px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--accent);color:#131312;font-size:16px;font-weight:800;line-height:1}
+.btn.pt{background:color-mix(in srgb,var(--accent) 13%,var(--card));border-color:color-mix(in srgb,var(--accent) 48%,var(--line))}
+.btn.pt:hover{background:color-mix(in srgb,var(--accent) 20%,var(--card));border-color:var(--accent)}
 .kafelplan .tydz{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;color:var(--dim);font-weight:600}
 .kafelplan .tydz i{flex:1;max-width:220px;height:6px;border-radius:999px;background:var(--pig);overflow:hidden;display:block}
 .kafelplan .tydz i u{display:block;height:100%;border-radius:999px;background:var(--ink)}
@@ -732,13 +759,12 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .stform label{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--dim);cursor:pointer}
 
 /* trendy: wąskie kafelki w kolumnach (układa je ulozKafelki), na telefonie jeden pod drugim */
-.siatka,.siatka .kol,.tkol{display:flex;flex-direction:column;gap:12px}
-.siatka>[data-test="CMJ"]{order:-2}
-.siatka>[data-test="SLJ"]{order:-1}
+.siatka,.siatka .kol{display:flex;flex-direction:column;gap:12px}
 .siatka.kolumny{flex-direction:row}
 .siatka.kolumny>.kol{flex:1 1 0;min-width:0;max-width:560px}
-.kol>*,.tkol>*{flex:1 1 auto}               /* dół kolumn wyrównują wykresy, nie puste miejsce */
+.kol>*{flex:1 1 auto}               /* dół kolumn wyrównują wykresy, nie puste miejsce */
 .ash{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(262px,100%),1fr));gap:12px;margin-top:12px}
+.ash.dol{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr))}   /* EUR i DSI: zawsze na samym dole (Filip 25.12) */
 .tkarta{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:var(--cien);
   overflow:hidden;display:flex;flex-direction:column}
 .tkarta.klik{cursor:pointer}
@@ -763,6 +789,17 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}
 .wyk text.o{fill:var(--ink);font-weight:800}
 .osd .wyk text{font-weight:500;fill:var(--mute)}
+/* testy siły: słupki 3D jak w Performance testing; próg przed słupkami przerywany, a na słupku, który go sięga, ciągły */
+.wyk .sl3{--k:var(--n)} .wyk .sl3.st{--k:color-mix(in srgb,var(--n) 52%,var(--card))}
+.sl3 .a{fill:var(--k)} .sl3 .b{fill:color-mix(in srgb,var(--k) 68%,#000)} .sl3 .c{fill:color-mix(in srgb,var(--k) 60%,#fff)}
+.wyk .prg{--kp:var(--k,#43b987);fill:none;stroke:var(--kp);stroke-width:1.5;stroke-dasharray:5 3.5}
+.wyk .prg.na{stroke:color-mix(in srgb,var(--kp) 72%,#fff);stroke-width:1.9;stroke-dasharray:none} .wyk .prg.na.tl{stroke:#0b0d10;stroke-width:3.6;stroke-opacity:.6}
+.tm .n>.cel{color:var(--k,var(--ok-fg));font-weight:600;display:block}
+.tkarta.sila{container-type:inline-size}
+.sila .tm:not(.osd) .wyk{min-height:88px}
+@container (max-width:330px){ .sila .tm{grid-template-columns:minmax(0,1fr)} .sila .osd .n{display:none} }   /* wąski kafelek: słupki pod wynikiem, na całą szerokość */
+.osd.para .wyk{height:29px}
+.osd .wyk text.as{font-weight:700}
 .wyk .uk{display:none;pointer-events:none}
 .wyk .dz:hover .uk{display:block}
 .wyk .uk rect{fill:var(--ink)}
@@ -770,11 +807,12 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .tm .w{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:0 10px;margin:2px 0 1px;
   font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.3}
 .tm .w small{font-size:11px;font-weight:600;color:var(--mute);margin-left:3px}
-.tm .w em{grid-column:1 / -1;font-style:normal;font-size:11.5px;font-weight:600;color:var(--mute)}
+.tm .w em{grid-column:1 / -1;font-style:normal;font-size:11.5px;font-weight:600;color:var(--mute);white-space:normal}
 .tm .w .lp{font-size:14.5px}
 .tm .w .lp i{font-style:normal;font-weight:800;margin-right:5px}
 .tm .w .ponad,.tm .w .pom{background:var(--bad-bg);border-radius:6px;padding:1px 6px;justify-self:start}
 .tm .w .pom{background:var(--warn-bg)}
+.tm .w .as{grid-column:1 / -1;font-size:13px}
 .tm .w .z{font-size:12px;font-weight:700;color:var(--mute)}
 .tm .w .z.up{color:var(--ok-fg)} .tm .w .z.dn{color:var(--bad-fg)}
 /* jeden dzień testów: bez wykresu, wynik po prawej; asymetria z paskiem pod spodem */
@@ -791,11 +829,11 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .zw{display:grid;grid-template-columns:minmax(0,1fr) 82px 58px;align-items:center;align-content:center;gap:3px 10px;
   flex:1 1 auto;min-height:32px;padding:5px 10px 5px 16px;border-radius:8px;position:relative;overflow:hidden}
 .zw::before{content:"";position:absolute;left:3px;top:6px;bottom:6px;width:4px;border-radius:3px;background:var(--zc)}
-.zw b{font-size:13px;font-weight:600;color:var(--dim);overflow-wrap:anywhere}
+.zw b{font-size:13px;font-weight:600;color:color-mix(in srgb,var(--zc) 82%,#fff);overflow-wrap:anywhere}
 .zw span{font-size:12.5px;font-weight:600;color:var(--mute);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .zw.tu{background:color-mix(in srgb,var(--zc) 20%,transparent);padding-top:9px;padding-bottom:10px}
 .zw.tu::before{left:0;top:0;bottom:0;width:5px;border-radius:0}
-.zw.tu b{color:var(--ink);font-weight:800;font-size:14px}
+.zw.tu b{font-weight:800;font-size:14px}
 .zw.tu span{color:var(--ink)}
 .zw u{text-decoration:none;text-align:right;font-size:19px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
 .zw u small{display:block;font-size:11px;font-weight:600;color:var(--dim)}
@@ -830,6 +868,12 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 
 @media (max-width:1000px){
   .start-cols{grid-template-columns:minmax(0,1fr)}
+  .ptab{padding:13px 13px 14px}
+}
+@media (max-width:980px) and (min-width:701px){            /* tablet: 3 + 2 albo 2 + 2, bez dziury w rzędzie */
+  .ptaby{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .ptab{grid-column:span 2}
+  .ptaby.n4 .ptab,.ptaby.n5 .ptab:nth-child(n+4){grid-column:span 3}
 }
 @media (max-width:700px){
   .ptaby{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
@@ -942,8 +986,6 @@ const IKONY = {
   exercises: '<path d="M6.2 6v8M13.8 6v8M3.6 8v4M16.4 8v4M6.2 10h7.6"/>',
   testing:   '<path d="M2.6 10.6h3.1l2-5.6 3.7 10 2.2-6 .9 1.6h2.9"/>',
   athletes:  '<circle cx="7.6" cy="7" r="2.8"/><path d="M2.6 16.4c.4-2.7 2.4-4.2 5-4.2s4.6 1.5 5 4.2M13.2 4.6a2.6 2.6 0 0 1 0 4.9M14.9 12.5c1.4.5 2.3 1.8 2.6 3.9"/>',
-  jasny:     '<circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v1.7M10 16.5v1.7M1.8 10h1.7M16.5 10h1.7M4.2 4.2l1.2 1.2M14.6 14.6l1.2 1.2M15.8 4.2l-1.2 1.2M5.4 14.6l-1.2 1.2"/>',
-  ciemny:    '<path d="M16.6 12.1A7.2 7.2 0 0 1 7.9 3.4a7.2 7.2 0 1 0 8.7 8.7Z"/>',
 };
 const NAV = [
   {group:"Workspace", items:[{id:"start", label:"Start"}]},
@@ -978,7 +1020,6 @@ function sidebar(){
       ? `<svg viewBox="0 0 20 20" aria-hidden="true">${IKONY[it.id]}</svg>` : ""}${esc(it.label)}</button>`;
   }).join("") + `</div>`).join("");
   if(S.navCollapsed) return "";
-  const naJaki = document.documentElement.dataset.tryb === "ciemny" ? "jasny" : "ciemny";
   return `<div class="side">
     <div class="brand">
       <button class="logo" data-act="nav" data-v="start" title="Start">
@@ -986,7 +1027,6 @@ function sidebar(){
         <span class="napis">Athletic<br>Performance Hub</span></button>
       <button class="navtoggle" data-act="navtoggle" title="Zwiń panel">‹</button></div>
     ${groups}
-    <div class="wygl"><button class="navitem wyglad" data-act="wyglad"><i></i><svg viewBox="0 0 20 20" aria-hidden="true">${IKONY[naJaki]}</svg>${naJaki === "jasny" ? "Jasny" : "Ciemny"}</button></div>
     <div class="spacer"></div>
     <div class="me"><i>${esc(D.user.initials)}</i><span>${esc(D.user.name)}</span>
       ${D.wyloguj ? `<button class="wyloguj" data-act="wyloguj" title="Wyloguj">Wyloguj</button>` : ""}</div>
@@ -1080,9 +1120,10 @@ function screenStart(){
   const powiad = pow.length
     ? pow.map(n=>`<button class="nrow" data-act="open_wykonanie" data-name="${esc(n.athlete)}">
         <span class="d">${esc(n.date)}</span><span class="t"><b>${esc(n.athlete)}${n.ocena ? `<em>${esc(n.ocena)}/10</em>` : ""}</b>
-        <s>Wykonany ${esc(trNazwa(n.trening).replace(/^Trening/i,"trening"))} · Week ${esc(n.week)} · ${esc(n.plan)}</s>
+        <s>${n.powtarza ? `Powtarza Week ${esc(n.week)}${n.raz > 2 ? ` · ${esc(n.raz)}. raz` : ""} · ${esc(n.plan)}</s>
+        ${n.powod ? `<s class="uw">Powód: ${esc(n.powod)}</s>` : ""}</span></button>` : `Wykonany ${esc(trNazwa(n.trening).replace(/^Trening/i,"trening"))} · Week ${esc(n.week)}${n.raz ? ` · ${esc(n.raz)}. raz` : ""} · ${esc(n.plan)}</s>
         ${(n.niezrobione || []).length ? `<s class="nie">Nie zrobione: ${n.niezrobione.map(x=>esc(x.exercise) + (x.note ? ` (${esc(x.note)})` : "")).join(", ")}</s>` : ""}
-        ${n.uwaga ? `<s class="uw">„${esc(n.uwaga)}”</s>` : ""}</span></button>`).join("")
+        ${n.uwaga ? `<s class="uw">„${esc(n.uwaga)}”</s>` : ""}</span></button>`}`).join("")
     : `<div class="empty">Nic nowego.</div>`;
 
   const dzien = new Date().toLocaleDateString("pl-PL", {weekday:"long", day:"numeric", month:"long"});
@@ -1128,7 +1169,7 @@ function screenPlans(){
   });
   const GRID = "grid-template-columns:86px minmax(140px,1fr) minmax(110px,170px) minmax(90px,150px) 96px 30px 26px;min-width:680px";
   const wybrany = grps.includes(S.grp);
-  const segs = `<div class="segs">` +
+  const segs = `<div class="segs foldery">` +
     ["Wszystkie"].concat(grps, grps.length?["Bez folderu"]:[]).map(g=>
       `<button class="seg${S.grp===g?" on":""}" data-act="grp" data-v="${esc(g)}">${esc(g)}</button>`).join("")
     + `<button class="seg" data-act="add_group" title="Nowy folder">＋</button>`
@@ -1211,15 +1252,27 @@ function screenPlans(){
 }
 
 /* ---------------------------------------------------------------- Plan zawodnika */
+function trescSekcji(s){
+  const gr = [];
+  for(const c of s.cw){ const nr = (/^\d+/.exec(c.nr)||[""])[0], o = gr[gr.length-1];
+    if(nr && o && o.nr===nr) o.cw.push(c); else gr.push({nr, cw:[c]}); }
+  const kol = {"Prep":"prep", "Prep 2":"prep", "Plyo & Power":"plyo", "Main":"main"}[s.key] || "inne";
+  return `<div style="--kol:var(--a-${kol})"><h4>${esc(s.tytul)}</h4>${gr.map(g=>`<div class="gr">${g.cw.map(c=>
+    `<div class="cw"><i>${esc(c.nr)}</i><b>${esc(c.n)}${c.bf?`<u title="bez filmu"></u>`:""}</b><span>${
+      (c.d||"—").split(" + ").map((x,i)=>`<s>${i?"+ ":""}${esc(x.replace("@ RPE ", "@\u00a0RPE\u00a0"))}</s>`).join(" ")}${c.t?` <s class="t">${esc(c.t)}</s>`:""}</span></div>`).join("")}</div>`).join("")}</div>`;
+}
 function screenPlan(){
   const p = D.plan, [fg,bg] = STATUS[p.status]||STATUS["Szkic"];
+  const wk = S.podTydz && S.podTydz.id===p.id ? S.podTydz.n : p.tydz;
   const cards = p.workouts.map(w=>`
-    <button class="wcard" data-act="open_workout" data-letter="${esc(w.letter)}" data-sid="${esc(w.sid||"")}">
-      <span class="h"><i>${esc(w.letter)}</i><b>${esc(w.name)}</b></span>
+    <div class="wcard" data-act="open_workout" data-letter="${esc(w.letter)}" data-sid="${esc(w.sid||"")}"><button class="h" data-act="open_workout" data-letter="${esc(w.letter)}" data-sid="${esc(w.sid||"")}">
+      <i>${esc(w.letter)}</i><b>${esc(w.name)}</b>
       <span class="m">${esc(w.count)} ${odm(w.count, "ćwiczenie", "ćwiczenia", "ćwiczeń")}
         ${w.no_film?`<span class="warn">${esc(w.no_film)} bez filmu</span>`:""}
-        ${w.done?`<span class="ok">✓ ${esc(w.done)}</span>`:""}</span>
-    </button>`).join("");
+        ${w.done?`<span class="ok">✓ ${esc(w.done)}</span>`:""}</span><span class="chev">→</span></button>
+      ${w.count ? `<div class="wtresc">${((w.tresc||[])[wk-1]||[]).map(trescSekcji).join("")}</div>` : ""}</div>`).join("");
+  const tyg = p.weeks>1 && p.workouts.some(w=>w.count) ? `<div class="segs">${Array.from({length:p.weeks}, (_,i)=>
+    `<button class="seg${i+1===wk?" on":""}" data-act="pod_tydz" data-n="${i+1}">Week ${i+(p.od??1)}</button>`).join("")}</div>` : "";
   const menu = S.menu ? `<div class="menu">
       <button class="mi" data-act="edit_plan">Edytuj plan</button>
       <button class="mi" data-act="copy_plan">Kopiuj do zawodnika…</button>
@@ -1260,9 +1313,9 @@ function screenPlan(){
       </div>
     </div>
     ${share}
-    <div class="eyebrow" style="margin:30px 0 10px">Treningi</div>
-    <div class="wgrid">${cards}
-      <button class="btn dash addcard" data-act="add_workout">＋ Dodaj trening</button></div>
+    <div class="blokh" style="margin-top:24px"><h2>Treningi</h2>${tyg}</div>
+    <div class="wgrid">${cards}</div>
+    <button class="btn dash" data-act="add_workout">＋ Dodaj trening</button>
   </div>`;
 }
 
@@ -1608,6 +1661,7 @@ function rysujWykresy(){
 }
 // dni testów w równych odstępach (jak w Performance testing): bliskie sesje się nie zlewają
 const osX = (W, n) => i => n < 2 ? W / 2 : 18 + i * (W - 36) / (n - 1);
+const osS = (W, n) => i => W * (i + .5) / n;             // testy siły: słupki dnia na środku swojego pola
 const szerT = t => t.length * 6.2;                       // cyfry 11 px, z zapasem
 const svgW = (W, H, w) => `<svg width="${W}" height="${H}" aria-hidden="true">${w}</svg>`;
 // dymek z datą i wynikiem dnia pod kursorem — przy wielu testach nie każda liczba ma podpis
@@ -1622,7 +1676,7 @@ function liniowy(W, H, dni, serie, dec){
   const n = dni.length, X = osX(W, n), krok = n > 1 ? X(1) - X(0) : W, r = krok < 15 ? 2.8 : 4.2;
   const all = serie.flatMap(q => q.pkt.map(p => p.v));
   let lo = Math.min(...all), hi = Math.max(...all);
-  const sr = (lo + hi) / 2, zak = Math.abs(sr) * .2 || 1;    // drobnej różnicy nie rozciągam na całą wysokość
+  const sr = (lo + hi) / 2, zak = Math.abs(sr) * .1 || 1;    // cała wysokość to co najmniej 10 % wyniku, jak w Performance testing
   if(hi - lo < zak){ lo = sr - zak / 2; hi = sr + zak / 2; }
   const Y = v => H - 19 - (v - lo) / (hi - lo) * (H - 38);
   const na = q => dni.map(d => { const p = q.pkt.find(p => p.d === d); return p ? p.v : null; });
@@ -1659,10 +1713,46 @@ function liniowy(W, H, dni, serie, dec){
     return v.length ? dmr(d) + " · " + v.join(" · ") : "";
   }));
 }
+const kolP = c => c.k ? ` style="--k:${esc(c.k)}"` : "";      // próg i jego podpis w kolorze strefy z tabeli testu
+// siła dzień po dniu: słupki 3D od zera, dwie nogi obok siebie; cele: progi z tabeli testu, od najniższego
+function slupkiSily(W, H, dni, serie, dec, cele){
+  const n = dni.length, para = serie.length > 1, X = osS(W, n), kr = W / n, f = x => x.toFixed(1);
+  const a = Math.min(n < 2 ? 17 : 13, kr * (para ? .17 : .24)), b = a * .42, Hs = Math.min(H, 150), y0 = (n < 2 ? (H + Hs) / 2 : H) - b - 2;   // w wysokim kafelku słupki nie rosną bez końca
+  const mx = Math.max(...cele.map(c => c.v), ...serie.flatMap(q => q.pkt.map(p => p.v))), hM = Hs - 2 * b - 19, sl = [];
+  const linie = cele.map(c => ({...c, y: y0 - c.v / mx * hM}));
+  let s = "";
+  serie.forEach((q, j) => q.pkt.forEach(p => {
+    const i = dni.indexOf(p.d), x = X(i) + (para ? (j ? 1 : -1) * (a + 2.5) : 0), y = y0 - p.v / mx * hM;
+    const sc = (kl, l) => `<polygon class="${kl}" points="${l.map(([dx, py]) => f(x + dx) + "," + f(py)).join(" ")}"/>`;
+    sl.push({x, y, v: Number(p.v.toFixed(dec)), t: plNum(p.v, dec), i, j});
+    s += `<g class="sl3${i === n - 1 ? "" : " st"}" data-slup="${"LP"[j] && para ? "LP"[j] : ""}" style="--n:${q.kolor}">`
+      + sc("a", [[-a, y], [0, y + b], [0, y0 + b], [-a, y0]]) + sc("b", [[a, y], [0, y + b], [0, y0 + b], [a, y0]]) + sc("c", [[-a, y], [0, y - b], [a, y], [0, y + b]]) + "</g>";
+  }));
+  sl.sort((p, q) => p.x - q.x);
+  linie.forEach(c => {
+    const nad = sl.filter(q => q.v >= c.od); let d = `M0 ${f(c.y)}`;
+    nad.forEach(q => { d += `H${f(q.x - a)}M${f(q.x + a)} ${f(c.y)}`; });
+    s += `<path class="prg"${kolP(c)} d="${d}H${W}"/>` + nad.map(q => ["na tl", "na"].map(kl => `<path class="prg ${kl}"${kolP(c)} d="M${f(q.x - a)} ${f(c.y)}L${f(q.x)} ${f(c.y + b)}L${f(q.x + a)} ${f(c.y)}"/>`).join("")).join("");
+  });
+  // liczby od ostatniego dnia; gdy nogi mają mało miejsca, stają po dwóch stronach środka dnia
+  const zaj = [], ciasno = para && Math.max(...sl.map(q => szerT(q.t))) + 2 > 2 * a + 5;
+  const napisy = sl.slice().sort((p, q) => q.i - p.i).map(q => {
+    const h = szerT(q.t) / 2, m = ciasno ? 2 * h + 2 : h, x = Math.max(m, Math.min(W - m, ciasno ? X(q.i) : q.x)) + (ciasno ? (q.j ? 1 : -1) * (h + 2) : 0);
+    const y = linie.reduce((y, c) => y > c.y - 5 && y - 9 < c.y + 3 ? c.y - 5 : y, q.y - b - 4);      // liczba nie leży na linii progu
+    if(q.i < n - 1 && zaj.some(z => z.i !== q.i && Math.abs(z.x - x) < z.h + h + 3)) return "";
+    zaj.push({x, h, i: q.i});
+    return `<text${q.i === n - 1 ? ' class="o"' : ""} x="${f(x)}" y="${f(y)}"${para ? ` style="fill:${serie[q.j].kolor}"` : ""}>${q.t}</text>`;
+  }).join("");
+  return svgW(W, H, s + napisy + dymki(W, H, dni, X, d => {
+    const v = sl.filter(q => dni[q.i] === d).map(q => (para ? "LP"[q.j] + " " : "") + q.t); return v.length ? dmr(d) + " · " + v.join(" · ") : ""; }));
+}
+// strona i procent asymetrii: „5,9 % P”; po zaokrągleniu do zera bez strony
+const asTxt = v => plNum(Math.abs(v), 1) + " %" + (Math.abs(v) < .05 ? "" : v < 0 ? " L" : " P");
+const asKol = (v, kol) => Math.abs(v) < .05 ? "var(--mute)" : v < 0 ? kol.L : kol.P;
 // asymetria w czasie: słupek od środka, w górę niebieski = lewa ma więcej, w dół
 // pomarańczowy = prawa (tak samo jak w Performance testing); przerywane linie = próg
-function asymSlupki(W, H, dni, pkt, prog, kol){
-  const n = dni.length, X = osX(W, n), krok = n > 1 ? X(1) - X(0) : W, sz = Math.max(4, Math.min(20, krok * .56)), mid = H / 2;
+function asymSlupki(W, H, dni, pkt, prog, kol, os = osX){
+  const n = dni.length, X = os(W, n), krok = n > 1 ? X(1) - X(0) : W, sz = Math.max(4, Math.min(20, krok * .56)), mid = H / 2;
   const max = Math.max(prog * 1.3, ...pkt.map(p => Math.abs(p.v))), h = v => Math.abs(v) / max * (mid - 14), yp = h(prog);
   const linia = (y, k, kres) => `<line x1="0" x2="${W}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(${k})"${kres ? ' stroke-dasharray="3 3"' : ""}/>`;
   const ciasno = krok < 32;
@@ -1670,7 +1760,7 @@ function asymSlupki(W, H, dni, pkt, prog, kol){
       const x = X(dni.indexOf(p.d)), l = p.v < 0, wys = Math.max(2, h(p.v)), o = k === pkt.length - 1;
       return `<rect x="${(x - sz / 2).toFixed(1)}" width="${sz.toFixed(1)}" y="${(l ? mid - wys : mid).toFixed(1)}" height="${wys.toFixed(1)}" rx="2" fill="${l ? kol.L : kol.P}"/>`
         + (ciasno && !o ? "" : `<text${o ? ' class="o"' : ""} x="${x.toFixed(1)}" y="${(l ? mid - wys - 4 : mid + wys + 12).toFixed(1)}" style="fill:${l ? kol.L : kol.P}">${plNum(Math.abs(p.v), 1)}</text>`);
-    }).join("") + dymki(W, H, dni, X, d => { const p = pkt.find(p => p.d === d); return p ? `${dmr(d)} · ${p.v < 0 ? "L" : "P"} ${plNum(Math.abs(p.v), 1)} %` : ""; }));
+    }).join("") + dymki(W, H, dni, X, d => { const p = pkt.find(p => p.d === d); return p ? `${dmr(d)} · ${asTxt(p.v)}` : ""; }));
 }
 // asymetria z jednego dnia: poziomy słupek od środka, w lewo lewa, w prawo prawa
 function asymTor(W, H, v, prog, kol){
@@ -1680,13 +1770,16 @@ function asymTor(W, H, v, prog, kol){
     + [-prog, 0, prog].map(q => `<line x1="${x(q).toFixed(1)}" x2="${x(q).toFixed(1)}" y1="${q ? y - 3 : y - 5}" y2="${q ? y + 13 : y + 15}" stroke="var(${q ? "--prog" : "--faint"})"/>`).join(""));
 }
 // daty pod wykresami kafelka: ostatnia i pierwsza zawsze, reszta w równych odstępach
-function datyOsi(W, H, dni){
-  const n = dni.length, X = osX(W, n), lata = new Set(dni.map(d => d.slice(0, 4))).size > 1;
-  const t = d => d.slice(8, 10) + "." + d.slice(5, 7) + (lata ? "." + d.slice(2, 4) : ""), b = t(dni[0]).length * 5.7 + 4;
+function datyOsi(W, H, dni, os = osX, as = [], kol){
+  const n = dni.length, X = os(W, n), lata = new Set(dni.map(d => d.slice(0, 4))).size > 1;
+  const t = d => d.slice(8, 10) + "." + d.slice(5, 7) + (lata ? "." + d.slice(2, 4) : ""), b = Math.max(szerT(t(dni[0])), ...as.map(p => szerT(asTxt(p.v)))) + 4;
   const co = Math.max(1, Math.ceil(b / (n > 1 ? X(1) - X(0) : W))), ile = [];
   for(let i = n - 1; i >= 0; i -= co) ile.push(i);
-  if(ile[ile.length - 1] !== 0){ if(X(ile[ile.length - 1]) - X(0) < b) ile.pop(); ile.push(0); }
-  return svgW(W, H, ile.map(i => `<text x="${Math.max(b / 2 - 3, Math.min(W - b / 2 + 3, X(i))).toFixed(1)}" y="10">${t(dni[i])}</text>`).join(""));
+  const blisko = () => X(ile[ile.length - 1]) - X(0) < b;
+  if(ile[ile.length - 1] !== 0){ if(blisko() && ile.length > 1) ile.pop(); if(!blisko()) ile.push(0); }   // ostatnia data zostaje zawsze
+  const gdzie = i => Math.max(b / 2 - 3, Math.min(W - b / 2 + 3, X(i))).toFixed(1), pr = d => as.find(p => p.d === d);
+  return svgW(W, H, ile.map(i => `<text x="${gdzie(i)}" y="10">${t(dni[i])}</text>`
+    + (pr(dni[i]) ? `<text class="as" x="${gdzie(i)}" y="25" style="fill:${asKol(pr(dni[i]).v, kol)}">${asTxt(pr(dni[i]).v)}</text>` : "")).join(""));
 }
 // Δ % do poprzedniego dnia testu; kier 1 = więcej to lepiej, 0 = bez oceny
 function zmTxt(zm, kier, n){
@@ -1696,39 +1789,41 @@ function zmTxt(zm, kier, n){
   return `<span class="z${kl}" title="Do poprzedniego dnia testu">${zm > 0 ? "+" : zm < 0 ? "−" : ""}${plNum(Math.abs(zm), 1)} %</span>`;
 }
 // wiersz metryki: nazwa, wykres, wynik i Δ %; `dni` — wspólna oś kafelka, pusta przy jednym dniu testów
-function trendWiersz(m, kol, dni){
-  const j = m.j === "× masa ciała" ? "× m.c." : m.j, jedn = j ? `<small>${esc(j)}</small>` : "", jeden = dni.length < 2;
+function trendWiersz(m, kol, dni, sila){
+  const j = m.j === "× masa ciała" ? "× m.c." : m.j, jedn = j ? `<small>${esc(j)}</small>` : "", jeden = dni.length < 2 && !sila;
   const wid = l => l.filter(p => dni.includes(p.d));
   let wyk = "", w;
   if(m.typ === "asym"){
     const o = m.pkt[m.pkt.length - 1], a = Math.abs(o.v), kl = a <= m.prog ? "" : m.prog2 && a > m.prog2 ? "ponad" : "pom";
-    wyk = poleWyk((W, H) => jeden ? asymTor(W, H, o.v, m.prog, kol) : asymSlupki(W, H, dni, wid(m.pkt), m.prog, kol));
-    w = `<span class="${kl}" style="color:${kl ? `var(--${o.v < 0 ? "lz" : "pz"})` : o.v < 0 ? kol.L : kol.P}">${o.v < 0 ? "L" : "P"} ${plNum(Math.abs(o.v), 1)} %</span>`;
+    wyk = poleWyk((W, H) => jeden ? asymTor(W, H, o.v, m.prog, kol) : asymSlupki(W, H, dni, wid(m.pkt), m.prog, kol, sila ? osS : osX));
+    w = `<span class="${kl}" style="color:${kl ? `var(--${o.v < 0 ? "lz" : "pz"})` : asKol(o.v, kol)}">${asTxt(o.v)}</span>`;
   } else if(m.typ === "lp"){
     // obie nogi z tego samego, ostatniego dnia; noga bez wyniku tego dnia = „—”
     const dOst = [m.L[m.L.length - 1], m.P[m.P.length - 1]].filter(Boolean).map(x => x.d).sort().pop();
     const noga = (n, zm) => { const o = m[n][m[n].length - 1], v = o && o.d === dOst ? o : null;
       return `<span class="lp"><i style="color:${kol[n]}">${n}</i>${v ? plNum(v.v, m.dec) : "—"}${jedn}</span>`
         + (jeden ? "" : (v && zmTxt(zm, m.kier, m[n].length)) || "<span></span>"); };
-    if(!jeden) wyk = poleWyk((W, H) => liniowy(W, H, dni, [{pkt:wid(m.L), kolor:kol.L}, {pkt:wid(m.P), kolor:kol.P}], m.dec));
-    w = noga("L", m.zmL) + noga("P", m.zmP);
+    const nogi = [{pkt:wid(m.L), kolor:kol.L}, {pkt:wid(m.P), kolor:kol.P}], as = sila && m.as.find(p => p.d === dOst);
+    if(!jeden) wyk = poleWyk((W, H) => sila ? slupkiSily(W, H, dni, nogi, m.dec, m.cele) : liniowy(W, H, dni, nogi, m.dec));
+    w = noga("L", m.zmL) + noga("P", m.zmP) + (as ? `<span class="as ${Math.abs(as.v) > 15 ? "ponad" : Math.abs(as.v) > 10 ? "pom" : ""}" style="color:${asKol(as.v, kol)}">${asTxt(as.v)}</span>` : "");
   } else {
     const o = m.pkt[m.pkt.length - 1];
-    if(!jeden) wyk = poleWyk((W, H) => liniowy(W, H, dni, [{pkt:wid(m.pkt), kolor:"var(--ink)"}], m.dec));
+    const s = [{pkt:wid(m.pkt), kolor:sila ? "color-mix(in srgb,var(--ink) 82%,var(--card))" : "var(--ink)"}];
+    if(!jeden) wyk = poleWyk((W, H) => sila ? slupkiSily(W, H, dni, s, m.dec, []) : liniowy(W, H, dni, s, m.dec));
     w = `<span>${plNum(o.v, m.dec)}${jedn}</span>${jeden ? "" : zmTxt(m.zm, m.kier, m.pkt.length)}${m.dop ? `<em>${esc(m.dop)}</em>` : ""}`;
   }
-  const reg = m.regula ? `<span>${esc(m.regula)}</span>` : "", wynik = `<div class="w">${w}</div>`;
+  const reg = (m.regula ? `<span>${esc(m.regula)}</span>` : "") + (m.cele || []).slice().reverse().map(c => `<span class="cel"${kolP(c)}>${esc(c.t)}</span>`).join(""), wynik = `<div class="w">${w}</div>`;
   return `<div class="tm"><div class="n"><b>${esc(m.nazwa)}</b>${jeden ? reg : wynik + reg}</div>${jeden ? wynik + wyk : wyk}</div>`;
 }
 const dniKarty = k => [...new Set(k.metryki.flatMap(m => m.typ === "lp" ? [...m.L, ...m.P] : m.pkt).map(p => p.d))].sort();
-const osDat = dni => dni.length < 2 ? "" : `<div class="tm osd"><div class="n"></div>${poleWyk((W, H) => datyOsi(W, H, dni))}</div>`;
+const osDat = (dni, sila, as, kol) => dni.length < 2 ? "" : `<div class="tm osd${as ? " para" : ""}"><div class="n"></div>${poleWyk((W, H) => datyOsi(W, H, dni, sila ? osS : osX, as, kol))}</div>`;
 const OST = 5;      // przegląd: ostatnie dni każdego testu, wszystkie są w Performance testing (Filip 2026-12-25)
 const ileDni = (n, o) => `${n > OST ? `ostatnie ${OST} z ${n}` : `${n} ${ile(n,"dzień","dni","dni")} testów`} · ${dmr(o)}`;
 function trendKarta(k, kol){
   const dni = dniKarty(k).slice(-OST);
-  return `<div class="tkarta klik${dni.length < 2 ? " jeden" : ""}" data-act="open_testing" data-test="${esc(k.test)}">
+  return `<div class="tkarta klik${k.sila ? " sila" : dni.length < 2 ? " jeden" : ""}" data-act="open_testing" data-test="${esc(k.test)}">
     <header><b>${esc(k.nazwa)}</b><span>${ileDni(k.dni, k.ostatni)}</span></header>
-    <div class="metr">${k.metryki.map(m => trendWiersz(m, kol, dni)).join("")}</div>${osDat(dni)}</div>`;
+    <div class="metr">${k.metryki.map(m => trendWiersz(m, kol, dni, k.sila)).join("")}</div>${osDat(dni, k.sila, (k.metryki.find(m => m.as) || {}).as, kol)}</div>`;
 }
 // tabela stref; wyniki: [{strefa, v, n}] stoją w wierszu swojej strefy, a pod nimi krótko, co z tego wynika
 function tabStref(strefy, wyniki, opis){
@@ -1739,17 +1834,29 @@ function tabStref(strefy, wyniki, opis){
       ${tu.length ? `<p>${opis(z)}</p>` : ""}</div>`; }).join("") + `</div>`;
 }
 
-/* Kolumny kafelków: każdy następny trafia do najkrótszej (przy podobnych do tej z lewej), a na końcu
-   kolumny wyrównują się do najdłuższej. Na telefonie zostaje jeden pod drugim. */
+/* Kolumny kafelków: każdy następny test trafia do najkrótszej (przy podobnych do tej z lewej), a na końcu
+   kolumny wyrównują się do najdłuższej. Drop Jump, Hop Test i tabela RSI trzymają się razem: obok siebie,
+   dopóki jest pusta kolumna, dalej jeden pod drugim. Zostaje układ, w którym najdłuższa kolumna jest najkrótsza.
+   Na telefonie zostaje jeden pod drugim. */
 function ulozKafelki(){
   document.querySelectorAll(".siatka").forEach(s => {
     const t = [...s.children], n = Math.min(t.length, Math.floor((s.clientWidth + 12) / 352));
     if(n < 2) return;
-    const kol = Array.from({length:n}, () => document.createElement("div")), h = kol.map(() => 0);
+    const kol = Array.from({length:n}, () => document.createElement("div"));
     kol.forEach(k => k.className = "kol");
     s.classList.add("kolumny"); s.append(...kol); kol[0].append(...t);           // wysokości w docelowej szerokości
     const wys = t.map(e => e.offsetHeight + 12);
-    t.forEach((e, i) => { const k = h.findIndex(x => x <= Math.min(...h) + 60); kol[k].append(e); h[k] += wys[i]; });
+    const uklad = (razem, luz) => {
+      const h = kol.map(() => 0); let sk = -1;                                   // kolumna poprzedniego skoku
+      const gdzie = t.map((e, i) => {
+        const skok = ["DJ", "HJ"].includes(e.dataset.test);
+        const k = razem && skok && sk >= 0 ? (h[sk + 1] === 0 ? sk + 1 : sk) : h.findIndex(x => x <= Math.min(...h) + luz);
+        if(skok) sk = k;
+        h[k] += wys[i]; return k; });
+      return {gdzie, max: Math.max(...h) * (razem ? 1 : 1.15)};
+    };
+    const u = [[true, 60], [true, 0], [false, 60], [false, 0]].map(x => uklad(...x)).reduce((a, b) => b.max < a.max - 24 ? b : a);
+    t.forEach((e, i) => kol[u.gdzie[i]].append(e));
   });
 }
 
@@ -1771,11 +1878,12 @@ function screenAthlete(){
       ${v}><span class="et">${et}</span><span class="ile">${ile}</span>
       <span class="pod">${pod}</span></button>`;
   const kafelPT = D.tylko_plany ? "" : a.vald
-    ? `<button class="ptab" data-act="open_testing"><span class="idz">↗</span><span class="et">Performance testing</span>
+    ? `<button class="ptab pt" data-act="open_testing"><span class="idz">→</span><span class="et">Performance testing</span>
         <span class="ile">${a.vald.dni}</span><span class="pod">${ile(a.vald.dni,"dzień","dni","dni")} testów · ${dmr(a.vald.ostatni)}</span></button>`
     : `<div class="ptab pusty"><span class="et">Performance testing</span><span class="ile">—</span>
         <span class="pod">brak testów z platform</span></div>`;
-  const zakladki = `<div class="ptaby">
+  const ileK = 3 + (kafelPT ? 1 : 0) + (jestTren ? 1 : 0);
+  const zakladki = `<div class="ptaby n${ileK}" style="--n:${ileK}">
       ${kafel('data-v="plany"', "Plany treningowe", np, a.current ? "aktualny: " + esc(a.current.name) : "brak aktualnego")}
       ${kafel('data-v="testy"', "Testy siłowe", nt + nsk, ostTest ? "ostatni " + dmr(ostTest) : "brak wyników")}
       ${kafel('data-v="wykonanie"', "Wykonane treningi", wyk.length, wyk.length ? (wyk[0].iso ? "ostatni " + esc(wyk[0].date) : "bez daty") : "brak wpisów")}
@@ -1829,13 +1937,14 @@ function screenAthlete(){
         <p class="opisw">${esc(w.opis)}</p>
         ${dni.length > 1 ? trendWiersz({...w, typ: "v"}, kol, dni) + osDat(dni) : ""}
         ${tabStref(w.strefy, [{strefa: w.strefa, v: o.v}], z => `${esc(z.co)}<em>${esc(z.rob)}</em>`)}</div>`; });
-    // Drop Jump i Hop Test razem, żeby tabela RSI stała obok nich; najpierw wysokie, małe wypełniają resztę
+    // kolejność testów Filipa (25.12), tabela RSI zaraz po skokach, z których jest; kolumny: ulozKafelki
     return `<div class="sekcja">
       <div class="blokh"><h2>Trendy z testów</h2>
-        <button class="btn xs" data-act="open_testing">Pełna analiza →</button></div>
-      <div class="siatka">${[...z("CMJ").map(rysuj), skoki.length ? `<div class="tkol">${skoki.map(rysuj).join("")}</div>` : "", tabRSI,
-        ...z("SLJ").map(rysuj), ...wsk, ...[...z("IMTP", "SLHNTI"), ...sam].map(rysuj)].join("")}</div>
+        <button class="btn xs pt" data-act="open_testing">Pełna analiza →</button></div>
+      <div class="siatka">${[...[...z("CMJ"), ...z("SLJ"), ...skoki].map(rysuj), tabRSI,
+        ...[...z("IMTP", "ISOSQT", "RSAIP", "RSKIP", "SLHNTI", "SLHNNI"), ...sam].map(rysuj)].join("")}</div>
       ${ash.length ? `<div class="ash">${ash.map(rysuj).join("")}</div>` : ""}
+      ${wsk.length ? `<div class="ash dol">${wsk.join("")}</div>` : ""}
     </div>`; })() : "";
 
   /* ---- Dla trenera: zalecenia z testów (vald/zalecenia.py, Filip 25.12) ---- */
@@ -1936,7 +2045,7 @@ function screenAthlete(){
     <div class="sekcja">
       <h2>Postęp <span class="ilez">${esc(pg.plan)}</span></h2>
       <div class="card postep"><table>
-        <thead><tr><th></th>${Array.from({length: pg.weeks}, (_, i) => `<th>Week ${i+1}</th>`).join("")}</tr></thead>
+        <thead><tr><th></th>${Array.from({length: pg.weeks}, (_, i) => `<th>Week ${i+(pg.od??1)}</th>`).join("")}</tr></thead>
         <tbody>${pg.wiersze.map(r=>`<tr data-act="open_plan" data-id="${esc(pg.plan_id)}">
           <th><b>${esc(r.exercise)}</b><span>${esc(r.trening)}${r.slot?" · "+esc(r.slot):""}</span></th>
           ${Array.from({length: pg.weeks}, (_, i) => `<td>${esc(r.tyg[String(i+1)] || "")}</td>`).join("")}
@@ -1951,15 +2060,16 @@ function screenAthlete(){
   // kafelek serii bez numeru — „1 × 5” czytało się jak dawka; kolejność od lewej
   const seriaCh = (x) => {
     if(x.stan === "skip") return `<span class="wch skip">pominięta</span>`;
-    const t = (x.kg && x.reps) ? `${esc(x.kg)} kg × ${esc(x.reps)}` : x.kg ? `${esc(x.kg)} kg`
-            : x.reps ? `${esc(x.reps)} powt.` : "✓";
+    const kg = esc(x.kg) + (x.kg === "BW" ? "" : " kg");       // BW = zawodnik stuknął „Bez ciężaru”
+    const t = (x.kg && x.reps) ? `${kg} × ${esc(x.reps)}` : x.kg ? kg
+            : x.reps ? esc(x.reps) + (/\d\s*(sec|sek|s|min|m)\b/i.test(x.reps) ? "" : " powt.") : "✓";
     return `<span class="wch ${x.stan === "ok" ? "ok" : "szara"}">${t}${x.rpe ? `<i>@${esc(x.rpe)}</i>` : ""}</span>`;
   };
   const wykonanie = postep + (wyk.length ? wyk.map(w=>{
-    const kt = `${w.plan_id}|${w.trening}|${w.week}`, otw = wOtw(kt, true);
+    const kt = `${w.plan_id}|${w.trening}|${w.week}` + (w.raz ? `|${w.raz}` : ""), otw = wOtw(kt, true);
     return `<div class="wtr">
       <button class="wtrh" data-act="wotw" data-k="${esc(kt)}" aria-expanded="${otw}">
-        <b>${esc(w.date)} · ${esc(trNazwa(w.trening))}</b><span class="ilez">Week ${w.week}</span><s>${otw?"▾":"▸"}</s></button>
+        <b>${esc(w.date)} · ${esc(trNazwa(w.trening))}</b><span class="ilez">Week ${w.week}${w.raz ? ` · ${esc(w.raz)}. raz` : ""}</span><s>${otw?"▾":"▸"}</s></button>
       <p class="podpis"><span>${esc(w.plan)} · ${w.zrobione} ${ile(w.zrobione,"seria","serie","serii")}
         ${w.pominiete?` · ${w.pominiete} ${ile(w.pominiete,"pominięta","pominięte","pominiętych")}`:""}
         · ${esc(w.status)}${w.ocena ? ` · ciężkość ${esc(w.ocena)}/10` : ""}</span><button class="wplan" data-act="open_plan" data-id="${esc(w.plan_id)}">Otwórz plan →</button></p>
@@ -1978,7 +2088,8 @@ function screenAthlete(){
     </div>`;}).join("")
     : `<div class="card"><div class="pusto">Brak wpisów.</div></div>`);
 
-  const znaczki = [a.folder, (a.sport||"").toLowerCase() !== (a.folder||"").toLowerCase() ? a.sport : ""].filter(Boolean);
+  const fold = (a.folder||"").toLowerCase(), dysc = (a.sport||"").toLowerCase();      // „Basketball” nie stoi drugi raz obok „Basketball, ankle rehab”
+  const znaczki = [dysc !== fold && dysc.includes(fold) ? "" : a.folder, dysc !== fold ? a.sport : ""].filter(Boolean);
   return `<div class="page szeroka">
     <button class="wroc" data-act="close_athlete">← Podopieczni</button>
     <div class="profhead">
@@ -2153,6 +2264,7 @@ function render(){
   const fa = document.activeElement;
   const keep = (fa && fa.dataset && fa.dataset.f) ? {f:fa.dataset.f, s:fa.selectionStart, e:fa.selectionEnd} : null;
   let view;
+  const przew = scrollY;
   WYK = [];
   try {
     view = (SCREENS[S.screen]||screenStart)();
@@ -2204,10 +2316,19 @@ function render(){
   }
   ulozKafelki();
   rysujWykresy();
-  // sidebar ma siegac dolu okna: wysokosc okna rodzica (same-origin), nie 100vh iframe'u
-  let H = 720; try { H = Math.max(720, parent.innerHeight - 2); } catch(_) {}
-  const app = document.querySelector(".app"); if (app) app.style.minHeight = H + "px";
-  SETH(Math.max(H, document.getElementById("root").scrollHeight));
+  let H = 0; try { H = parent.innerHeight; } catch(_) {}
+  if(H && !waski()){
+    SETH(H);
+    // nowe miejsce od góry; to samo i lista po powrocie z planu / profilu tam, gdzie było
+    const k = JSON.stringify(miejsce());
+    if(k!==TU) GDZIE[TU] = przew;
+    scrollTo(0, k===TU ? przew : /^{"screen":"(plans|athletes)"}$/.test(k) && GDZIE[k] || 0); TU = k;
+  } else {
+    // telefon: ramka na całą treść; sidebar ma siegac dolu okna: wysokosc okna rodzica (same-origin), nie 100vh iframe'u
+    H = Math.max(720, H - 2);
+    const app = document.querySelector(".app"); if (app) app.style.minHeight = H + "px";
+    SETH(Math.max(H, document.getElementById("root").scrollHeight));
+  }
   sledzHistorie();
 }
 
@@ -2222,6 +2343,7 @@ function miejsce(){
   if(S.screen==="plans" && S.planTab==="nowy") return {screen:"plans", tab:"nowy"};
   return {screen:S.screen};
 }
+let TU = "", GDZIE = {};  // miejsce z ostatniego rysowania i przewinięcie zostawionych miejsc
 let MAMY_DANE = false;   // pierwszy render (przed danymi z Pythona) to zawsze Start
 function sledzHistorie(){
   if(!MAMY_DANE) return;
@@ -2254,7 +2376,11 @@ function naWstecz(ev){
 }
 try{
   window.parent.addEventListener("popstate", naWstecz);
-  window.addEventListener("pagehide", ()=>{ try{ window.parent.removeEventListener("popstate", naWstecz); }catch(_){} });
+  // niższe albo wyższe okno: ramka ma stałą wysokość, więc sama by tego nie zauważyła
+  const okno = () => { if(!waski()) SETH(window.parent.innerHeight); };
+  window.parent.addEventListener("resize", okno);
+  window.addEventListener("pagehide", ()=>{ try{ window.parent.removeEventListener("popstate", naWstecz);
+    window.parent.removeEventListener("resize", okno); }catch(_){} });
 }catch(_){}
 
 /* ---------------------------------------------------------------- zdarzenia */
@@ -2442,8 +2568,9 @@ document.addEventListener("click", e=>{
       act("open_athlete", {name: b.dataset.name}); break;
     case "close_athlete":
       act("close_athlete"); break;
+    case "pod_tydz": S.podTydz = {id:D.plan.id, n:+b.dataset.n}; render(); break;
     case "nav":
-      S.menu = false; S.coachMenu = false;
+      S.menu = false; S.coachMenu = false; scrollTo(0, 0); GDZIE = {};   // z menu zawsze od góry
       if(waski()) S.navCollapsed = true;   // telefon: szuflada chowa się po wyborze
       if(b.dataset.v==="testing" && D.pt_komunikat){ S.screen = "brak_pt"; render(); act("navigate",{to:"testing"}); break; }
       if(b.dataset.v==="testing"){ act("navigate",{to:"testing"}); break; }
@@ -2451,6 +2578,7 @@ document.addEventListener("click", e=>{
       // ekran planu, więc bez skoku przez listę
       if(!(b.dataset.v==="plans" && S.screen==="plan")) S.screen = b.dataset.v;
       if(b.dataset.v==="athletes") D.athlete = null;   // zawsze lista, nie ostatni profil
+      S.rosterEdit = false;   // z włączoną „Edycją” kafelek osoby się nie otwiera
       if(b.dataset.tab) S.exTab = b.dataset.tab;
       if(S.screen==="plans") S.planTab = "plany";
       S.share = false; S.menu = false; render(); act("navigate",{to:b.dataset.v}); break;
@@ -2463,7 +2591,6 @@ document.addEventListener("click", e=>{
       act("przejmij_cwiczenie", {name: b.dataset.name}); break;
     case "wyloguj":
       act("wyloguj"); break;
-    case "wyglad": act("wyglad"); break;
     case "tryb_trenera":
       act("tryb_trenera", {plan_id: b.dataset.id || ""}); break;
     case "new_plan_start":

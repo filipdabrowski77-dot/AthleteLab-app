@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 from . import library
+from .krzywe import ISO, rozjazdy
 from .metryki_vald import BEZ_ZNAKU, KOLUMNA, METRYKI
 
 _log = logging.getLogger(__name__)
@@ -78,7 +79,11 @@ _ISO = {
 KOLUMNY = {
     "CMJ": {
         **_SKOK,
-        "cmf": "Concentric Mean Force / BW",
+        "ci": "Concentric Impulse",
+        "fzvL": "Force at Zero Velocity (L)",
+        "fzvP": "Force at Zero Velocity (R)",
+        "epf": "Eccentric Peak Force",
+        "epfkg": "Eccentric Peak Force / BM",
         "fzvkg": "Force at Zero Velocity / BM [N/kg] ",
         "rfdkg": "Eccentric Deceleration RFD / BM [N/s/kg] ",
         "cpf": "Concentric Peak Force",                 # do DSI
@@ -111,22 +116,42 @@ KOLUMNY = {
         "spad": "Effective Drop",
     },
     "IMTP": {**{k: _ISO[k] for k in ("pfn", "pfbw", "f100")}, "f200": "Force at 200ms"},
-    "SLHNTI": {                                         # ponad ciężar nogi na platformie
+    **{typ: {                                           # ponad ciężar nogi na platformie
         "pfn": "Net Peak Vertical Force",
         "f100": "Net Force at 100ms",
+        "f150": "Net Force at 150ms",
         "f200": "Net Force at 200ms",
-    },
+    } for typ in ("SLHNTI", "SLHNNI")},
     "RSAIP": _ISO,
     "RSKIP": _ISO,
     **{typ: {"pfn": "Peak Vertical Force", "rfd100": "RFD - 100ms"}
        for typ in ("SHLDISOI", "SHLDISOY", "SHLDISOT")},
     "SQT": {"glebokosc": "Squat Depth", "emf": "Eccentric Mean Force"},
+    # rzadkie testy, na stronie razem w zakładce „More tests” (Filip 2026-12-25: każdy ma mieć wszystkie swoje testy)
+    "PPU": {"puh": "Push Up Height (Flight Time)", "tpf": "Takeoff Peak Force"},
+    "LAH": {"tts": "Time to Stabilisation", "pdl": "Peak Drop Landing Force"},
+    "SLSQT": {"gl": "Squat Depth", "epv": "Eccentric Peak Velocity [m/s] ", "cpv": "Concentric Peak Velocity",
+              "ei": "Eccentric Impulse", "ci": "Concentric Impulse"},
+    "SLSB": {"cop": "Area of CoP Ellipse", "ml": "CoP Range - Medial-Lateral",
+             "ap": "CoP Range - Anterior-Posterior", "vel": "Mean Velocity"},
+    **{typ: {"pfn": "Peak Vertical Force", "f100": "Force at 100ms", "rfd100": "RFD - 100ms"}
+       for typ in ("SEICR", "SLSEICR")},
 }
+KOLUMNY["ABCMJ"] = KOLUMNY["CMJ"]
+_LOADED = ("LCMJ", "LSJ")                    # skoki z ciężarem: razem w zakładce „Loaded Jump” (Filip 2026-12-25)
+KOLUMNY.update({typ: {**KOLUMNY["CMJ"], "kg": "Additional Load", "ppn": "Peak Power"} for typ in _LOADED})
+KOLUMNY["SLSBZ"] = KOLUMNY["SLSB"]
+KOLUMNY["SLDJ"], KOLUMNY["ISOSQT"] = KOLUMNY["DJ"], KOLUMNY["IMTP"]      # Filip 2026-12-26
+_DJ = ("DJ", "SLDJ")
+_JAK_CMJ = ("CMJ", "ABCMJ", *_LOADED)        # ten sam skok, więc ta sama strona, asymetrie i krzywa z fazami
+Z_KRZYWA = (*_JAK_CMJ, "SJ", "SLJ", "DJ")
 # Metryki z dwóch platform: kolumny „<metryka> (L)", „<metryka> (R)"
 # i „<metryka> % (Asym) (%)" — procent VALD ma już nasz znak (minus = lewa).
-# Zestaw i kolejność asymetrii w CMJ, SJ i SL CMJ: Filip 2026-12-23.
+# Zestaw i kolejność asymetrii w CMJ, SJ i SL CMJ: Filip 2026-12-23, Eccentric Impulse w CMJ: 2026-12-25.
+_ECC = "Eccentric Impulse"
 _ASYM = [
     ("Eccentric Braking Impulse", ""),
+    (_ECC, "całe zejście w dół"),
     ("Eccentric Deceleration Impulse", ""),
     ("Eccentric Deceleration RFD", "jak szybko hamuje ekscentrykę"),
     ("Force at Zero Velocity", "najniższy moment zejścia\u00a0– przejście ecc w conc"),
@@ -135,7 +160,6 @@ _ASYM = [
     ("P2 Concentric Impulse", ""),
     ("Peak Landing Force", ""),
 ]
-_CMJ_ASYM2 = ["Eccentric Mean Force", "Concentric Mean Force", "Concentric Impulse-100ms", "Landing Stiffness"]
 _SJ_ASYM = ["Concentric Impulse", "P1 Concentric Impulse", "P2 Concentric Impulse", "Peak Landing Force"]
 _SJ_ASYM2 = ["Concentric Mean Force", "Concentric Peak Force"]
 _IMTP_ASYM2 = {f"Force at {ms} ms": f"Force at {ms}ms" for ms in (50, 100, 150, 200)}
@@ -147,20 +171,27 @@ _SQT_ASYM = [
     ("Concentric Mean Force", ""),
 ]
 DWIE_PLATFORMY = {
-    "CMJ": [m for m, _ in _ASYM] + _CMJ_ASYM2,
+    "CMJ": [m for m, _ in _ASYM],
     "SJ": _SJ_ASYM + _SJ_ASYM2,
     "HJ": ["Mean Peak Force"],
     "DJ": ["Peak Drop Landing Force", "Peak Drive-Off Force"],
     "IMTP": ["Peak Vertical Force", *_IMTP_ASYM2.values()],
     "SQT": [m for m, _ in _SQT_ASYM],
+    "PPU": ["Eccentric Impulse", "Concentric Impulse", "Takeoff Peak Force", "Peak Landing Force"],
+    "LAH": ["Peak Drop Landing Force"],
 }
-# procent L/P w fazach skoku na krzywej (SJ ma z nich tylko Concentric i Landing)
+DWIE_PLATFORMY.update({typ: DWIE_PLATFORMY["CMJ"] for typ in ("ABCMJ", *_LOADED)})
+DWIE_PLATFORMY["ISOSQT"] = DWIE_PLATFORMY["IMTP"]
+# procent L/P w fazach skoku na krzywej: te same metryki, które stoją w tabeli obok niej
+# (Filip 2026-12-25); SJ ma z nich tylko Concentric i Landing, SL CMJ nie ma impulsu całego zejścia
 _FAZY = {
-    "Eccentric": "Eccentric Mean Force",
+    "Eccentric": _ECC,
     "FZV": "Force at Zero Velocity",
-    "Concentric": "Concentric Mean Force",
+    "Concentric": "Concentric Impulse",
     "Landing": "Peak Landing Force",
 }
+DWIE_PLATFORMY["DJ"] += list(_FAZY.values())   # tylko do faz na krzywej
+_FAZY_SLJ = {"Eccentric": "edi", "Concentric": "ci"}
 # SL CMJ: wartości obu nóg do tych samych asymetrii co w CMJ (_ASYM), pole → nazwa, jednostka, miejsca
 _SILY = {
     "ebi": ("Eccentric Braking Impulse", "N·s", 1),
@@ -180,17 +211,37 @@ NAZWY = {
     "SJ": ("Squat Jump", "skok z pauzowanej pozycji", "skok", "SJ", "Skok"),
     "SLJ": ("Single Leg CMJ", "skok jednonóż", "skok_lp", "SL CMJ", "Skok"),
     "HJ": ("Hop Test", "pogo obunóż", "hop", "Hop Test", "Seria"),
-    "SLHJ": ("Single Leg Pogo Jumps", "pogo jednonóż", "hop_lp", "SL Pogo", "Seria"),
+    "SLHJ": ("Single Leg Hop Test", "pogo jednonóż", "hop_lp", "SL Hop Test", "Seria"),
     "DJ": ("Drop Jump", "zeskok ze skrzyni", "hop", "Drop Jump", "Próba"),
+    "SLDJ": ("Single Leg Drop Jump", "zeskok ze skrzyni na jedną nogę", "hop_lp", "SL Drop Jump", "Próba"),
     "IMTP": ("IMTP", "izometryczny ciąg z połowy uda", "iso", "IMTP", "Próba"),
+    "ISOSQT": ("Squat ISO", "izometryczny przysiad", "iso", "Squat ISO", "Próba"),
     "SLHNTI": ("Hamstring 90/20", "zginacze", "iso_lp", "Hamstring 90/20", "Próba"),
+    "SLHNNI": ("Hamstring 90/90", "zginacze", "iso_lp", "Hamstring 90/90", "Próba"),
     "RSAIP": ("Run Specific Ankle ISO Push", "siłowo łydka", "iso_lp", "Ankle ISO push", "Próba"),
     "RSKIP": ("Run Specific Knee ISO Push", "siłowo czwórka", "iso_lp", "Knee ISO push", "Próba"),
     "SHLDISOI": ("ASH I", "bark, ramię 180°", "iso_lp", "ASH I", "Próba"),
     "SHLDISOY": ("ASH Y", "bark, ramię 135°", "iso_lp", "ASH Y", "Próba"),
     "SHLDISOT": ("ASH T", "bark, ramię 90°", "iso_lp", "ASH T", "Próba"),
-    "SQT": ("Squat Assessment", "przysiad bez obciążenia", "asym", "Squat", "Powtórzenie"),
+    "SQT": ("Squat Assessment", "przysiad bez obciążenia", "asym", "Squat Assessment", "Powtórzenie"),
+    "ABCMJ": ("Abalakov Jump", "CMJ z zamachem rąk", "skok", "Abalakov", "Skok"),
+    "LCMJ": ("Loaded CMJ", "CMJ z obciążeniem", "skok", "Loaded CMJ", "Skok"),
+    "LSJ": ("Loaded SJ", "SJ z obciążeniem", "skok", "Loaded SJ", "Skok"),
+    "PPU": ("Plyometric Push Up", "pompka z wybiciem", "inny", "Push Up", "Próba"),
+    "LAH": ("Land and Hold", "zeskok i utrzymanie pozycji", "inny", "Land and Hold", "Próba"),
+    "SLSQT": ("Single Leg Squat", "przysiad na jednej nodze", "inny_lp", "SL Squat", "Seria"),
+    "SLSB": ("Single Leg Stand", "stanie na jednej nodze, oczy otwarte", "inny_lp", "SL Stand", "Próba"),
+    "SLSBZ": ("Single Leg Stand, Eyes Closed", "stanie na jednej nodze, oczy zamknięte", "inny_lp", "SL Stand, Eyes Closed", "Próba"),
+    "SEICR": ("Seated Calf ISO", "łydka w siadzie, obunóż", "iso", "Seated Calf ISO", "Próba"),
+    "SLSEICR": ("SL Seated Calf ISO", "łydka w siadzie, jednonóż", "iso_lp", "SL Seated Calf ISO", "Próba"),
 }
+# testy z zakładki „More tests”: rzadkie, więc na Przeglądzie ich nie ma (Filip 2026-12-25)
+_INNE_TESTY = ("SQT", "SLSB", "SLSBZ", "ABCMJ", "PPU", "LAH", "SLSQT", "SEICR", "SLSEICR")
+# zakładki, dni i Przegląd u każdego w tej samej kolejności (Filip 2026-12-25)
+_KOLEJNOSC = ("CMJ", "SLJ", "SJ", *_LOADED, "HJ", "SLHJ", *_DJ, "IMTP", "ISOSQT", "RSAIP", "RSKIP",
+              "SHLDISOI", "SHLDISOY", "SHLDISOT", "SLHNTI", "SLHNNI", *_INNE_TESTY)
+# kafle schowane na Przeglądzie, dopóki ktoś ich nie włączy: asymetria IMTP (Filip 2026-12-25)
+_UKRYTE_OD_RAZU = ("IMTP:as",)
 # pole próby → nazwa kolumny na liście prób, jednostka, miejsca po przecinku
 KOL_OPIS = {
     "jh": ("Wysokość wyskoku", "cm", 1),
@@ -215,6 +266,20 @@ KOL_OPIS = {
     "f100": ("Force at 100 ms", "N", 0),
     "f150": ("Force at 150 ms", "N", 0),
     "f200": ("Force at 200 ms", "N", 0),
+    "kg": ("Obciążenie", "kg", 0),
+    "ppn": ("Peak Power", "W", 0),
+    "puh": ("Push Up Height", "cm", 1),
+    "tpf": ("Takeoff Peak Force", "N", 0),
+    "tts": ("Time to Stabilisation", "s", 2),
+    "pdl": ("Peak Drop Landing Force", "N", 0),
+    "gl": ("Squat Depth", "cm", 1),
+    "cpv": ("Concentric Peak Velocity", "m/s", 2),
+    "ei": ("Eccentric Impulse", "N·s", 0),
+    "ci": ("Concentric Impulse", "N·s", 0),
+    "cop": ("Area of CoP Ellipse", "mm²", 0),
+    "ml": ("CoP Range ML", "mm", 0),
+    "ap": ("CoP Range AP", "mm", 0),
+    "vel": ("Mean Velocity", "mm/s", 1),
 }
 
 # ── progi i kolory: wszystkie z zatwierdzonego PDF (zbiorczy.py) ──────────────
@@ -232,12 +297,15 @@ KWADRANT = {"x": 4.25, "y": 70}
 # Excellent powyżej, Good powyżej, Poor poniżej; wynik równy progowi zostaje klasę niżej
 _ASH = {"SHLDISOI": (2.10, 1.85, 1.47), "SHLDISOY": (1.76, 1.60, 1.25), "SHLDISOT": (1.58, 1.40, 1.15)}
 _ASH_RFD = {"cel": 500, "udzial": 0.93}      # N/s; RFD tylko z prób o sile ≥ 93 % najlepszej (Filip)
-_BEZ_MASY = ("SLHNTI", *_ASH)                # na platformie leży noga albo ręka, nie stoi człowiek
+# na platformie leży noga albo ręka, ktoś jest w podporze albo stoi ze sztangą: to nie jest masa ciała
+_BEZ_MASY = ("SLHNTI", "SLHNNI", *_ASH, *_LOADED, "PPU", "SLSB", "SLSBZ", "SEICR", "SLSEICR")
 _DIP_MAX = 5                                 # % masy ciała; większy spadek przed wybiciem = dip
-_ROZGRZEWKA = {"CMJ": "jh", "SJ": "jh", "DJ": "rsi", "IMTP": "pfn"}   # pole, po którym ją widać
+_ROZGRZEWKA = {"CMJ": "jh", "SJ": "jh", "DJ": "rsi", "IMTP": "pfn", "ISOSQT": "pfn"}   # pole, po którym ją widać
 # testy siłowe: podejście o Peak Force niższym o co najmniej 20 % od najlepszego tej samej
 # nogi albo ręki to rozgrzewka przed właściwymi próbami i się nie liczy (Filip 2026-12-25)
-_SILOWE, _BUILD_UP = ("RSKIP", "RSAIP", "IMTP", *_ASH), 0.8
+# Hamstring 90/20 i 90/90: 20 % od średniej z trzech najlepszych (kolumna „średnia z 3"), bo od maksimum
+# odpadały trzy próby nogi z pięciu, a rozgrzewką była jedna (Filip 2026-12-25)
+_SILOWE, _BUILD_UP = ("RSKIP", "RSAIP", "IMTP", "ISOSQT", "SLHNTI", "SLHNNI", *_ASH, "SEICR", "SLSEICR"), 0.8
 _INNA_MASA = {"kg": 1, "udzial": 0.1}        # inny skaczący albo złe ważenie: od CMJ dnia, od sąsiednich dni
 _STREFY_ASYM = {
     "domyslna": {"zielona": 10, "pomaranczowa": 15},
@@ -281,12 +349,6 @@ def _abs_sr(v):
     wielkością."""
     v = _sr(v)
     return None if v is None else abs(v)
-
-
-def _sr3(v):
-    """Średnia z 3 najlepszych; przy mniej niż 3 próbach nie ma jej z czego policzyć."""
-    v = sorted(_ok(v))[-3:]
-    return sum(v) / 3 if len(v) == 3 else None
 
 
 def _asy(l, p):
@@ -393,7 +455,7 @@ def _przebiegi(testy) -> tuple[dict, dict]:
         try:
             plik = json.loads(p.read_text(encoding="utf-8"))
             for tid, w in plik["proby"].items():
-                if ({"L", "P"} <= set(w) or "S" in w) and len(w["fazy"]) == 5:
+                if ({"L", "P"} <= set(w) or "S" in w) and ("start" in w or len(w["fazy"]) == 5):
                     krzywe[tid] = {"hz": plik["hz"], **w}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             _log.warning("nieczytelny przebieg %s — próby bez krzywej", p)
@@ -426,13 +488,18 @@ def _wczytaj(nazwa: str) -> pd.DataFrame:
     for k in ("TrialLimb", "BW [KG]", "Drop Landing"):
         if k not in df.columns:
             df[k] = float("nan")
+    if "Bodyweight in Kilograms" in df.columns:      # −1 = test bez ważenia: VALD waży wtedy w każdej próbie
+        kg = pd.to_numeric(df["BW [KG]"], errors="coerce")
+        df["BW [KG]"] = kg.where(kg > 0, pd.to_numeric(df["Bodyweight in Kilograms"], errors="coerce"))
+    if "Eyes Closed" in df.columns:                  # inne warunki to inny test, nie wspólna średnia (Filip 2026-12-25)
+        df["Test Type"] = df["Test Type"].mask((df["Test Type"] == "SLSB") & (df["Eyes Closed"] == 1), "SLSBZ")
     if "Rep" not in df.columns:
         df["Rep"] = df.groupby("TrialId").cumcount()
     df = df.drop_duplicates(["TrialId", "Rep"], keep="last")
     df["_start"] = df.groupby("TestId")["Date"].transform("min")
     df["_proba"] = df.groupby("TrialId")["Date"].transform("min")
     # Drop Jump: wszystkie próby testu mają w VALD ten sam czas — kolejność z Drop Landing
-    df["_ladowanie"] = df["Drop Landing"].where(df["Test Type"] == "DJ")
+    df["_ladowanie"] = df["Drop Landing"].where(df["Test Type"].isin(_DJ))
     df["_pozycja"] = pd.factorize(df["TrialId"])[0]
     df = df.sort_values(["_start", "TestId", "_proba", "_ladowanie", "_pozycja", "Rep"])
     df["_dzien"] = (df["_start"].dt.tz_localize("UTC").dt.tz_convert(_WARSZAWA)
@@ -462,6 +529,12 @@ def _proby(df: pd.DataFrame, typ: str, wpis: dict) -> dict:
     x = {k: _liczby(t, c) for k, c in {**KOLUMNY[typ], "bw": "BW [KG]"}.items()}
     lp = {m: list(zip(_liczby(t, f"{m} (L)"), _liczby(t, f"{m} (R)"),
                       _liczby(t, f"{m} % (Asym) (%)"))) for m in metryki}
+    if typ in _JAK_CMJ:
+        # impuls całego zejścia VALD podaje w dwóch częściach. Procent wychodzi ten sam co z Eccentric
+        # Mean Force. W SL CMJ impulsy są netto, więc na całym zejściu dają zero i nie ma czego porównać.
+        ecc = [[None if None in c else sum(c) for c in zip(_liczby(t, f"Eccentric Unloading Impulse ({n})"),
+                                                           _liczby(t, f"Eccentric Deceleration Impulse ({n})"))] for n in "LR"]
+        lp[_ECC] = [(l, p, None if None in (l, p) else _asy(l, p)) for l, p in zip(*ecc)]
     decyzje = wpis.get("proby") or {}
     out: dict = {}
     wg_id: dict = {}
@@ -494,15 +567,21 @@ def _rozgrzewka(D: dict, pole: str) -> None:
             q["rozg"] = True
 
 
-def _bez_build_up(D: dict) -> None:
-    """Testy siłowe: podejścia rozgrzewkowe wypadają z wyników dnia. „Licz" trenera zostaje."""
+def _bez_build_up(D: dict, ile: int = 1) -> None:
+    """Testy siłowe: podejścia rozgrzewkowe wypadają z wyników dnia. „Licz" trenera zostaje.
+    `ile`: z tylu najlepszych prób nogi liczy się poziom odniesienia."""
     for proby in D.values():
         for noga in {q["noga"] for q in proby}:
             s = [q for q in proby if q["liczona"] and q["noga"] == noga and q["x"]["pfn"] is not None]
-            naj = _max([q["x"]["pfn"] for q in s])
+            naj = sorted(q["x"]["pfn"] for q in s)[-ile:]
             for q in s:
-                if q["x"]["pfn"] <= _BUILD_UP * naj and not q["wymus"]:
+                if q["x"]["pfn"] <= _BUILD_UP * sum(naj) / len(naj) and not q["wymus"]:
                     q["liczona"], q["powod"] = False, "rozgrzewka"
+
+
+def _liczone_dni(D: dict) -> dict:
+    """Bez dni, w których nie liczy się żadna próba: na stronie ich nie ma (Filip 2026-12-25)."""
+    return {d: proby for d, proby in D.items() if any(q["liczona"] for q in proby)}
 
 
 # ── wiersze i testy kontraktu ─────────────────────────────────────────────────
@@ -523,8 +602,8 @@ def _w(id_: str, nazwa: str, j: str, dec: int, typ: str, kier: int, regula: str,
     w = dict(id=id_, nazwa=nazwa, j=j, dec=dec, typ=typ, kier=kier, regula=regula,
              opis=opis, **kw)
     if typ == "lp":
-        w["zmL"], w["zm0L"] = _zmiany(w["L"], dec)
-        w["zmP"], w["zm0P"] = _zmiany(w["P"], dec)
+        w["zmL"], w["zm0L"] = _zmiany(w["L"], dec, te_same)
+        w["zmP"], w["zm0P"] = _zmiany(w["P"], dec, te_same)
         w["as"] = {d: _fl(_asy(w["L"][d], w["P"][d])) for d in w["L"]}
     elif typ != "asym":
         w["zm"], w["zm0"] = _zmiany(w["v"], dec, te_same)
@@ -544,21 +623,7 @@ def _asym(D: dict, metryka: str) -> dict:
             for d, proby in D.items()}
 
 
-def _tabela(D: dict, kolumny: list, grupy: list) -> dict:
-    """Tabela lewa | prawa dnia, jak w PDF z testami ISO. Grupa = (nazwa, wiersze), wiersz =
-    (jednostka, miejsca, cel, f), a f(noga, dzień) daje po liczbie na kolumnę. Asymetria
-    grupy z jej ostatniego wiersza, który nie jest procentem."""
-    out = []
-    for nazwa, wiersze in grupy:
-        w = [dict(j=j, dec=dec, cel=cel, **{s: {d: [_fl(v) for v in f(s, d)] for d in D} for s in "LP"})
-             for j, dec, cel, f in wiersze]
-        z = [x for x in w if x["j"] != "% Peak Force"][-1]
-        out.append(dict(nazwa=nazwa, w=w, **{"as": {
-            d: [_fl(_asy(l, p)) for l, p in zip(z["L"][d], z["P"][d])] for d in D}}))
-    return dict(kolumny=kolumny, grupy=out)
-
-
-def _test(typ: str, D: dict, pola: tuple, wiersze: list, kafel: list, **kw) -> dict:
+def _test(typ: str, D: dict, pola: tuple, wiersze: list, kafel: list, bez_kolumny: tuple = (), **kw) -> dict:
     nazwa, pl, rodzina, skrot, proba_nazwa = NAZWY[typ]
 
     def pole(q, k):
@@ -568,8 +633,8 @@ def _test(typ: str, D: dict, pola: tuple, wiersze: list, kafel: list, **kw) -> d
     def proba(q):
         p = {"nr": q["nr"], "id": q["id"], "noga": q["noga"],
              "liczona": q["liczona"], "powod": q["powod"],
-             "w": {k: pole(q, k) for k in pola},
-             "a": {m: _fl(v[2]) for m, v in q["lp"].items()} if typ in ("CMJ", "SJ") else {},
+             "w": {k: pole(q, k) for k in (*pola, *bez_kolumny)},
+             "a": {m: _fl(v[2]) for m, v in q["lp"].items()} if typ in (*_JAK_CMJ, "SJ", "DJ") else {},
              "k": q.get("k")}
         if typ == "SLJ":
             p["f"] = {k: _fl(v) for k, v in q["f"].items()}
@@ -608,7 +673,7 @@ def _naj_lp(D: dict, pole: str) -> dict:
 _POLA_SKOKU = ("jh", "rsimod", "ct", "ed", "cmd", "epv", "lot", "conc", "pp")
 
 
-def _cmj(D: dict, dodatkowe: list) -> dict:
+def _cmj(D: dict, dodatkowe: list, typ: str = "CMJ", kg: float | None = None) -> dict:
     asym = dict(_ASYM)
     for m, opis in dodatkowe:
         asym.setdefault(m, opis)          # metryka podana drugi raz nie robi drugiego wiersza
@@ -627,20 +692,52 @@ def _cmj(D: dict, dodatkowe: list) -> dict:
         _w("ed", "Eccentric Duration", "ms", 0, "strategia", 0, "średnia dnia",
            "od startu ruchu do najniższego momentu", v=_dzien(D, _sr, "ed")),
     ] + [_w_asym(m, _asym(D, m), opis) for m, opis in asym.items()]
+    for x in (q["x"] for proby in D.values() for q in proby):
+        x["cikg"] = x["ci"] / x["mc"] if x["ci"] is not None and x["mc"] else None
+        x["fzvn"] = None if None in (x["fzvL"], x["fzvP"]) else x["fzvL"] + x["fzvP"]
+
+    def na_kg(id_, nazwa, j, dec, n, jn="N"):
+        """Najlepszy wynik dnia na kg, a obok ten sam skok bez dzielenia przez masę."""
+        naj = {d: max((q["x"] for q in proby if q["liczona"] and q["x"][id_] is not None),
+                      key=lambda x: x[id_], default={}) for d, proby in D.items()}
+        return _w(id_, nazwa, j, dec, "wynik", 1, "najlepszy wynik dnia", jn=jn,
+                  v={d: _fl(x.get(id_)) for d, x in naj.items()},
+                  n={d: _fl(x.get(n)) for d, x in naj.items()})
+
+    # zestaw i kolejność: Filip 2026-12-25; masę ciała dokłada na początek `zbuduj`
     wiecej = [
-        _w("conc", "Concentric Duration", "ms", 0, "strategia", 0, "średnia dnia",
-           v=_dzien(D, _sr, "conc")),
         _w("pp", "Peak Power / BM", "W/kg", 1, "wynik", 1, "najlepszy wynik dnia",
            v=_dzien(D, _max, "pp")),
-        _w("cmf", "Concentric Mean Force", "× masa ciała", 2, "wynik", 1, "najlepszy wynik dnia",
-           v=_dzien(D, _max, "cmf")),
-        _w("fzvkg", "Force at Zero Velocity", "N/kg", 1, "wynik", 1, "najlepszy wynik dnia",
-           v=_dzien(D, _max, "fzvkg")),
+        na_kg("cikg", "Concentric Impulse", "N·s/kg", 2, "ci", "N·s"),
+        na_kg("fzvkg", "Force at Zero Velocity", "N/kg", 1, "fzvn"),
+        na_kg("epfkg", "Eccentric Peak Force", "N/kg", 1, "epf"),
         _w("rfdkg", "Eccentric Deceleration RFD", "N/s/kg", 0, "wynik", 1, "najlepszy wynik dnia",
            v=_dzien(D, _max, "rfdkg")),
-    ] + [_w_asym(m, _asym(D, m)) for m in _CMJ_ASYM2 if m not in asym]
-    return _test("CMJ", D, _POLA_SKOKU, wiersze, ["jh", "rsimod"], wiecej=wiecej,
+        *(w for w in wiersze if w["id"] in ("ct", "ed")),
+        _w("conc", "Concentric Duration", "ms", 0, "strategia", 0, "średnia dnia",
+           v=_dzien(D, _sr, "conc")),
+    ]
+    if typ in _LOADED:
+        return _z_obciazeniem(typ, D, kg, wiersze, wiecej)
+    # Abalakov: na kafelku sama wysokość (Filip 2026-12-02)
+    return _test(typ, D, _POLA_SKOKU, wiersze, ["jh"] if typ == "ABCMJ" else ["jh", "rsimod"], wiecej=wiecej,
                  naj=_skok_dnia(D))
+
+
+def _z_obciazeniem(typ: str, D: dict, kg: float | None, wiersze: list, wiecej: list) -> dict:
+    """Strona CMJ z jednym ciężarem, bez wartości na kg: VALD dzieli raz przez masę ciała, a raz przez masę ze sztangą."""
+    wiecej = [_w("ppn", "Peak Power", "W", 0, "wynik", 1, "najlepszy wynik dnia", v=_dzien(D, _max, "ppn"))] + [
+        w for w in wiecej if w["id"] in ("ct", "ed", "conc")]
+    # SJ nie ma zejścia: VALD wpisuje wtedy zero albo nic
+    wiersze, wiecej = ([w for w in l if (_ok if w["typ"] == "asym" else any)(w["v"].values())] for l in (wiersze, wiecej))
+    pola = [k for k in ("jh", "rsimod", *_POLA_SKOKU[2:-1], "ppn") if any(q["x"][k] for proby in D.values() for q in proby)]
+    t = _test(typ, D, tuple(pola), wiersze, ["jh", "rsimod"], wiecej=wiecej, naj=_skok_dnia(D))
+    if kg:
+        t["nazwa"] = t["skrot"] = f"{t['nazwa']} · {kg:g} kg".replace(".", ",")
+        return t
+    for w in (w for w in wiersze + wiecej if "zm" in w):       # ciężar nie wpisany w VALD: nie wiadomo, czy ten sam
+        w["zm"] = w["zm0"] = dict.fromkeys(D)
+    return {**t, "te_same": lambda a, b: False}
 
 
 def _sj(D: dict, cmj: dict) -> dict:
@@ -701,6 +798,7 @@ def _slj(D: dict, fzv_w_n: dict, lot_cmj: float | None) -> dict:
         # na jednej nodze dłużej w powietrzu niż w najlepszym CMJ osoby = złe nagranie
         if q["liczona"] and None not in (x["lot"], lot_cmj) and x["lot"] > lot_cmj:
             q["liczona"], q["powod"] = False, "błąd rejestracji"
+    D = _liczone_dni(D)
     wiersze = [
         _w("jh", "Wysokość wyskoku", "cm", 1, "lp", 1, "najwyższy skok", **_lp(D, _max, "jh")),
         _w("rsimod", "RSI-mod", "m/s", 2, "lp", 1, "najlepszy wynik", **_lp(D, _max, "rsimod")),
@@ -721,7 +819,7 @@ def _slj(D: dict, fzv_w_n: dict, lot_cmj: float | None) -> dict:
     # w szczycie lądowania druga stopa zwykle też stoi na platformie, a VALD podaje tu sumę obu
     next(w for w in wiersze if w["nazwa"] == _SILY["Landing"][0])["nota"] = "obie platformy"
     # każda lewa z każdą prawą tego dnia, także z próbą nieliczoną — trener wybiera parę sam
-    pary = {d: {f"{l['id']}|{p['id']}": {**{k: _fl(_asy(l["f"][k], p["f"][k])) for k in l["f"]},
+    pary = {d: {f"{l['id']}|{p['id']}": {**{k: _fl(_asy(l["f"][_FAZY_SLJ.get(k, k)], p["f"][_FAZY_SLJ.get(k, k)])) for k in l["f"]},
                                          **{k: _fl(_asy(l["x"][k], p["x"][k])) for k in _POLA_SKOKU}}
                 for l in proby if l["noga"] == "Left" for p in proby if p["noga"] == "Right"}
             for d, proby in D.items()}
@@ -748,7 +846,13 @@ def _serie(D: dict, lot_cmj: float | None) -> None:
         top = sorted(dobre, key=lambda h: -h["rsi"])[:5]
         q["x"].update(rsi=_max([h["rsi"] for h in top]), rsi5=_sr([h["rsi"] for h in top]),
                       ctk=_sr([h["ctk"] for h in top]), jh=_sr([h["jh"] for h in top]),
-                      n=len(dobre), top=[h["i"] for h in top])
+                      n=len(dobre), top=[h["i"] for h in top],
+                      skok1=[_fl(top[0]["ctk"]), _fl(top[0]["jh"])] if top else None)
+
+
+def _skok5(q: dict | None) -> list | None:
+    """Czas kontaktu i wysokość: średnie z tych samych 5 hopów, co średnie RSI."""
+    return [_fl(q["x"]["ctk"]), _fl(q["x"]["jh"])] if q and q["x"]["rsi5"] is not None else None
 
 
 def _najlepsza_seria(proby: list, noga: str) -> dict | None:
@@ -767,13 +871,16 @@ def _hj(D: dict, lot_cmj: float | None) -> dict:
         for q in proby:
             if naj and q["liczona"] and q is not naj:
                 q["liczona"], q["powod"] = False, "słabsza seria"
+    seria = {d: next((q for q in proby if q["liczona"]), None) for d, proby in D.items()}
     wiersze = [
         _w("rsi", "RSI", "", 2, "wynik", 1, "najlepszy skok", v=_dzien(D, _max, "rsi"),
-           strefy="rsi"),
-        _w("ctk", "Czas kontaktu", "ms", 0, "strategia", 0, "średnia z 5 najlepszych",
-           v=_dzien(D, _max, "ctk")),
+           strefy="rsi", skok={d: q and q["x"]["skok1"] for d, q in seria.items()}),   # kontakt i wysokość tych skoków
+        _w("rsi5", "RSI", "", 2, "wynik", 1, "średnia z 5 najlepszych", v=_dzien(D, _max, "rsi5"),
+           skok={d: _skok5(q) for d, q in seria.items()}),
         _w("jh", "Wysokość wyskoku", "cm", 1, "wynik", 1, "średnia z 5 najlepszych",
            v=_dzien(D, _max, "jh")),
+        _w("ctk", "Czas kontaktu", "ms", 0, "strategia", 0, "średnia z 5 najlepszych",
+           v=_dzien(D, _max, "ctk")),
         _w_asym("Peak Force", asym, regula="średnia z serii"),
     ]
     return _test("HJ", D, _POLA_SERII, wiersze, ["rsi"], naj=_naj(D, "rsi5"))
@@ -790,7 +897,8 @@ def _slhj(D: dict, lot_cmj: float | None) -> dict:
 
     regula = "średnia z 5 najlepszych skoków"
     wiersze = [
-        _w("rsi", "RSI", "", 2, "lp", 1, regula, **lp("rsi5")),
+        _w("rsi", "RSI", "", 2, "lp", 1, regula, **lp("rsi5"),
+           skok={s: {d: _skok5(q) for d, q in v.items()} for s, v in naj.items()}),
         _w("ctk", "Czas kontaktu", "ms", 0, "lp", 0, regula, **lp("ctk")),
         _w("jh", "Wysokość wyskoku", "cm", 1, "lp", 1, regula, **lp("jh")),
         _w("pf", "Peak Force", "N", 0, "lp", 1, "średnia z prób dnia (po 5 najlepszych)",
@@ -799,8 +907,9 @@ def _slhj(D: dict, lot_cmj: float | None) -> dict:
     return _test("SLHJ", D, _POLA_SERII, wiersze, ["rsi"], naj=_naj_lp(D, "rsi5"))
 
 
-def _dj(D: dict) -> dict:
-    top3, skrzynia = {}, {}
+def _skrzynie(D: dict) -> tuple:
+    """Czas kontaktu w ms, skrzynia dnia [najniższa, najwyższa] i czy dwa dni były z tej samej wysokości."""
+    skrzynia = {}
     for d, proby in D.items():
         for q in proby:
             if q["x"]["ctk"] is not None:
@@ -809,23 +918,54 @@ def _dj(D: dict) -> dict:
                 q["x"]["skrzynia"] = None   # ułamki centymetra = nikt nie podał wysokości
             elif q["x"]["spad"] is not None and abs(q["x"]["skrzynia"] - q["x"]["spad"]) < .01:
                 q["x"]["skrzynia"] = None   # nikt nie wpisał skrzyni: VALD powtarza tu Effective Drop każdej próby
-        liczone = [q["x"] for q in proby if q["liczona"]]
-        top3[d] = sorted((x for x in liczone if x["rsi"] is not None),
-                         key=lambda x: -x["rsi"])[:3]
-        h = _ok(x["skrzynia"] for x in liczone)
+        h = _ok(q["x"]["skrzynia"] for q in proby if q["liczona"])
         skrzynia[d] = [_rnd(min(h), 0), _rnd(max(h), 0)] if h else None
 
     def te_same(a, b):       # rozłączne zakresy skrzyni (25 i 30 cm) to inne warunki
         x, y = skrzynia[a], skrzynia[b]
         return x == y or bool(x and y and x[0] <= y[1] and y[0] <= x[1])
 
+    return skrzynia, te_same
+
+
+def _najszybsze(proby: list, noga: str) -> list:
+    """Pola trzech liczonych prób nogi o najwyższym RSI, od najlepszej."""
+    return sorted((q["x"] for q in proby if q["liczona"] and q["noga"] == noga and q["x"]["rsi"] is not None),
+                  key=lambda x: -x["rsi"])[:3]
+
+
+def _z_trzech(t: list, pole: str):
+    return _fl(_sr([x[pole] for x in t])) if len(t) == 3 else None
+
+
+def _sldj(D: dict) -> dict:
+    """Jak Drop Jump, każda noga osobno (Filip 2026-12-26)."""
+    skrzynia, te_same = _skrzynie(D)
+    top3 = {s: {d: _najszybsze(proby, noga) for d, proby in D.items()} for s, noga in (("L", "Left"), ("P", "Right"))}
+
+    def lp(f):
+        return {s: {d: f(t) for d, t in v.items()} for s, v in top3.items()}
+
+    wiersze = [
+        _w("rsi", "RSI", "", 2, "lp", 1, "najlepsza próba", te_same=te_same, skrzynia=skrzynia, **lp(lambda t: _fl(t[0]["rsi"]) if t else None),
+           skok=lp(lambda t: [_fl(t[0]["ctk"]), _fl(t[0]["jh"])] if t else None)),
+        _w("ctk", "Czas kontaktu", "ms", 0, "lp", 0, "średnia z 3 najlepszych prób", te_same=te_same, **lp(lambda t: _z_trzech(t, "ctk"))),
+        _w("jh", "Wysokość wyskoku", "cm", 1, "lp", 1, "średnia z 3 najlepszych prób", te_same=te_same, **lp(lambda t: _z_trzech(t, "jh"))),
+    ]
+    return _test("SLDJ", D, ("rsi", "ctk", "jh", "skrzynia"), wiersze, ["rsi"], naj=_naj_lp(D, "rsi"), te_same=te_same)
+
+
+def _dj(D: dict) -> dict:
+    skrzynia, te_same = _skrzynie(D)
+    top3 = {d: _najszybsze(proby, "Both") for d, proby in D.items()}
+
     def srednia(pole):
-        return {d: _fl(_sr([x[pole] for x in t])) if len(t) == 3 else None
-                for d, t in top3.items()}
+        return {d: _z_trzech(t, pole) for d, t in top3.items()}
 
     wiersze = [
         _w("rsi", "RSI", "", 2, "wynik", 1, "najlepsza próba", v=_dzien(D, _max, "rsi"),
-           strefy="rsi", skrzynia=skrzynia, te_same=te_same),
+           strefy="rsi", skrzynia=skrzynia, te_same=te_same,
+           skok={d: [_fl(t[0]["ctk"]), _fl(t[0]["jh"])] if t else None for d, t in top3.items()}),
         _w("ctk", "Czas kontaktu", "ms", 0, "strategia", 0, "średnia z 3 najlepszych prób",
            v=srednia("ctk"), te_same=te_same),
         _w("jh", "Wysokość wyskoku", "cm", 1, "wynik", 1, "średnia z 3 najlepszych prób",
@@ -845,10 +985,10 @@ def _najmocniejsze(proby: list, noga: str, ile: int) -> list:
                   key=lambda x: -x["pfn"])[:ile]
 
 
-def _imtp(D: dict) -> dict:
+def _imtp(D: dict, typ: str = "IMTP") -> dict:
     """Peak Force, Force at 100 i 200 ms z jednej próby — tej o najwyższym Peak Force."""
     naj = {d: next(iter(_najmocniejsze(proby, "Both", 1)), None) for d, proby in D.items()}
-    for x in filter(None, naj.values()):
+    for x in (q["x"] for proby in D.values() for q in proby):
         ciezar = (x["bw"] or 0) * G
         for k in ("f100", "f200"):
             x["x" + k] = x[k] / ciezar if ciezar and x[k] is not None else None
@@ -858,43 +998,45 @@ def _imtp(D: dict) -> dict:
                   v={d: _fl(x[pole]) if x else None for d, x in naj.items()},
                   n={d: _fl(x[n]) if x else None for d, x in naj.items()})
 
+    def w_n(id_, nazwa, pole):
+        return _w(id_, nazwa, "N", 0, "wynik", 1, "najlepsza próba",
+                  v={d: _fl(x[pole]) if x else None for d, x in naj.items()})
+
+    def noga(i):      # siła lewej i prawej w N: średnia z tych samych prób, z których jest asymetria
+        m = "Peak Vertical Force"
+        return {d: _fl(_sr([q["lp"][m][i] for q in proby
+                            if q["liczona"] and m in q["lp"] and min(q["lp"][m][:2]) > 0]))
+                for d, proby in D.items()}
+
     wiersze = [
         z_najlepszej("pfbw", "Peak Force", "pfbw", "pfn"),
         z_najlepszej("f100", "Force at 100 ms", "xf100", "f100"),
         z_najlepszej("f200", "Force at 200 ms", "xf200", "f200"),
-        _w_asym("Peak Force", _asym(D, "Peak Vertical Force")),
+        dict(_w_asym("Peak Force", _asym(D, "Peak Vertical Force")), L=noga(0), P=noga(1)),
     ]
-    return _test("IMTP", D, ("pfn", "pfbw", "f100", "f200"), wiersze, ["pfbw", "a:Peak Force"],
+    przeglad = [w_n("pfn", "Peak Force", "pfn"),
+                _w("pfbw", "Peak Force / BW", "× masa ciała", 2, "wynik", 1, "najlepsza próba", v=wiersze[0]["v"]),
+                w_n("f100", "Force at 100 ms", "f100"), w_n("f200", "Force at 200 ms", "f200")]
+    return _test(typ, D, ("pfn", "pfbw", "f100", "f200"), wiersze, ["pfbw", "a:Peak Force"],
+                 bez_kolumny=("xf100", "xf200"), przeglad=przeglad,
                  wiecej=[_w_asym(nazwa, _asym(D, m)) for nazwa, m in _IMTP_ASYM2.items()],
                  naj=_naj(D, "pfn"))
 
 
-def _slhnti(D: dict) -> dict:
-    """Wszystko z najlepszej próby nogi (najwyższy Peak Force netto), obok średnia
-    z 3 najmocniejszych."""
-    top3 = {(s, d): _najmocniejsze(proby, noga, 3) for d, proby in D.items()
-            for s, noga in (("L", "Left"), ("P", "Right"))}
+def _slhnti(typ: str, D: dict) -> dict:
+    """Wszystko z najlepszej próby nogi (najwyższy Peak Force netto)."""
+    naj = {(s, d): _najmocniejsze(proby, noga, 1) for d, proby in D.items()
+           for s, noga in (("L", "Left"), ("P", "Right"))}
 
-    def dwie(pole):
-        def f(s, d):
-            v = [x[pole] for x in top3[s, d]]
-            return [v[0] if v else None, _sr3(v)]
-        return f
-
-    def lp(pole, i=0):
-        return {s: {d: _fl(dwie(pole)(s, d)[i]) for d in D} for s in "LP"}
+    def lp(pole):
+        return {s: {d: _fl(naj[s, d][0][pole]) if naj[s, d] else None for d in D} for s in "LP"}
 
     wiersze = [
         _w("pfmax", "Peak Force netto", "N", 0, "lp", 1, "najlepsza próba", **lp("pfn")),
-        _w("pfm3", "Peak Force netto", "N", 0, "lp", 1, "średnia z 3 najlepszych prób",
-           **lp("pfn", 1)),
         _w("f100", "Force at 100 ms", "N", 0, "lp", 1, "najlepsza próba", **lp("f100")),
-        _w("f200", "Force at 200 ms", "N", 0, "lp", 1, "najlepsza próba", **lp("f200")),
+        _w("f150", "Force at 150 ms", "N", 0, "lp", 1, "najlepsza próba", **lp("f150")),
     ]
-    t = _test("SLHNTI", D, ("pfn", "f100", "f200"), wiersze, ["pfmax"], naj=_naj_lp(D, "pfn"),
-              tabela=_tabela(D, ["najlepsza", "średnia z 3"], [
-                  (nazwa, [("N", 0, None, dwie(pole))]) for nazwa, pole in
-                  (("Peak Force netto", "pfn"), ("Force at 100 ms", "f100"), ("Force at 200 ms", "f200"))]))
+    t = _test(typ, D, ("pfn", "f100", "f150", "f200"), wiersze, ["pfmax"], naj=_naj_lp(D, "pfn"))
     t["kolumny"][0]["nazwa"] = "Peak Force netto"
     return t
 
@@ -910,7 +1052,7 @@ def _kwadrant(sila: dict, szybkosc) -> dict:
     """Noga → {dzień: [Peak Force × m.c., Force at 100 ms w % Peak Force]}, progi Natery i wniosek."""
     p, stan = {}, {}
     for s in "LP":
-        w = {d: (v, szybkosc(s, d)[0]) for d, v in sila[s].items() if v is not None}
+        w = {d: (v, szybkosc(s, d)) for d, v in sila[s].items() if v is not None}
         p[s] = {d: [x, _fl(y)] for d, (x, y) in w.items() if y is not None}
         stan[s] = {d: deficyt_kolana([v]) for d, v in p[s].items()}
     return dict(KWADRANT, **p, stan=stan) if p["L"] or p["P"] else {}
@@ -928,18 +1070,37 @@ def _poziom_natery(pf, f100, progi: tuple) -> int:
 
 
 def _strefy_natery(plec: str) -> list:
-    a, b, c = (f"{x:g}" for x in NATERA[plec])
-    return [dict(name="Poniżej", label=f"< {a}", color="#ef4444"),
-            dict(name="Level 1", label=f"≥ {a}", color="#f59e0b", plyo=list(PLYO_NATERY[1])),
-            dict(name="Level 2", label=f"≥ {b}", color="#22c55e", plyo=list(PLYO_NATERY[2])),
-            dict(name="Level 3", label=f"Force at 100 ms ≥ {c}", color="#06b6d4", plyo=list(PLYO_NATERY[3]))]
+    a, b, c = NATERA[plec]
+    return [dict(name="Poniżej", label=f"< {a:g}", color="#ef4444"),
+            dict(name="Level 1", label=f"≥ {a:g}", prog=a, color="#f59e0b", plyo=list(PLYO_NATERY[1])),
+            dict(name="Level 2", label=f"≥ {b:g}", prog=b, color="#22c55e", plyo=list(PLYO_NATERY[2])),
+            dict(name="Level 3", label=f"Force at 100 ms ≥ {c:g}", prog=c, color="#06b6d4", plyo=list(PLYO_NATERY[3]))]
+
+
+def _linie(strefy: list) -> list:
+    """Progi rysowane na słupkach: każda linia ma nazwę (n) i kolor (k) strefy z tabeli testu, która się na niej
+    zaczyna (Filip 2026-12-26). od: wynik, od którego próg jest osiągnięty; przy „> 1,85” sam próg jeszcze nie."""
+    return [dict(v=z["prog"], od=z.get("lo", z["prog"]), n=z["name"], k=z["color"]) for z in strefy]
+
+
+def podpisy_progow(w: dict, nazwy: bool = True) -> list:
+    """Progi wiersza z gotowym podpisem (t) dla karty podopiecznego i linku: „Good 1,85”, „Level 1 ≥ 3×”;
+    bez nazw stref „cel 3×”."""
+    x = "×" if "masa ciała" in w["j"] else ""
+    out = []
+    for c in w.get("cele") or ([{"v": w["cel"], "od": w["cel"]}] if w.get("cel") else []):
+        n = c.get("n") if nazwy else None
+        ile = f"{c['v']:.{w['dec']}f}" if n and not x else f"{c['v']:g}{x}"
+        out.append({**c, "t": f"{n or 'cel'}{' ≥' if n and x else ''} {ile}".replace(".", ",")})
+    return out
 
 
 def _iso(typ: str, D: dict, plec: str | None = None) -> dict:
     """RSAIP / RSKIP: na nogę maksimum każdej wielkości z 4 prób o najwyższym
-    Peak Force i średnia z 3 najwyższych; siła w 100 i 150 ms w × masy ciała z testu
-    i w % najwyższego Peak Force nogi. Cel w RSAIP zależy od płci (Natera)."""
+    Peak Force; siła w 100 i 150 ms w × masy ciała z testu. Cel w RSAIP zależy od płci
+    (Natera)."""
     natera = NATERA.get(plec) if typ == "RSAIP" else None
+    poziomy = _strefy_natery(plec) if natera else []
     cel, cel100 = (natera[0], natera[2]) if natera else (_CEL.get(typ), None if typ == "RSAIP" else _CEL["f100"])
     top4 = {}
     for d, proby in D.items():
@@ -957,46 +1118,36 @@ def _iso(typ: str, D: dict, plec: str | None = None) -> dict:
     def lp(pole):
         return {s: {d: _fl(_max([x[pole] for x in top4[s, d]])) for d in D} for s in "LP"}
 
-    def dwie(pole, procent=False):
-        def f(s, d):
-            v = [x[pole] for x in top4[s, d]]
-            sto = _max([x["pfn"] for x in top4[s, d]]) if procent else 100
-            return [y / sto * 100 if y is not None and sto else None for y in (_max(v), _sr3(v))]
-        return f
+    def udzial(s, d):                           # siła w 100 ms w % Peak Force nogi
+        f, sto = (_max([x[k] for x in top4[s, d]]) for k in ("f100", "pfn"))
+        return f / sto * 100 if f is not None and sto else None
 
-    MC, PF = "× masa ciała", "% Peak Force"
-    tabela = _tabela(D, ["maksimum", "średnia z 3"], [
-        ("Peak Force", [("N", 0, None, dwie("pfn")), (MC, 2, cel, dwie("pfbw"))]),
-        ("Force at 100 ms", [("N", 0, None, dwie("f100")), (MC, 2, cel100, dwie("xf100")),
-                             (PF, 0, None, dwie("f100", True))]),
-        ("Force at 150 ms", [("N", 0, None, dwie("f150")), (PF, 0, None, dwie("f150", True))]),
-    ])
     wiersze = [
         _w("pfbw", "Peak Force", "× masa ciała", 2, "lp", 1, "maks.",
-           cel=cel, n=lp("pfn"), **lp("pfbw")),
+           cel=cel, n=lp("pfn"), **({"cele": _linie(poziomy[1:3])} if natera else {}), **lp("pfbw")),
         _w("f100", "Force at 100 ms", "× masa ciała", 2, "lp", 1, "maks.",
-           cel=cel100, n=lp("f100"), **lp("xf100")),
+           cel=cel100, n=lp("f100"), **({"cele": _linie(poziomy[3:])} if natera else {}), **lp("xf100")),
         _w("f150", "Force at 150 ms", "× masa ciała", 2, "lp", 1, "maks.",
            n=lp("f150"), **lp("xf150")),
     ]
     if natera:                                  # poziom nogi; osoby: słabszej z nóg
-        sila, szybkosc, nazwy = wiersze[0], wiersze[1], [z["name"] for z in _strefy_natery(plec)]
+        sila, szybkosc, nazwy = wiersze[0], wiersze[1], [z["name"] for z in poziomy]
         nogi = {s: {d: _poziom_natery(sila[s][d], szybkosc[s][d], natera) for d in D if sila[s][d] is not None} for s in "LP"}
         sila.update(poziom={d: min(n[d] for n in nogi.values() if d in n) for d in D if any(d in n for n in nogi.values())},
                     **{"strefa" + s: {d: nazwy[p] for d, p in n.items()} for s, n in nogi.items()})
-    kw = _kwadrant(wiersze[0], dwie("f100", True)) if typ == "RSKIP" and plec == "M" else {}
-    return _test(typ, D, ("pfn", "pfbw", "f100", "f150"), wiersze, ["pfbw"],
-                 naj=_naj_lp(D, "pfbw"), tabela=tabela, **({"kwadrant": kw} if kw else {}))
+    kw = _kwadrant(wiersze[0], udzial) if typ == "RSKIP" and plec == "M" else {}
+    return _test(typ, D, ("pfn", "pfbw", "f100", "f150"), wiersze, ["pfbw"], bez_kolumny=("xf100", "xf150"),
+                 naj=_naj_lp(D, "pfbw"), **({"kwadrant": kw} if kw else {}))
 
 
 def _strefy_ash(typ: str) -> list:
     e, g, p = _ASH[typ]
     t = lambda x: f"{x:.2f}"
-    return [dict(name=n, label=l, lo=lo, hi=hi, color=k) for n, l, lo, hi, k in (
-        ("Excellent", f"> {t(e)}", e + 0.005, None, "#06b6d4"),
-        ("Good", f"> {t(g)}", g + 0.005, e + 0.005, "#22c55e"),
-        ("Average", f"{t(p)} – {t(g)}", p, g + 0.005, "#f59e0b"),
-        ("Poor", f"< {t(p)}", None, p, "#ef4444"))]
+    return [dict(name=n, label=l, prog=x, lo=lo, hi=hi, color=k) for n, l, x, lo, hi, k in (
+        ("Excellent", f"> {t(e)}", e, e + 0.005, None, "#06b6d4"),
+        ("Good", f"> {t(g)}", g, g + 0.005, e + 0.005, "#22c55e"),
+        ("Average", f"{t(p)} – {t(g)}", p, p, g + 0.005, "#f59e0b"),
+        ("Poor", f"< {t(p)}", None, None, p, "#ef4444"))]
 
 
 def _ash(typ: str, D: dict, masy: dict) -> dict:
@@ -1018,7 +1169,7 @@ def _ash(typ: str, D: dict, masy: dict) -> dict:
         return lambda proby: proby[0][k] if proby else None
 
     sila = _w("pfkg", "Peak Force", "N/kg", 2, "lp", 1, "najlepsza próba",
-              strefy=typ, n=lp(pole("pfn")), **lp(pole("pfkg")))
+              strefy=typ, cele=_linie(_strefy_ash(typ)[2::-1]), n=lp(pole("pfn")), **lp(pole("pfkg")))
     wiersze = [
         sila,
         _w("rfd100", "RFD 100 ms", "N/s", 0, "lp", 1, "najwyższe z prób o sile ≥ 93 % najlepszej",
@@ -1051,6 +1202,50 @@ def _sqt(D: dict) -> dict:
     return _test("SQT", D, (), wiersze, [wiersze[0]["id"]])
 
 
+# rzadkie testy bez własnych reguł: co jest wynikiem dnia, metryki z domyślnej tabeli VALD (pole, kierunek), kafelek
+_INNE = {
+    "PPU": ("najlepszy wynik dnia", (("puh", 1), ("tpf", 1)), ["puh", "tpf"]),
+    "LAH": ("średnia dnia", (("tts", 0), ("pdl", 0)), ["tts", "pdl"]),
+    "SLSQT": ("średnia z powtórzeń dnia", (("gl", 0), ("epv", 0), ("cpv", 0), ("ei", 0), ("ci", 0)), ["gl", "epv"]),
+    "SLSB": ("średnia dnia", (("cop", 0), ("ml", 0), ("ap", 0), ("vel", 0)), ["cop", "vel"]),
+    "SEICR": ("najlepsza próba", (("pfn", 1), ("f100", 1), ("rfd100", 1)), ["pfn", "f100"]),
+    "SLSEICR": ("najlepsza próba", (("pfn", 1), ("f100", 1), ("rfd100", 1)), ["pfn", "f100"]),
+}
+
+_INNE["SLSBZ"] = _INNE["SLSB"]
+
+
+def _inny(typ: str, D: dict) -> dict:
+    regula, pola, kafel = _INNE[typ]
+    lp, f = NAZWY[typ][2].endswith("_lp"), _max if typ == "PPU" else _sr
+
+    def zrodlo(proby, noga):         # wartości, z których jest wynik dnia
+        if typ in _SILOWE:
+            return _najmocniejsze(proby, noga, 1)
+        q = [q for q in proby if q["liczona"] and q["noga"] == noga]
+        return [p["x"] for q in q for p in q["powt"]]
+
+    if "epv" in KOLUMNY[typ]:        # w VALD z minusem, bo ruch idzie w dół
+        for x in (p["x"] for proby in D.values() for q in proby for p in q["powt"]):
+            x["epv"] = None if x["epv"] is None else abs(x["epv"])
+
+    def dni(pole, noga="Both"):
+        return {d: _fl(f([x[pole] for x in zrodlo(proby, noga)])) for d, proby in D.items()}
+
+    wiersze = [_w(k, *KOL_OPIS[k], "lp" if lp else "wynik" if kier else "strategia", kier, regula,
+                  **({"L": dni(k, "Left"), "P": dni(k, "Right")} if lp else {"v": dni(k)})) for k, kier in pola]
+    if typ in ("SLSB", "SLSBZ"):     # progi asymetrii są dla sił i impulsów; dla wychyleń nie ma źródła, więc bez kolorów
+        for w in wiersze:
+            w["bez_stref"] = True
+    wiersze += [_w_asym(m, _asym(D, m)) for m in DWIE_PLATFORMY.get(typ, [])]
+    for q in (q for proby in D.values() for q in proby):       # seria przysiadów: na liście średnia z jej powtórzeń
+        x = [p["x"] for p in q["powt"]]
+        q["x"] = {**q["x"], **{k: _sr([p[k] for p in x]) for k, _ in pola}, "top": [p["i"] for p in x]}
+    glowne = pola[0][0]
+    naj = {} if regula.startswith("średnia") else _naj_lp(D, glowne) if lp else _naj(D, glowne)
+    return _test(typ, D, tuple(k for k, _ in pola), wiersze, kafel, naj=naj)
+
+
 def _dsi(cmj: dict, imtp: dict) -> dict:
     """Dynamic Strength Index w dniach IMTP: najwyższy Concentric Peak Force z CMJ ÷ najwyższy
     Peak Force z IMTP, oba w N. CMJ z tego samego dnia, a gdy go nie ma — z dnia najbliższego
@@ -1067,12 +1262,15 @@ def _dsi(cmj: dict, imtp: dict) -> dict:
 
 # ── „Wybierz metrykę”: każda metryka VALD testu w czasie (Filip 2026-12-25) ───
 # metryki, z których liczy się najlepsza próba dnia, tak samo jak w wierszach panelu; reszta to średnia
+# (spacja na końcu: „Concentric Impulse”, ale nie „Concentric Impulse-100ms”)
 _NAJLEPSZE = {
-    "CMJ": ("Jump Height (", "RSI-modified", "Peak Power", "Concentric Mean Force", "Force at Zero Velocity",
-            "Eccentric Deceleration RFD"),
+    "CMJ": ("Jump Height (", "RSI-modified", "Peak Power", "Concentric Impulse ", "Concentric Mean Force", "Force at Zero Velocity",
+            "Eccentric Peak Force", "Eccentric Deceleration RFD"),
     "SLJ": ("Jump Height (", "RSI-modified", "Peak Power"),
-    "DJ": ("RSI (",), "HJ": ("RSI (",),
+    "DJ": ("RSI (",), "SLDJ": ("RSI (",), "HJ": ("RSI (",),
+    "PPU": ("Push Up Height", "Takeoff Peak Force"),
 }
+_NAJLEPSZE.update({typ: _NAJLEPSZE["CMJ"] for typ in ("ABCMJ", *_LOADED)})
 # test → (reguła zwykła, reguła najlepszej wartości)
 _REGULY = {
     "CMJ": ("średnia dnia", "najlepszy wynik dnia"),
@@ -1083,28 +1281,33 @@ _REGULY = {
     "SLHJ": ("średnia z 5 najlepszych skoków", ""),
     "IMTP": ("najlepsza próba", ""),
     "SLHNTI": ("najlepsza próba", ""),
+    "SLHNNI": ("najlepsza próba", ""),
     "RSAIP": ("najmocniejsza próba", "maks. z 4 najmocniejszych prób"),
     "RSKIP": ("najmocniejsza próba", "maks. z 4 najmocniejszych prób"),
     **{typ: ("najmocniejsza próba", "najwyższe z prób o sile ≥ 93 % najlepszej") for typ in _ASH},
     "SQT": ("średnia z powtórzeń dnia", ""),
+    **{typ: (regula, "") for typ, (regula, _, _) in _INNE.items()},
+    "PPU": ("średnia dnia", "najlepszy wynik dnia"),
 }
+_REGULY.update({typ: _REGULY["CMJ"] for typ in ("ABCMJ", *_LOADED)})
+_REGULY["SLDJ"], _REGULY["ISOSQT"] = _REGULY["DJ"], _REGULY["IMTP"]
 
 
 def _z_dnia(typ: str, proby: list, noga: str, naj) -> tuple[list, list, list]:
     """Numery wierszy, z których powstaje wynik dnia: (zwykły, najlepsza wartość, cała seria hopów)."""
     q = [q for q in proby if q["liczona"] and q["noga"] == noga]
     x = [w["x"] for w in q]
-    if typ in ("CMJ", "SLJ"):
+    if typ in (*_JAK_CMJ, "SLJ", "PPU"):
         return [w["i"] for w in x], [w["i"] for w in x], []
     if typ == "SJ":
         return [w["x"]["i"] for w in q if w["id"] == naj], [], []
     if typ in ("HJ", "SLHJ"):
         s = _najlepsza_seria(proby, noga)
         return (s["x"]["top"], s["x"]["top"], [] if s["x"].get("zlaczone") else [s["x"]["i"]]) if s else ([], [], [])
-    if typ == "DJ":
+    if typ in _DJ:
         x = sorted((w for w in x if w["rsi"] is not None), key=lambda w: -w["rsi"])
         return [w["i"] for w in x[:3]] if len(x) > 2 else [], [w["i"] for w in x], []
-    if typ == "SQT":
+    if typ in ("SQT", "SLSQT", "LAH", "SLSB", "SLSBZ"):
         return [i for w in x for i in w.get("top", [])], [], []
     pole = "pfbw" if typ in ("RSAIP", "RSKIP") else "pfn"
     x = sorted((w for w in x if w[pole] is not None), key=lambda w: -w[pole])
@@ -1133,10 +1336,11 @@ def _katalog(typ: str, t: pd.DataFrame, D: dict, test: dict, masy: dict) -> list
                 for q in (q for proby in D.values() for q in proby if "f" in q):
                     x[q["x"]["i"]] = np.nan if q["f"]["FZV"] is None else q["f"]["FZV"]
             elif nazwa == "Force at Zero Velocity / BM":
-                x = np.where(x > 100, np.nan, x)      # patrz _slj
+                x = np.where(x > 100, np.nan, x) if kg is None else (      # patrz _slj; z obciążeniem: na kg ciała
+                    kol(nazwa[:-5] + " (L)") + kol(nazwa[:-5] + " (R)")) / kg
             elif nazwa == "Landing Stiffness":        # ≤ 0 = nieudany pomiar
                 x, l = np.where(x > 0, x, np.nan), np.where((l > 0) & (p > 0), l, np.nan)
-            elif nazwa == "Contact Time" and typ == "DJ":
+            elif nazwa == "Contact Time" and typ in _DJ:
                 x = x * 1000                          # s → ms
             elif kg is not None and nazwa.endswith((" / BM", " / BW")):     # VALD dzieli przez to, co leży na platformie
                 x = kol(nazwa[:-5]) / (kg if nazwa.endswith(" / BM") else kg * G)
@@ -1160,7 +1364,7 @@ def _katalog(typ: str, t: pd.DataFrame, D: dict, test: dict, masy: dict) -> list
         seria |= ~np.isfinite(X[~kolejny]).any(axis=0)
     sila_serii = np.array([p[0] == "Mean Peak Force" for p in poz])
     naj = np.array([bool(_REGULY[typ][1]) and p[4] != "Landing" and (
-        p[3] == 1 if typ not in _NAJLEPSZE else p[0].startswith(_NAJLEPSZE[typ])) for p in poz])
+        p[3] == 1 if typ not in _NAJLEPSZE else (p[0] + " ").startswith(_NAJLEPSZE[typ])) for p in poz])
 
     def srednia(x):
         n = np.isfinite(x).sum(axis=0)
@@ -1192,7 +1396,8 @@ def _katalog(typ: str, t: pd.DataFrame, D: dict, test: dict, masy: dict) -> list
 
     W = {s: np.array([wynik(d, noga) for d in dni]) for s, noga in
          ((("L", "Left"), ("P", "Right")) if lp else (("v", "Both"),))}
-    AS = None if lp else np.array([asymetria(d) for d in dni])
+    # Seated Calf ISO stoi na jednej platformie: VALD wpisuje obu nogom po połowie, więc asymetrii nie ma
+    AS = None if lp else np.array([asymetria(d) for d in dni]) if typ != "SEICR" else np.full((len(dni), len(poz)), np.nan)
 
     def lista(x):
         return [_fl(float(y)) if y is not None and math.isfinite(y) else None for y in x]
@@ -1222,8 +1427,8 @@ def _katalog(typ: str, t: pd.DataFrame, D: dict, test: dict, masy: dict) -> list
 
 # ── kontrakt ──────────────────────────────────────────────────────────────────
 def _policzony(t: dict) -> bool:
-    """Test ma choć jeden wynik — albo nie ma go tylko dlatego, że próby odrzucił
-    trener (zostaje, żeby decyzję dało się cofnąć)."""
+    """Test ma choć jeden wynik — albo ma liczone próby obok odrzuconych, a wyników nie da się
+    policzyć (ASH bez masy ciała)."""
     return (any(v is not None for w in t["wiersze"] for s in ("v", "L", "P")
                 for v in (w.get(s) or {}).values())
             or any(q["powod"] for proby in t["proby"].values() for q in proby))
@@ -1282,24 +1487,28 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
     df = df[df["Test Type"].isin(KOLUMNY) & ~_pominiete(df, wpis)]
     P = {typ: _proby(df, typ, wpis) for typ in KOLUMNY}
     for typ in _SILOWE:
-        _bez_build_up(P[typ])
+        _bez_build_up(P[typ], 3 if typ in ("SLHNTI", "SLHNNI") else 1)
     for typ, pole in _ROZGRZEWKA.items():
         _rozgrzewka(P[typ], pole)
+    P = {typ: _liczone_dni(D) for typ, D in P.items()}
 
-    skoki = [q for typ in ("CMJ", "SJ", "SLJ") for proby in P[typ].values() for q in proby]
-    magazyn, odciski = _przebiegi(
-        df.loc[df["Test Type"].isin(["CMJ", "SJ", "SLJ"]), "TestId"].unique())
-    krzywe = {}
-    for q in skoki:
+    magazyn, odciski = _przebiegi(df.loc[df["Test Type"].isin(Z_KRZYWA + ISO), "TestId"].unique())
+    krzywe, z_vald = {}, df.drop_duplicates("TrialId").set_index("TrialId")
+    for typ, q in ((typ, q) for typ in Z_KRZYWA + ISO for proby in P[typ].values() for q in proby):
         w = magazyn.get(q["tid"], {})
-        q["x"]["dip"] = w.get("dip")
+        if typ in Z_KRZYWA:
+            q["x"]["dip"] = w.get("dip")
         if not w:
             continue
         q["k"] = "k_" + q["id"]
-        krzywe[q["k"]] = {**{k: v for k, v in w.items() if k != "dip"},
-                          "masa": _fl(q["x"]["mc"], 2)}
+        krzywe[q["k"]] = {k: v for k, v in w.items() if k != "dip"}
+        if typ in Z_KRZYWA:
+            krzywe[q["k"]]["masa"] = _fl(q["x"].get("mc"), 2)
+        if zle := rozjazdy(w, z_vald.loc[q["tid"]], typ):   # przy próbie stanie „!”
+            krzywe[q["k"]].update(zgodna=False, rozjazd=zle)
         if "S" not in w:
-            lp = {f: q["lp"][m] for f, m in _FAZY.items() if m in q["lp"]}
+            fazy = {**_FAZY, "Contact": "Peak Drop Landing Force"} if typ == "DJ" else _FAZY
+            lp = {f: q["lp"][m] for f, m in fazy.items() if m in q["lp"]}
             krzywe[q["k"]]["pct"] = {f: _fl(v[2]) for f, v in lp.items()}
             krzywe[q["k"]]["lp"] = {f: [_fl(v[0]), _fl(v[1])] for f, v in lp.items()}
 
@@ -1314,6 +1523,10 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
         masy = masa_ciala(typ)
         return {**_ash(typ, P[typ], masy), "masa": {d: masy.get(d) for d in P[typ]}}
 
+    for typ in (*_LOADED, "DJ"):
+        for d, q in ((d, q) for d, proby in P[typ].items() for q in proby if q.get("k")):
+            krzywe[q["k"]]["masa"] = masa_ciala(typ).get(d)
+
     lot_cmj = _max([q["x"]["lot"] for proby in P["CMJ"].values() for q in proby if q["liczona"]])
     testy = {
         "CMJ": _cmj(P["CMJ"], wpis.get("cmj_asym") or []),
@@ -1322,16 +1535,26 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
         "HJ": _hj(P["HJ"], lot_cmj),
         "SLHJ": _slhj(P["SLHJ"], lot_cmj),
         "DJ": _dj(P["DJ"]),
+        "SLDJ": _sldj(P["SLDJ"]),
         "IMTP": _imtp(P["IMTP"]),
-        "SLHNTI": _slhnti(P["SLHNTI"]),
+        "ISOSQT": _imtp(P["ISOSQT"], "ISOSQT"),
+        **{typ: _slhnti(typ, P[typ]) for typ in ("SLHNTI", "SLHNNI")},
         "RSAIP": _iso("RSAIP", P["RSAIP"], plec),
         "RSKIP": _iso("RSKIP", P["RSKIP"], plec),
         **{typ: ash(typ) for typ in _ASH},
         "SQT": _sqt(P["SQT"]),
+        "ABCMJ": _cmj(P["ABCMJ"], [], "ABCMJ"),
+        **{typ: _inny(typ, P[typ]) for typ in _INNE},
     }
-    testy = {typ: t for typ, t in testy.items() if _policzony(t)}
-    for typ, t in testy.items():
-        t["katalog"] = _katalog(typ, df[df["Test Type"] == typ], P[typ], t, masa_ciala(typ))
+    typy = {typ: typ for typ in testy}                # klucz testu na stronie → typ w VALD
+    for typ in _LOADED:                               # każdy ciężar to osobny test: 25 i 50 kg nie wchodzą do jednej średniej
+        for kg in sorted({q["x"]["kg"] or 0 for proby in P[typ].values() for q in proby}):
+            k = typ + (f"{kg:g}" if kg else "")
+            P[k] = _liczone_dni({d: [q for q in proby if (q["x"]["kg"] or 0) == kg] for d, proby in P[typ].items()})
+            testy[k], typy[k] = _cmj(P[k], [], typ, kg), typ
+    testy = {k: t for k, t in testy.items() if _policzony(t)}
+    for k, t in testy.items():
+        t["katalog"] = _katalog(typy[k], df[df["Test Type"] == typy[k]], P[k], t, masa_ciala(k))
     strefy = {"rsi": copy.deepcopy(strefy_rsi), "eur": copy.deepcopy(strefy_eur),
               "dsi": copy.deepcopy(strefy_dsi or []), "asym": copy.deepcopy(_STREFY_ASYM), "dip": _DIP_MAX}
     if any(typ in testy for typ in _ASH):
@@ -1350,14 +1573,7 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
         elif "strefy" in w:
             w["strefa"] = {d: _strefa(x, strefy[w["strefy"]], w["dec"]) for d, x in w["v"].items()}
 
-    # najpierw testy z najświeższego dnia, w kolejności wykonania; potem starsze
-    start = df.groupby(["Test Type", "_dzien"])["_start"].min()
-    kolejnosc = sorted(testy, key=lambda t: start[t, testy[t]["dni"][-1]])
-    kolejnosc.sort(key=lambda t: testy[t]["dni"][-1], reverse=True)
-    litery = [t for t in _ASH if t in testy]          # ASH: I, Y, T obok siebie
-    if litery:
-        i = min(map(kolejnosc.index, litery))
-        kolejnosc = kolejnosc[:i] + litery + [t for t in kolejnosc[i:] if t not in litery]
+    kolejnosc = sorted(testy, key=lambda k: _KOLEJNOSC.index(typy[k]))
     dni = [{"d": d, "masa": _masa_dnia(df[df["_dzien"] == d]),
             "testy": [t for t in kolejnosc if d in testy[t]["dni"]]}
            for d in sorted({d for t in testy.values() for d in t["dni"]})]
@@ -1366,15 +1582,23 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
             x["nota"] = notatki[x["d"]]
     ostatni = next((x for x in reversed(dni) if x["masa"]), {})
     _masa_testow(df, testy, dni)
+    if "CMJ" in testy:
+        testy["CMJ"]["wiecej"].insert(0, _w("mc", "Masa ciała", "kg", 1, "strategia", 0, "", v=testy["CMJ"]["masa"]))
 
+    loaded, inne = ([k for k in kolejnosc if typy[k] in typy_f] for typy_f in (_LOADED, _INNE_TESTY))
     dane = {
         "wersja": 1, "zrodlo": "biblioteka apki",
         "osoba": {"nazwa": nazwa, "plec": plec,
                   "masa": {"kg": ostatni.get("masa"), "dzien": ostatni.get("d")}},
         "dni": dni, "kolejnosc": kolejnosc, "testy": testy, "wskazniki": wskazniki,
+        "poza": loaded + inne,                        # testy, których nie ma na Przeglądzie
+        # Loaded Jump otwiera kafle, More tests rozwija listę testów
+        "foldery": [{"id": id_, "nazwa": naz, "testy": t, "lista": id_ == "more"} for id_, naz, t in (
+            ("loaded", "Loaded Jump", loaded), ("more", "More tests", inne)) if t],
         "krzywe": krzywe,
         "strefy": strefy, "kolory": copy.deepcopy(_KOLORY),
-        "ukryte": list(wpis.get("ukryte") or []),
+        "ukryte": list(wpis.get("ukryte") or []) + [
+            k for k in _UKRYTE_OD_RAZU if k[:4] in testy and k not in (wpis.get("pokazane") or [])],
     }
     _KONTRAKTY[nazwa] = {"klucz": klucz, "przebiegi": odciski, "dane": dane}
     return dane
@@ -1471,12 +1695,13 @@ def ustaw_kafel(nazwa: str, kafel: str, ukryty: bool) -> bool:
         stan = _czytaj_osoby()
         klucz = _klucz_osoby(stan, nazwa) or _norm(nazwa)
         wpis = stan["osoby"][klucz] = stan["osoby"].get(klucz) or {}
-        ukryte = wpis.pop("ukryte", [])
-        if ukryty == (kafel in ukryte):
+        pole, na = ("pokazane", not ukryty) if kafel in _UKRYTE_OD_RAZU else ("ukryte", ukryty)
+        lista = wpis.pop(pole, [])
+        if na == (kafel in lista):
             return False
-        ukryte = ukryte + [kafel] if ukryty else [k for k in ukryte if k != kafel]
-        if ukryte:
-            wpis["ukryte"] = ukryte
+        lista = lista + [kafel] if na else [k for k in lista if k != kafel]
+        if lista:
+            wpis[pole] = lista
         _zapisz_osoby(stan)
         return True
 

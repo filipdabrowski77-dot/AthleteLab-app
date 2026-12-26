@@ -38,8 +38,6 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .baner.podgl{background:var(--blok);color:var(--zloto);font-weight:600}
 
 /* ekran główny */
-.data{font-family:var(--waski);font-size:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin:18px 0 0}
-/* wysokość linii 1 i odstęp od daty: kreski nad Ś, Ć wchodziły na datę (Filip 2026-12-24) */
 .hej{font-family:var(--waski);font-size:68px;font-weight:700;line-height:1;letter-spacing:-.005em;text-transform:uppercase;
   margin:14px 0 26px;overflow-wrap:anywhere}
 .k{display:block;width:100%;text-align:left;border:0;border-radius:6px;background:var(--blok);padding:16px 16px 16px;margin:0 0 10px}
@@ -49,7 +47,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .seg{display:flex;gap:7px}
 .sw{display:flex;gap:2px;flex:1;min-width:0}
 .sw i{flex:1;height:8px;background:#2a2d33}
-.sw.teraz i{background:#4d515a}
+.sw.teraz i{background:#2b5aa0}
 .sw i.ok{background:var(--ziel)}
 .kp{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--dim);margin:9px 0 0;font-variant-numeric:tabular-nums}
 .kp b{color:var(--ink);font-weight:700}
@@ -59,10 +57,10 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .dwa{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .dwa.jeden{grid-template-columns:1fr}
 .k.maly{position:relative;display:flex;flex-direction:column;min-height:138px;margin:0;padding:14px 14px 14px}
-.k.maly .gora{display:flex;justify-content:space-between;align-items:flex-start;min-height:40px}
-.k.maly .ile{font-family:var(--waski);font-size:40px;font-weight:700;line-height:.9}
-.k.maly .wykres{width:52px;height:30px;display:block;opacity:.9}
-.k.maly .strz{font-size:20px;color:#5e636d;line-height:1}
+.k.maly .gora{display:flex;justify-content:center;align-items:center;min-height:52px}
+.k.maly .wykres{width:62px;height:36px;display:block;opacity:.9}
+.k.maly .kal{width:36px}
+.k.maly .strz{position:absolute;top:12px;right:14px;font-size:20px;color:#5e636d;line-height:1}
 .k.maly .tyt{font-family:var(--waski);font-size:22px;font-weight:700;line-height:1;letter-spacing:.02em;text-transform:uppercase;margin-top:auto}
 .k.maly .op{font-size:12.5px;color:var(--dim);margin-top:5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 
@@ -86,16 +84,43 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .pwiersz .strz{font-size:20px;color:#5e636d}
 
 /* plan: przyciski z pełną nazwą — Week 1, Week 2 … i Day A, Day B … (Filip 2026-12-24: „zamiast same
-   numerki”); oba rzędy na tej samej siatce 4 kolumn, 5–8 tygodni schodzi do drugiego rzędu */
+   numerki”). Tygodnie to jeden cichy pasek (4 w rzędzie, 5–8 schodzi niżej), dni to duże kafelki na całą
+   szerokość, żeby było widać, co jest czym (Filip 2026-12-25) */
 .wyb{display:grid;gap:6px;margin:0 0 6px}
 .opcje{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .o{position:relative;height:44px;padding:0 2px;border:0;border-radius:6px;background:var(--blok);color:var(--txt);white-space:nowrap;
   font-family:var(--waski);font-size:20px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;font-variant-numeric:tabular-nums}
 .o.akt{background:var(--ink);color:#0f1011}
-.o.ok::after{content:"";position:absolute;left:8px;right:8px;bottom:5px;height:3px;background:var(--ziel)}
 .o.toku::after{content:"";position:absolute;left:8px;right:8px;bottom:5px;height:3px;background:var(--zloto)}
+/* zrobione = zielone z ✓, aktualny tydzień = niebieski, przed tobą = przygaszone; otwarty ma pełny kolor
+   (Filip 2026-12-26) */
+#tyg{gap:5px}
+#tyg .o{font-size:17px;color:var(--dim)}
+#tyg .o.akt{background:#343840;color:var(--ink)}
+#tyg .o.teraz{background:#15243b;color:#8fbcff}
+#tyg .o.teraz.akt{background:#2563c9;color:#fff}
+#tyg .o.potem:not(.akt){background:#141518;color:#686c74}
+#dni{grid-template-columns:repeat(auto-fit,minmax(50px,1fr))}
+#dni .o{height:54px;font-size:22px}
+#dni .o:only-child{background:var(--blok2);color:var(--ink)}
+#tyg .o.ok,#dni .o.ok{background:#12291f;color:#5fd6a4}
+#tyg .o.ok.akt,#dni .o.ok.akt{background:#1c7d56;color:#fff}
+.o.ok::before{content:"✓ "}
 .nietyg{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 2px;padding:6px 6px 6px 12px;border-radius:6px;
   background:#1d1a14;color:var(--zloto);font-size:13.5px;font-weight:600}
+.nietyg.powt{background:var(--blok);color:var(--txt);flex-wrap:wrap}
+.nietyg.powt span{flex:1 1 150px}
+.nietyg.powt b{flex:1 1 100%;font-size:17px;color:var(--ink)}
+.nietyg.powt button{border-color:var(--linia2);color:var(--ink)}
+.nietyg.powt .pw{flex:1 1 calc(50% - 6px);border:0;background:var(--blok2)}
+.nietyg.powt .pw.on{background:#2563c9}
+.nietyg.powt input{flex:1 1 100%;min-width:0;min-height:46px;padding:0 12px;border:1px solid var(--linia2);border-radius:6px;background:var(--tlo);color:var(--ink);font:500 16px 'Archivo',sans-serif}
+.nietyg.powt .tak{background:var(--ink);border-color:var(--ink);color:#0f1011}
+.nietyg.powt .tak:disabled{background:transparent;border-color:var(--linia2);color:var(--dim)}
+.nietyg.powt.pyt{padding:14px 12px 12px;gap:9px}
+.nietyg.powt.pyt span{flex:1 1 100%;font-weight:500;color:var(--dim)}
+.nietyg.powt.pyt button{min-height:46px;font-size:15px}
+.nietyg.powt.pyt .wt,.nietyg.powt.pyt .tak{flex:1 1 0}
 .nietyg button{flex:none;min-height:36px;padding:0 12px;border:1px solid #5b491f;border-radius:6px;background:transparent;color:var(--zloto);font-size:13.5px;font-weight:700}
 #panel{display:block;width:100%;border:0;height:320px;margin-top:8px;background:transparent;color-scheme:dark}
 
@@ -104,6 +129,22 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .tgl{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-bottom:10px;border-bottom:2px solid var(--ink)}
 .tgl b{font-family:var(--waski);font-size:28px;font-weight:700;line-height:1;letter-spacing:.02em;text-transform:uppercase}
 .tgl span{font-size:12.5px;color:var(--dim);text-align:right}
+.ti{flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-10px auto -12px -10px;padding:0;border:0;background:transparent;color:var(--dim)}
+.ti[aria-expanded="true"]{color:var(--ink)}
+.mn .ti{margin:-12px auto -12px -14px}
+.mn .ti svg{width:18px;height:18px}
+.met .topis{padding:8px 0 10px;border-bottom:0}
+.ti svg{width:21px;height:21px;display:block}
+.topis{padding:12px 0;border-bottom:1px solid var(--linia);font-size:15px;line-height:1.5;color:var(--txt)}
+.topis table{width:100%;margin-top:10px;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.topis td{padding:5px 0;border-top:1px solid var(--linia)}
+.topis tr.tu td{font-weight:700;color:var(--ink)}
+.topis p{margin:12px 0 0;padding-top:12px;border-top:1px solid var(--linia)}
+.topis p b{color:var(--ink)}
+.topis td:last-child{text-align:right;color:var(--dim)}
+.topis i{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:2px}
+.topis small{display:block;margin-top:8px;font-size:12px;color:var(--dim)}
+.ws{font:600 11px var(--waski);letter-spacing:.05em;fill:#7d7a73}
 .met{padding:12px 0 12px;border-bottom:1px solid var(--linia)}
 .met:last-child{border-bottom:0}
 .mn{display:flex;justify-content:space-between;gap:10px;font-family:var(--waski);font-size:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
@@ -118,14 +159,26 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .wyk{display:block;width:100%;height:auto;margin-top:12px}
 .wtlo{fill:#1e2126}
 .muw{font-size:12px;color:var(--dim);margin-top:6px}
+.leg3{display:flex;align-items:center;gap:7px;margin-top:10px;font-size:13px;color:var(--dim)}
+.leg3 i{width:9px;height:9px;border-radius:50%;background:var(--ink)}
+.leg3 span{margin-left:auto;white-space:nowrap}
+.leg3 b{font-weight:700;margin-left:8px;color:var(--lewa)} .leg3 b.p{color:var(--prawa)}
+.leg3 .zm{margin-left:5px;font-size:14px}
+.leg3+.wyk{margin-top:8px}
+.prg,.prn{--kp:var(--k,var(--ziel));fill:none;stroke:var(--kp);stroke-width:1.5;stroke-dasharray:5 4}
+.prn{stroke:color-mix(in srgb,var(--kp) 72%,#fff);stroke-width:2;stroke-dasharray:none} .prn.tl{stroke:#0b0d10;stroke-width:3.8;stroke-opacity:.6}
+.wc{font:700 11px 'Archivo',sans-serif;fill:var(--k,var(--ziel))}
+.wn{font:600 11px 'Archivo',sans-serif;fill:var(--ink)}
+.wyk text.hal{paint-order:stroke;stroke:#1e2126;stroke-width:3px;stroke-linejoin:round}
 .stf{display:flex;gap:3px;margin-top:10px}
 .stf span{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:5px;min-height:26px;padding:3px 4px;border-radius:4px;background:#1e2126;
-  font-family:var(--waski);font-size:12.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6f6c66;text-align:center;line-height:1.05}
+  font-family:var(--waski);font-size:12.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:color-mix(in srgb,var(--k) 68%,#1e2126);text-align:center;line-height:1.05}
 .stf span.tu{color:var(--k);background:color-mix(in srgb,var(--k) 16%,#17191c);box-shadow:inset 0 -2px 0 var(--k)}
 .stf b{font-weight:700}
 .stf b.l{color:var(--lewa)} .stf b.p{color:var(--prawa)}
 .wv{font:600 10.5px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums}
 .wv.ost{font-weight:700;font-size:11.5px;fill:#f4f2ed}
+.wsn{font:500 10px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums} .wsn.ost{fill:#b7b3aa}
 .wd{font:500 10px 'Archivo',sans-serif;fill:#8f8b83;font-variant-numeric:tabular-nums}
 .lp{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
 .lp .str{font-family:var(--waski);font-size:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
@@ -134,18 +187,29 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .lp .mv{font-size:40px}
 .lp .zm{display:block;margin-top:3px;font-size:14px}
 
+/* film ćwiczenia: cały ekran, pionowy (shorts) na całą wysokość */
+#film{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;background:var(--tlo);touch-action:none;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.fg{display:flex;align-items:center;gap:8px;min-height:56px;padding:4px 6px 4px 16px}
+.fn{flex:1;min-width:0;font-size:18px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.fx{flex:none;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--txt);font-size:20px}
+.fo{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.fo iframe{display:block;border:0;background:#000;width:100%;max-height:100%;aspect-ratio:16/9}
+.fo.pion iframe{width:auto;max-width:100%;height:100%;aspect-ratio:9/16}
+.fy{display:flex;align-items:center;justify-content:center;min-height:56px;color:var(--lewa);text-decoration:none;font-size:15px;font-weight:700}
+
 .zamek{max-width:420px;margin:80px auto;text-align:center;color:var(--dim)}
 .zamek .ico{font-size:40px}
 .zamek .tyt{font-size:17px;font-weight:700;color:var(--ink);margin:8px 0 4px}
 .laduje{font-size:15px;color:var(--dim);padding:40px 0;text-align:center}
-@media (max-width:340px){.hej{font-size:56px}.o{font-size:18px}.mv{font-size:40px}}
+@media (max-width:340px){.hej{font-size:56px}#dni .o{font-size:20px}.mv{font-size:40px}}
+@media (max-width:400px){.lp .mv small{display:block;margin:4px 0 0}}
 </style>
 </head>
 <body>
 <div id="app">
   <div id="baner" hidden></div>
   <section id="dom" hidden>
-    <div class="data" id="data"></div>
     <h1 class="hej" id="hej"></h1>
     <div id="kafle"></div>
   </section>
@@ -173,6 +237,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       <div id="dni" class="opcje" role="group" aria-label="Dzień treningowy"></div>
     </div>
     <div id="nietyg" class="nietyg" hidden></div>
+    <div id="powt" class="nietyg powt" role="status" hidden></div>
   </section>
   <div id="zamek" class="zamek" hidden></div>
   <div id="laduje" class="laduje" hidden>Wczytuję plan…</div>
@@ -180,6 +245,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
        potrafiła wysłać „componentReady” przed nim i trening się nie rysował -->
   <iframe id="panel" scrolling="no" title="Trening" hidden></iframe>
 </div>
+<div id="film" role="dialog" aria-modal="true" aria-label="Film" hidden></div>
 <script>
 (() => {
   const Q = new URLSearchParams(location.search);
@@ -201,7 +267,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   // "plany" (lista poprzednich), "testy" (Performance tests)
   // d = aktualny plan, stary = poprzedni plan otwarty do obejrzenia (albo null)
   const S = { d: null, stary: null, stare: {}, sid: null, wk: null, widok: "dom", ostatni: null,
-              gotowy: false, wynik: null, offline: false, blad: "", zPamieci: false, tryb: "" };
+              gotowy: false, wynik: null, offline: false, blad: "", zPamieci: false, tryb: "", powt: "", powod: "" };
   const api = (n) => `/api/${n}?plan=${encodeURIComponent(TOKEN)}` + (WS ? `&ws=${encodeURIComponent(WS)}` : "");
   const P = () => S.stary || S.d;          // plan, który jest teraz na ekranie
 
@@ -232,6 +298,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const z = zCw(d);
     return z.length > 0 && z.every((t) => t.done.includes(String(w)));
   }
+  const ktoryRaz = (d, w) => ((d.powtorki || {})[w] || {}).raz || 1;       // 2 = tydzień robiony od nowa
   function pierwszyOtwarty(d) {
     const n = d.plan.tygodnie;
     for (let w = 1; w <= n; w++) if (!tydzienZrobiony(d, w)) return w;
@@ -257,7 +324,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       const z = JSON.parse(localStorage.getItem("aph.zaw.ctx." + (d.kolejka || d.plan.id)) || "null");
       if (PODGLAD || !z || z.plan_id !== d.plan.id || Date.now() - (+z.t || 0) > 12 * 3600 * 1000) return null;
       const wk = parseInt(z.wk, 10), t = d.treningi.find((x) => x.id === z.sess_id);
-      return t && wk >= 1 && wk <= d.plan.tygodnie && !t.done.includes(String(wk)) ? { t, wk } : null;
+      return t && wk >= 1 && wk <= d.plan.tygodnie && !t.done.includes(String(wk)) && (z.raz || 1) === ktoryRaz(d, wk) ? { t, wk } : null;
     } catch (e) { return null; }
   }
   // trening, w którym telefon ma niewysłane wpisy (komponent pamięta ostatni):
@@ -324,7 +391,6 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   window.addEventListener("pageshow", (ev) => { if (ev.persisted) poPowrocie(); });
 
   // ── rysowanie ──
-  const DNI = ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"];
   function odmiana(n, a, b, c) {
     const j = n % 10, d = n % 100;
     return n === 1 ? a : (j >= 2 && j <= 4 && !(d >= 12 && d <= 14)) ? b : c;
@@ -359,7 +425,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       ban.textContent = "Podgląd trenera — tak widzi to zawodnik. Nic się nie zapisuje.";
     } else if (S.stary && S.widok === "plan") {
       ban.hidden = false; ban.className = "baner podgl";
-      ban.textContent = "Poprzedni plan — tylko do obejrzenia.";
+      ban.textContent = "Poprzedni plan – do odczytu";
     }
     if (S.widok === "plany") rysujPlany();
     else if (S.widok === "testy" && d.testy) rysujTesty();
@@ -367,16 +433,18 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     else rysujDom();
     wyslijRender();
   }
+  // „… Week 0” liczy tygodnie od zera (d.plan.od), w danych klucze zostają od 1
+  const nrW = (d, w) => +w - 1 + (d.plan.od ?? 1);
   const tytul = (d, t, wk) => t.tytul || ((d.dane[`${t.id}|${wk}`] || {}).status || {}).tytul || "Day " + t.litera;
   const WYKRES = `<svg class="wykres" viewBox="0 0 52 30" aria-hidden="true"><polyline points="3,25 15,18 25,21 36,10 48,5"`
     + ` fill="none" stroke="#43b987" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
     + `<circle cx="48" cy="5" r="2.8" fill="#43b987"/></svg>`;
+  const KALENDARZ = `<svg class="wykres kal" viewBox="0 0 30 30" fill="none" stroke="#43b987" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"`
+    + ` aria-hidden="true"><rect x="3" y="5.5" width="24" height="21.5" rx="3.5"/><path d="M3 12.5h24M9.5 2.5v5.5M20.5 2.5v5.5M10.5 20l3.2 3 5.8-6"/></svg>`;
   // ekran główny: „Cześć, imię”, kafelek Aktualny plan, Performance tests i Poprzednie plany
   function rysujDom() {
     const d = S.d, n = d.plan.tygodnie, z = zCw(d);
     pokaz("dom"); frame.hidden = true;
-    const dzis = new Date(), dd = (x) => String(x).padStart(2, "0");
-    $("data").textContent = `${DNI[dzis.getDay()]} · ${dd(dzis.getDate())}.${dd(dzis.getMonth() + 1)}`;
     $("hej").innerHTML = d.plan.imie ? `Cześć,<br>${esc(d.plan.imie)}` : "Cześć";
     const wszystkie = z.length * n;
     const zrobione = z.reduce((a, t) => a + t.done.filter((x) => +x >= 1 && +x <= n).length, 0);
@@ -386,8 +454,8 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     for (let w = 1; w <= n; w++) seg += `<span class="sw${w === wk && !koniec ? " teraz" : ""}">`
       + z.map((t) => `<i class="${t.done.includes(String(w)) ? "ok" : ""}"></i>`).join("") + `</span>`;
     let h = `<button type="button" class="k" data-act="plan" id="kafel_plan">`
-      + `<span class="kg"><span class="et">Aktualny plan</span><span class="et">Week ${wk} / ${n}</span></span>`
-      + `<span class="kn">${esc(d.plan.nazwa || "Plan")}</span>`
+      + `<span class="kg"><span class="et">Aktualny plan</span><span class="et">Week ${nrW(d, wk)}${n > 1 ? ` / ${nrW(d, n)}` : ""}</span></span>`
+      + `<span class="kn">${esc(d.plan.nazwa || "Plan").replace(/ (\d[\d.,]*)$/, "\u00a0$1")}</span>`
       + `<span class="seg" role="progressbar" aria-label="Postęp planu" aria-valuemin="0" aria-valuemax="${wszystkie}" aria-valuenow="${zrobione}">${seg}</span>`
       + `<span class="kp"><span>${zrobione} z ${wszystkie} ${odmiana(wszystkie, "treningu", "treningów", "treningów")}</span>`
       + (tok ? `<span>w toku: <b>${esc(tytul(d, tok.t, tok.wk))}</b></span>`
@@ -399,8 +467,8 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       + `<span class="gora">${WYKRES}<span class="strz" aria-hidden="true">›</span></span>`
       + `<span class="tyt">Performance tests</span><span class="op">ostatni test ${esc(dm(t.ostatni))}</span></button>`;
     if (pop.length) male += `<button type="button" class="k maly" data-act="plany" id="kafel_stare">`
-      + `<span class="gora"><span class="ile">${pop.length}</span><span class="strz" aria-hidden="true">›</span></span>`
-      + `<span class="tyt">Poprzednie plany</span><span class="op">ostatni: ${esc(pop[0].nazwa)}</span></button>`;
+      + `<span class="gora">${KALENDARZ}<span class="strz" aria-hidden="true">›</span></span>`
+      + `<span class="tyt">Poprzednie plany</span><span class="op">wykonane plany: ${pop.length}</span></button>`;
     if (male) h += `<div class="dwa${t && pop.length ? "" : " jeden"}">${male}</div>`;
     $("kafle").innerHTML = h;
   }
@@ -424,16 +492,44 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   }
   // mały wykres wyników w czasie (Filip 2026-12-24): kolejne dni testów od lewej,
   // ostatni punkt pełny; tło pola jaśniejsze niż kafelek, żeby punkty się nie zlewały
-  function wykres(serie, dec) {
-    const dni = [...new Set(serie.flatMap((s) => s.pkt.map((p) => p.d)))].sort(), n = dni.length;
-    if (n < 2) return "";
-    const W = 320, H = 118, L = 16, R = 16, T = 24, B = 40;
-    const vs = serie.flatMap((s) => s.pkt.map((p) => p.v));
-    const lo = Math.min(...vs), zak = Math.max(...vs) - lo || 1;
-    const x = (d) => L + (W - L - R) * dni.indexOf(d) / (n - 1);
+  // stref: progi RSI (Filip 2026-12-26: „tylko na wykresie”) — strefy to pasy w tle z nazwą po prawej,
+  // widać wszystkie, więc wystarczy jeden wynik
+  function wykres(serie, dec, stref, inne = []) {
+    const dni = [...new Set([...serie, ...inne].flatMap((s) => s.pkt.map((p) => p.d)))].sort(), n = dni.length;
+    if (n < 2 && !stref) return "";
+    const W = 320, H = stref ? 188 : 118, L = 16, R = stref ? 112 : 16, T = stref ? 0 : 24, B = stref ? 18 : 40;
+    const vs = [...serie, ...inne].flatMap((s) => s.pkt.map((p) => p.v)), prog = (stref || []).slice(1).map((z) => z.od);
+    // cała wysokość to co najmniej 10 % wyniku, jak w panelu trenera: zmiana o 1 % nie wygląda na skok
+    let min = Math.min(...vs), max = Math.max(...vs);
+    if (stref) { const m = (prog[prog.length - 1] - prog[0]) * .35; min = Math.min(min, prog[0]) - m; max = Math.max(max, prog[prog.length - 1]) + m; }
+    const zak = Math.max(max - min, Math.abs(max + min) * .05) || 1;
+    const lo = (min + max - zak) / 2;
+    const x = (d) => n < 2 ? (L + W - R) / 2 : L + (W - L - R) * dni.indexOf(d) / (n - 1);
     const y = (v) => T + (H - T - B) * (1 - (v - lo) / zak);
     let h = `<svg class="wyk" viewBox="0 0 ${W} ${H}" role="img" aria-label="Wyniki w kolejnych testach">`
       + `<rect class="wtlo" x="0" y="0" width="${W}" height="${H - 18}" rx="4"/>`;
+    const tu = stref && serie[0].pkt[serie[0].pkt.length - 1].s;
+    (stref || []).forEach((z, i) => {
+      const g = i < prog.length ? y(prog[i]) : 0, d = i ? y(prog[i - 1]) : H - 18, jest = z.n === tu;
+      h += `<rect x="0" y="${(g + .5).toFixed(1)}" width="${W}" height="${(d - g - 1).toFixed(1)}" fill="${esc(z.k)}" fill-opacity="${jest ? .24 : .09}"/>`
+        + `<text class="ws" x="${W - 10}" y="${((g + d) / 2 + 4).toFixed(1)}" text-anchor="end"${jest ? ` style="fill:${esc(z.k)};font-weight:700"` : ""}>${esc(z.n.toUpperCase())}</text>`;
+    });
+    // przy prawym brzegu tekst idzie w lewo, żeby nie wejść na nazwy stref
+    const tekst = (kl, cx, cy, co) => { const pr = cx > W - R - 26; return `<text class="${kl} hal" x="${(cx + (pr ? 12 : 0)).toFixed(1)}" y="${cy.toFixed(1)}"`
+      + ` text-anchor="${cx < 30 ? "start" : pr ? "end" : "middle"}">${co}</text>`; };
+    const wDniu = (s, d) => s.pkt.find((p) => p.d === d);
+    // drugi test na tym samym wykresie: osobna linia, nazwa nad ostatnią kropką (pod nią, gdy tego dnia
+    // główny test wyszedł wyżej)
+    inne.forEach((s) => {
+      if (s.pkt.length > 1) h += `<polyline points="${s.pkt.map((p) => x(p.d).toFixed(1) + "," + y(p.v).toFixed(1)).join(" ")}"`
+        + ` fill="none" stroke="#cfccc4" stroke-opacity=".35" stroke-width="1.4" stroke-dasharray="3 4"/>`;
+      s.pkt.forEach((p, i) => {
+        const o = i === s.pkt.length - 1, cx = x(p.d), cy = y(p.v), g = wDniu(serie[0], p.d), dol = g && g.v > p.v;
+        h += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.6" fill="#1e2126" stroke="#cfccc4" stroke-width="1.6"/>`;
+        if (o || i === 0) h += tekst("wv", cx, cy + (dol ? 17 : -9), liczba(p.v, dec));
+        if (o) h += tekst("wn", cx, cy + (dol ? 30 : -22), esc(s.nazwa));
+      });
+    });
     serie.forEach((s, si) => {
       const pk = s.pkt, ost = pk[pk.length - 1];
       if (pk.length > 1) h += `<polyline points="${pk.map((p) => x(p.d).toFixed(1) + "," + y(p.v).toFixed(1)).join(" ")}"`
@@ -444,57 +540,151 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       pk.forEach((p, i) => {
         const o = p === ost, cx = x(p.d), cy = y(p.v);
         h += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${o ? 4.4 : 2.9}" fill="${o ? s.kol : "#1e2126"}" stroke="${s.kol}" stroke-width="1.6"/>`;
-        const opis = serie.length > 1 ? o : (pk.length <= 6 || o || i === 0);
+        const opis = serie.length > 1 ? o : ((inne.length ? n <= 5 : pk.length <= 6) || o || i === 0);
         // liczba pod punktem, gdy linia idzie stąd w górę (albo do ostatniego punktu schodzi z góry)
-        const dol = serie.length > 1 ? (o && pod) : (o ? (i > 0 && pk[i - 1].v > p.v) : (pk[i + 1].v > p.v));
+        const obok = inne.map((q) => wDniu(q, p.d)).find(Boolean);
+        const dol = serie.length > 1 ? (o && pod) : obok ? obok.v >= p.v
+          : (o ? (i > 0 && pk[i - 1].v > p.v) : (pk[i + 1].v > p.v)) || cy < 20;
         if (opis) h += `<text class="wv${o ? " ost" : ""}" x="${cx.toFixed(1)}" y="${(cy + (dol ? 17 : -9)).toFixed(1)}"`
           + ` text-anchor="${cx < 30 ? "start" : cx > W - 30 ? "end" : "middle"}"${serie.length > 1 ? ` fill="${s.kol}"` : ""}>${liczba(p.v, dec)}</text>`;
       });
     });
     dni.forEach((d, i) => {
       if (n <= 5 || i === 0 || i === n - 1) h += `<text class="wd" x="${x(d).toFixed(1)}" y="${H - 4}"`
-        + ` text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(dm(d))}</text>`;
+        + ` text-anchor="${n < 2 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"}">${esc(dm(d))}</text>`;
     });
     return h + `</svg>`;
   }
-  // osadzenie w tabeli (RSI, ASH): jeden wiersz z nazwami stref, strefa wyniku w swoim kolorze;
+  // słupki 3D jak na Przeglądzie u trenera (Filip 2026-12-26): od zera, starszy dzień ciemniejszy;
+  // biały punkt na słupku = Force at 100 ms, obok × masy ciała i N. serie: jedna albo para lewa / prawa
+  const mieszaj = (a, b, ile) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * ile
+    + parseInt(b.slice(i, i + 2), 16) * (1 - ile)).toString(16).padStart(2, "0")).join("");
+  function slupy3d(serie, dec, cele, kier) {
+    // ASH nie ma siły w 100 ms: mieszczą się trzy dni, a progi mają podpisy z lewej
+    const para = serie.length > 1, w100 = serie.some((s) => s.pkt.some((p) => p.f != null)), dni = [...new Set(serie.flatMap((s) => s.pkt.map((p) => p.d)))].sort().slice(para && w100 ? -2 : -3), n = dni.length;
+    const W = 320, H = 180, x0 = w100 || !cele.length ? 0 : 34, st = (W - x0) / n, a = Math.min(n < 2 ? 26 : 20, !para ? st * .22 : w100 ? (st - 98) / 4 : st * .17), b = a * .42, y0 = H - 27 - b, hM = y0 - b - 24;
+    const w = (s, d) => s.pkt.find((p) => p.d === d), mx = Math.max(0, ...cele.map((c) => c.v), ...serie.flatMap((s) => dni.map((d) => (w(s, d) || {}).v || 0)));
+    const f = (x) => x.toFixed(1), wielo = (pkt, kol) => `<polygon fill="${kol}" points="${pkt.map((q) => f(q[0]) + "," + f(q[1])).join(" ")}"/>`;
+    const wys = (v) => y0 - v / mx * hM;
+    let h = "", t = "", stoja = [];
+    dni.forEach((d, i) => {
+      const sx = x0 + st * (i + .5), ost = i === n - 1;
+      h += `<ellipse cx="${f(sx)}" cy="${f(y0 + 1)}" rx="${f((para ? 2 * a + 3 : a) + 9)}" ry="${f(b + 6)}" fill="#f4f2ed" fill-opacity=".07"/>`;
+      serie.forEach((s, si) => {
+        const p = w(s, d);
+        if (!p) return;
+        const x = sx + (para ? (si ? 1 : -1) * (a + 3) : 0), yg = wys(p.v), k = ost ? s.kol : mieszaj(s.kol, "#1e2126", .5), prawo = !para || si;
+        h += wielo([[x - a, yg], [x, yg + b], [x, y0 + b], [x - a, y0]], k) + wielo([[x + a, yg], [x, yg + b], [x, y0 + b], [x + a, y0]], mieszaj(k, "#000000", .68))
+          + wielo([[x - a, yg], [x, yg - b], [x + a, yg], [x, yg + b]], mieszaj(k, "#ffffff", .6));
+        stoja.push({ x, v: p.v });
+        // liczba nad słupkiem nie stoi na linii progu, tylko nad nią
+        const yt = cele.reduce((y, c) => (wys(c.v) < y + 4 && wys(c.v) > y - 13 ? wys(c.v) - 5 : y), yg - b - 5);
+        t += `<text class="wv hal${ost ? " ost" : ""}" x="${f(x)}" y="${f(yt)}" text-anchor="middle"${para ? ` style="fill:${s.kol}"` : ""}>${liczba(p.v, dec)}</text>`;
+        if (p.f == null) return;
+        const yf = wys(p.f);
+        h += `<path d="M${f(x - a)} ${f(yf)}L${f(x)} ${f(yf + b)}L${f(x + a)} ${f(yf)}" fill="none" stroke="#f4f2ed" stroke-opacity=".75" stroke-width="1.4"/>`
+          + `<circle cx="${f(x)}" cy="${f(yf + b)}" r="4" fill="#f4f2ed" stroke="#1e2126" stroke-width="1.5"/>`;
+        const xt = f(x + (prawo ? a + 7 : -a - 7)), kot = prawo ? "start" : "end";
+        t += `<text class="wv hal${ost ? " ost" : ""}" x="${xt}" y="${f(yf + 1)}" text-anchor="${kot}">${liczba(p.f, dec)}</text>`
+          + (p.fn ? `<text class="wsn hal${ost ? " ost" : ""}" x="${xt}" y="${f(yf + 13)}" text-anchor="${kot}">${p.fn} N</text>` : "");
+      });
+      t += `<text class="wd" x="${f(sx)}" y="${H - 4}" text-anchor="middle">${esc(dm(d))}</text>`;
+    });
+    // progi z tabeli przecinają słupki z przodu, każdy w kolorze swojej strefy: na słupku, który sięga progu, linia jest ciągła (Filip 2026-12-26)
+    const yt = cele.map((c) => wys(c.v));                     // podpisy z lewej: bliskie progi rozsunięte
+    for (let i = 1; i < yt.length; i++) { const br = 12 - (yt[i - 1] - yt[i]); if (br > 0) { yt[i - 1] += br / 2; yt[i] -= br / 2; } }
+    cele.forEach((c, i) => {
+      const yc = wys(c.v), y = f(yc), nad = stoja.filter((q) => q.v >= c.od), kol = c.k ? ` style="--k:${esc(c.k)}"` : "";
+      h += `<g${kol}><path class="prg" d="M${x0} ${y}${nad.map((q) => `H${f(q.x - a)}M${f(q.x + a)} ${y}`).join("")}H${W}"/>`
+        + nad.map((q) => ["prn tl", "prn"].map((kl) => `<path class="${kl}" d="M${f(q.x - a)} ${y}L${f(q.x)} ${f(yc + b)}L${f(q.x + a)} ${y}"/>`).join("")).join("") + "</g>";
+      t += x0 ? `<text class="wc hal"${kol} x="5" y="${f(yt[i] + 4)}">${liczba(c.v, dec)}</text>`
+        : `<text class="wc hal"${kol} x="${n > 1 ? W / 2 : 8}" y="${f(yc + (i || cele.length < 2 ? -5 : 12))}" text-anchor="${n > 1 ? "middle" : "start"}">${esc(c.t)}</text>`;
+    });
+    const zm = serie.map((s, si) => [w(s, dni[n - 1]), si]).filter(([p]) => p && p.fz != null)
+      .map(([p, si]) => (para ? `<b class="${si ? "p" : "l"}">${si ? "P" : "L"}</b>` : "") + zmiana(p.fz, kier)).join(" ");
+    return (w100 ? `<div class="leg3"><i></i>Force at 100 ms<span>${zm}</span></div>` : "") + `<svg class="wyk" viewBox="0 0 ${W} ${H}" role="img" aria-label="Wyniki w kolejnych testach">`
+      + `<rect class="wtlo" x="0" y="0" width="${W}" height="${H - 18}" rx="4"/>${h}${t}</svg>`;
+  }
+  // osadzenie w tabeli (ASH): jeden wiersz z nazwami stref, każda w swoim kolorze, strefa wyniku podświetlona;
   // przy lewej i prawej stronie w strefie stoi L / P
   function strefy(m, gdzie) {
     if (!(m.strefy || []).length || !gdzie.some((g) => g.s)) return "";
     return `<div class="stf" role="group" aria-label="Strefa wyniku">` + m.strefy.map((z) => {
       const tu = gdzie.filter((g) => g.s === z.n);
-      return `<span class="${tu.length ? "tu" : ""}"${tu.length ? ` style="--k:${esc(z.k)}"` : ""}>${esc(z.n)}`
+      return `<span class="${tu.length ? "tu" : ""}" style="--k:${esc(z.k)}">${esc(z.n)}`
         + tu.filter((g) => g.kto).map((g) => `<b class="${g.kl}">${g.kto}</b>`).join("") + `</span>`;
     }).join("") + `</div>`;
   }
-  function htmlMetryka(m) {
-    const j = m.j ? `<small>${esc(m.j)}</small>` : "";
+  function htmlMetryka(m, test) {
+    const cele = m.cele || [];
+    const j = m.j ? `<small>${esc(m.j)}</small>` : "", klucz = test + "|" + m.nazwa;
+    const ik = ikonaOpisu(m.nazwa, klucz), op = ik && S.opis === klucz ? `<div class="topis">${esc(OPISY[m.nazwa])}</div>` : "";
     if (m.typ === "lp") {
       const dni = [...new Set([...(m.L || []), ...(m.P || [])].map((p) => p.d))].sort(), ost = dni[dni.length - 1];
       const w = (lista, d) => (lista || []).find((p) => p.d === d);
       const strona = (kl, nazwa, p) => `<div><div class="str ${kl}">${nazwa}</div>`
         + `<span class="mv">${p ? liczba(p.v, m.dec) : "—"}${p ? j : ""}</span>${p ? zmiana(p.zm, m.kier) : ""}</div>`;
-      return `<div class="met"><div class="mn">${esc(m.nazwa)}<span>${esc(dm(ost))}</span></div>`
+      return `<div class="met"><div class="mn">${esc(m.nazwa)}${ik}<span>${esc(dm(ost))}</span></div>${op}`
         + `<div class="lp">${strona("l", "Lewa", w(m.L, ost))}${strona("p", "Prawa", w(m.P, ost))}</div>`
         + strefy(m, [{ s: (w(m.L, ost) || {}).s, kto: "L", kl: "l" }, { s: (w(m.P, ost) || {}).s, kto: "P", kl: "p" }])
-        + wykres([{ pkt: m.L || [], kol: "#8fbcff" }, { pkt: m.P || [], kol: "#f5a959" }].filter((s) => s.pkt.length), m.dec)
+        + (m.s3 ? slupy3d([{ pkt: m.L || [], kol: "#8fbcff" }, { pkt: m.P || [], kol: "#f5a959" }], m.dec, cele, m.kier)
+          : wykres([{ pkt: m.L || [], kol: "#8fbcff" }, { pkt: m.P || [], kol: "#f5a959" }].filter((s) => s.pkt.length), m.dec))
         + `</div>`;
     }
-    const p = m.pkt, o = p[p.length - 1];
-    return `<div class="met"><div class="mn">${esc(m.nazwa)}<span>${esc(dm(o.d))}</span></div>`
+    const p = m.pkt, o = p[p.length - 1], pasy = (m.strefy || []).some((z) => z.od) ? m.strefy : null;
+    return `<div class="met"><div class="mn">${esc(m.nazwa)}${ik}<span>${esc(dm(o.d))}</span></div>${op}`
       + `<div class="mw"><span class="mv">${liczba(o.v, m.dec)}${j}</span>${zmiana(o.zm, m.kier)}</div>`
       + (o.dop ? `<div class="mdop">${esc(o.dop)}</div>` : "")
-      + strefy(m, [{ s: o.s }])
-      + wykres([{ pkt: p, kol: "#cfccc4" }], m.dec)
+      + (pasy ? "" : strefy(m, [{ s: o.s }]))
+      + (m.s3 ? slupy3d([{ pkt: p, kol: "#cfccc4" }], m.dec, cele, m.kier) : wykres([{ pkt: p, kol: "#cfccc4" }], m.dec, pasy, m.inne))
       + (m.uw ? `<div class="muw">${esc(m.uw)}</div>` : "") + `</div>`;
   }
+  // „dowiedz się więcej” przy teście i przy metryce: RSI, RSI-mod i SJ słowami Filipa (2026-12-26)
+  const F100 = " Biały punkt na słupku to siła po 100 ms: im wyżej, tym szybciej ją rozwijasz.";
+  const OPISY = {
+    CMJ: "Skok z zamachem w dół. Wysokość pokazuje siłę eksplozywną nóg.",
+    "RSI-mod": "Wskaźnik biorący pod uwagę wysokość wyskoku i czas całego ruchu. Im wyższy skok i szybsze jego wykonanie, tym wskaźnik lepszy."
+      + " Ocenia, jak „atletyczny” jest skok. Ważniejszy wskaźnik niż sama w sobie wysokość skoku.",
+    SJ: "Test oceniający czyste możliwości koncentryczne ciała: tylko ruch w górę, bez hamowania (ekscentryki).",
+    RSI: "Reactive Strength Index: wskaźnik oceniający, jak efektywnie staw skokowy oddaje energię w podłoże podczas krótkiego kontaktu. Im wyższy, tym lepszy."
+      + " Bierze pod uwagę czas kontaktu i wysokość wyskoku: im krótszy czas kontaktu z podłożem, a wyższy skok, tym wyższy wskaźnik.",
+    IMTP: "Ciągnięcie nieruchomej sztangi z całej siły. Pokazuje siłę maksymalną nóg. Wynik to wielokrotność masy ciała." + F100,
+    "Ankle ISO push": "Pchanie z całej siły w nieruchomą przeszkodę, na jednej nodze. Pokazuje siłę łydki. Wynik to wielokrotność masy ciała." + F100,
+    "Knee ISO push": "Pchanie z całej siły w nieruchomą przeszkodę, na jednej nodze. Pokazuje siłę wzorca push kolana. Wynik to wielokrotność masy ciała." + F100,
+    "SL CMJ": "Skok z zamachem na jednej nodze. Pokazuje, ile wyskoku daje każda noga osobno.",
+    ASH: "Nacisk wyprostowaną ręką na platformę w trzech ustawieniach: I, Y i T. Pokazuje siłę barku.",
+  };
+  const IKONA_I = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">`
+    + `<circle cx="12" cy="12" r="9.5"/><path d="M12 11.2v5.6M12 7.4v.1"/></svg>`;
+  const ikonaOpisu = (nazwa, klucz) => !OPISY[nazwa] ? ""
+    : `<button type="button" class="ti" data-act="opis" data-v="${esc(klucz)}" aria-expanded="${S.opis === klucz}"`
+      + ` aria-label="Dowiedz się więcej: ${esc(nazwa)}">${IKONA_I}</button>`;
+  function htmlOpis(k) {
+    const m = k.metryki.find((x) => (x.strefy || []).some((z) => z.od)), pr = m && m.strefy.map((z) => z.od);
+    const eur = k.eur;
+    return `<div class="topis">${esc(OPISY[k.test])}`
+      + (eur ? `<p><b>EUR ${liczba(eur.v, 2)}</b> · ${esc(dm(eur.d))}<br>Najlepszy CMJ ÷ najlepszy SJ z tego samego dnia.`
+        + ` Pokazuje, jak korzystasz z ekscentryki podczas generowania mocy.</p><table>`
+        + eur.strefy.map((z) => `<tr${z.n === eur.s ? ' class="tu"' : ""}><td><i style="background:${esc(z.k)}"></i>${esc(z.n)}</td>`
+          + `<td>${esc(z.z.replace("<", "poniżej").replace(">", "powyżej").replace(/\./g, ",").replace(" – ", "–"))}</td></tr>`).join("") + `</table>` : "")
+      + (m ? `<table>` + m.strefy.map((z, i) => `<tr><td><i style="background:${esc(z.k)}"></i>${esc(z.n)}</td><td>`
+        + (!i ? `poniżej ${liczba(pr[1], 1)}` : i === pr.length - 1 ? `od ${liczba(pr[i], 1)}` : `${liczba(pr[i], 1)}–${liczba(pr[i + 1], 1)}`) + `</td></tr>`).join("")
+        + `</table><small>${m.zr ? "Strefy: " + esc(m.zr) : "Strefy orientacyjne"}</small>` : "") + `</div>`;
+  }
+  // RSI to jeden wykres (Filip 2026-12-26): nowszy test jest główny, drugi podpisany nazwą przy kropce
+  const metryki = (k) => {
+    if (k.test !== "RSI" || k.metryki.length < 2) return k.metryki;
+    const ost = (m) => m.pkt[m.pkt.length - 1].d, [g, ...inne] = [...k.metryki].reverse().sort((a, b) => ost(b).localeCompare(ost(a)));
+    return [{ ...g, inne }];
+  };
   function rysujTesty() {
     const t = S.d.testy;
     pokaz("testy"); frame.hidden = true;
-    $("tsub").textContent = t.ostatni ? `ostatni test ${dm(t.ostatni)}.${t.ostatni.slice(0, 4)} · zmiana do poprzedniego testu` : "";
+    $("tsub").textContent = t.ostatni ? `Ostatni dzień testowy: ${dm(t.ostatni)}.${t.ostatni.slice(0, 4)}` : "";
     $("tlista").innerHTML = t.testy.map((k) => `<div class="tblok"><div class="tgl"><b>${esc(k.test)}</b>`
-      + `<span>${esc(k.nazwa || "")}</span></div>`
-      + k.metryki.map(htmlMetryka).join("") + `</div>`).join("");
+      + ikonaOpisu(k.test, k.test)
+      + `<span>${esc(k.nazwa || "")}</span></div>` + (S.opis === k.test ? htmlOpis(k) : "")
+      + metryki(k).map((m) => htmlMetryka(m, k.test)).join("") + `</div>`).join("");
   }
 
   // w trakcie treningu i przy zakończeniu — samo ćwiczenie: bez przełącznika
@@ -502,7 +692,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   function ustawTryb() {
     $("przel").hidden = !!S.tryb;
     $("glowa").querySelector(".wroc").style.visibility = S.tryb ? "hidden" : "";
-    if (S.tryb) $("nietyg").hidden = true;
+    if (S.tryb) $("nietyg").hidden = $("powt").hidden = true;
   }
   // plan: tygodnie i dni do przeklikania, pod spodem ćwiczenia dnia (ramka)
   function rysujPlan() {
@@ -513,18 +703,23 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const k = d.dane[`${S.sid}|${S.wk}`] || {}, st = k.status || {};
     $("tyt").textContent = d.plan.nazwa || "Plan";
     const zap = st.stan === "Zapisany";
-    $("sub").innerHTML = [st.tytul, `Week ${S.wk}`].filter(Boolean).map(esc).join(" · ")
+    const raz = ktoryRaz(d, S.wk);
+    $("sub").innerHTML = [st.tytul, `Week ${nrW(d, S.wk)}`, raz > 1 && `${raz}. raz`].filter(Boolean).map(esc).join(" · ")
       + (st.stan ? ` · ${zap ? `<b id="badge">✓ zapisany${st.data ? " " + esc(st.data) : ""}</b>`
         : `<span id="badge">${esc(st.stan.toLowerCase())}</span>`}` : "");
     ustawTryb();
     // podgląd przyszłego tygodnia: wpis poszedłby nie w ten tydzień, w którym zawodnik jest
     const akt = pierwszyOtwarty(d), nt = $("nietyg");
     nt.hidden = !!S.stary || !!S.tryb || !(S.wk > akt) || zap;
-    if (!nt.hidden) nt.innerHTML = `<span>Twój aktualny tydzień to Week ${akt}</span>`
-      + `<button type="button" data-act="wk" data-v="${akt}">Wróć do Week ${akt}</button>`;
+    if (!nt.hidden) nt.innerHTML = `<span>Najpierw wykonaj Week ${nrW(d, akt)}.</span>`
+      + `<button type="button" data-act="wk" data-v="${akt}">Przejdź do Week ${nrW(d, akt)}</button>`;
+    rysujPowt(d, zap);
     let h = "";
-    for (let t = 1; t <= n; t++) h += `<button type="button" class="o${t === S.wk ? " akt" : ""}${tydzienZrobiony(d, t) ? " ok" : ""}"`
-      + ` data-act="wk" data-v="${t}" aria-pressed="${t === S.wk}" aria-label="Week ${t}${tydzienZrobiony(d, t) ? ", zrobiony" : ""}">Week ${t}</button>`;
+    for (let t = 1; t <= n; t++) {
+      const [kol, opis] = tydzienZrobiony(d, t) ? ["ok", "zrobiony"] : S.stary ? ["", ""] : t === akt ? ["teraz", "aktualny"] : ["potem", "przed Tobą"];
+      h += `<button type="button" class="o${t === S.wk ? " akt" : ""}${kol && " " + kol}" data-act="wk" data-v="${t}"`
+        + ` aria-pressed="${t === S.wk}" aria-label="Week ${nrW(d, t)}${opis && ", " + opis}">Week ${nrW(d, t)}</button>`;
+    }
     $("tyg").innerHTML = h;
     $("dni").innerHTML = z.map((t) => {
       const zrob = t.done.includes(w), toku = !zrob && t.started.includes(w);
@@ -532,6 +727,40 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
         + ` data-v="${esc(t.id)}" aria-pressed="${t.id === S.sid}"`
         + ` aria-label="${esc(tytul(d, t, S.wk))}${zrob ? ", zrobiony" : toku ? ", w toku" : ""}">Day ${esc(t.litera)}</button>`;
     }).join("");
+  }
+
+  // Tydzień jeszcze raz (Filip 2026-12-26: ktoś wypadł na parę dni i Week 3 nie ma sensu): zrobiony trening →
+  // „Powtórz Week 2” → dlaczego (trener dostaje to w powiadomieniu) → tydzień otwiera się od nowa,
+  // a poprzednie wyniki zostają w historii
+  const POWODY = ["Choroba", "Wyjazd", "Brak czasu", "Inne"];
+  function rysujPowt(d, zap) {
+    const el = $("powt"), w = S.wk, cofnij = ((d.powtorki || {})[w] || {}).cofnij, wpisane = ($("powod_txt") || {}).value || "";
+    el.hidden = !!S.stary || PODGLAD || !!S.tryb || !(zap || cofnij || S.powt);
+    const przyc = (a, t) => `<button type="button" data-act="${a}">${t}</button>`;
+    el.innerHTML = S.powt === "czekam" ? "<span>Zapisuję…</span>"
+      : S.powt === "blad" ? "<span>Nie udało się. Sprawdź internet i spróbuj jeszcze raz.</span>" + przyc("powt_nie", "OK")
+      : cofnij ? `<span>Robisz Week ${nrW(d, w)} jeszcze raz.</span>` + przyc("powt_cofnij", "Cofnij")
+      : S.powt === "pytam" ? "<b>Dlaczego powtarzasz?</b>"
+        + POWODY.map((x) => `<button type="button" class="pw${S.powod === x ? " on" : ""}" data-act="powod" data-v="${x}" aria-pressed="${S.powod === x}">${x}</button>`).join("")
+        + (S.powod === "Inne" ? `<input id="powod_txt" type="text" maxlength="200" placeholder="Napisz krótko dlaczego" aria-label="Dlaczego powtarzasz tydzień">` : "")
+        + "<span>Poprzednie wyniki zostają w historii.</span>"
+        + `<button type="button" class="wt" data-act="powt_nie">Anuluj</button><button type="button" class="tak" data-act="powt_tak"${S.powod ? "" : " disabled"}>Powtórz Week ${nrW(d, w)}</button>`
+      : "<span>Chcesz powtórzyć tydzień?</span>" + przyc("powt", `Powtórz Week ${nrW(d, w)}`);
+    if ($("powod_txt")) $("powod_txt").value = wpisane;
+    el.classList.toggle("pyt", S.powt === "pytam");
+  }
+  async function powtorz(cofnij) {
+    const d = S.d, wk = S.wk, pole = $("powod_txt"), dz = new Date(), dwa = (x) => String(x).padStart(2, "0");
+    const powod = [S.powod, pole && pole.value.trim()].filter(Boolean).join(": ");
+    S.powt = "czekam"; rysujPlan();
+    // poprawki tego tygodnia, które jeszcze czekają w telefonie, idą przed powtórką
+    let ops = [];
+    try { ops = JSON.parse(localStorage.getItem("aph.zaw.outbox." + d.kolejka) || "[]").filter((o) => o.plan_id === d.plan.id && +o.wk === wk); } catch (e) { ops = []; }
+    const op = { id: "powt-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), typ: "powtorz", plan_id: d.plan.id, sess_id: S.sid, wk,
+      cofnij: !!cofnij, powod, dzien: `${dz.getFullYear()}-${dwa(dz.getMonth() + 1)}-${dwa(dz.getDate())}` };
+    try { await wyslij(ops.concat(op)); S.powt = S.wynik && S.wynik.ack.includes(op.id) ? "" : "blad"; } catch (e) { S.powt = "blad"; }
+    if (!S.powt && S.d) S.sid = pierwszyDzien(S.d, wk);
+    zapiszWybor(); rysuj(); window.scrollTo(0, 0);
   }
 
   // ── przejścia (z gestem Wstecz) ──
@@ -575,7 +804,22 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     else S.widok = "dom";
     rysuj(); window.scrollTo(0, 0);
   }
-  window.addEventListener("popstate", () => doWidoku(history.state));
+  // Film ćwiczenia gra na stronie, bez wychodzenia do YouTube (Filip 2026-12-25). Bez dźwięku i w kółko:
+  // tylko wyciszony rusza na telefonie od jednego stuknięcia. referrerpolicy: strona nie wysyła swojego
+  // adresu (vercel.json), a bez niego odtwarzacz YouTube pokazuje błąd zamiast filmu.
+  function pokazFilm(m) {
+    if (!/^[\w-]{11}$/.test(m.id || "")) return;
+    $("film").innerHTML = `<div class="fg"><div class="fn">${esc(m.nazwa)}</div>`
+      + `<button type="button" class="fx" data-act="film_zamknij" aria-label="Zamknij film">✕</button></div>`
+      + `<div class="fo${m.pion ? " pion" : ""}"><iframe title="Film" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"`
+      + ` allowfullscreen referrerpolicy="strict-origin-when-cross-origin"`
+      + ` src="https://www.youtube-nocookie.com/embed/${m.id}?autoplay=1&mute=1&playsinline=1&loop=1&playlist=${m.id}&rel=0"></iframe></div>`
+      + `<a class="fy" href="https://www.youtube.com/${m.pion ? "shorts/" : "watch?v="}${m.id}" target="_blank" rel="noopener noreferrer">Otwórz w YouTube</a>`;
+    $("film").hidden = false;
+    stan(Object.assign({}, history.state, { film: 1 }));      // Wstecz w telefonie zamyka film, trening zostaje
+  }
+  function zamknijFilm() { $("film").hidden = true; $("film").innerHTML = ""; }
+  window.addEventListener("popstate", () => { if ($("film").hidden) doWidoku(history.state); else zamknijFilm(); });
   // wybrany tydzień i dzień zostają w historii — przeładowanie w trakcie treningu wraca w to samo miejsce
   function zapiszWybor() {
     try {
@@ -590,7 +834,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const d = P(), k = d && S.widok === "plan" && d.dane[`${S.sid}|${S.wk}`];
     const args = Object.assign(
       k ? Object.assign({}, k) : { ctx: null, sekcje: [], karty: [], status: {} },
-      { rola: "zawodnik", motyw: "ciemny", podglad: !!S.stary || PODGLAD, ack: [], odrzucone: [], blad: "" },
+      { rola: "zawodnik", motyw: "ciemny", filmy: true, podglad: !!S.stary || PODGLAD, ack: [], odrzucone: [], blad: "" },
       S.d ? { kolejka: S.d.kolejka } : {}, S.wynik || {});
     S.wynik = null;
     frame.contentWindow.postMessage({ type: "streamlit:render", args, disabled: S.offline }, "*");
@@ -608,14 +852,21 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const a = b.dataset.act;
-    if (["plan", "plany", "testy", "stary", "wroc"].includes(a) || b.closest("#nietyg")) window.__aphWidok = Date.now();
+    if (a === "powod") { S.powod = b.dataset.v; rysujPlan(); if ($("powod_txt")) $("powod_txt").focus(); return; }
+    if (["plan", "plany", "testy", "stary", "wroc", "film_zamknij"].includes(a) || b.closest("#nietyg, #powt")) window.__aphWidok = Date.now();
+    if (S.powt !== "czekam") S.powt = "";          // przejście gdzie indziej zamyka pytanie o powtórkę
     if (a === "wk") { S.wk = +b.dataset.v; zapiszWybor(); rysuj(); }
     else if (a === "dz") { S.sid = b.dataset.v; zapiszWybor(); rysuj(); }
+    else if (a === "powt") { S.powt = "pytam"; S.powod = ""; rysujPlan(); }
+    else if (a === "powt_nie") rysujPlan();
+    else if (a === "powt_tak" || a === "powt_cofnij") kolejkaOps = kolejkaOps.then(() => powtorz(a === "powt_cofnij"));
     else if (a === "plan") otworzPlan();
     else if (a === "plany" || a === "testy") otworzWidok(a);
+    else if (a === "opis") { S.opis = S.opis === b.dataset.v ? "" : b.dataset.v; rysujTesty(); }
     else if (a === "stary") otworzStary(b.dataset.v, false);
     else if (a === "wroc") wroc();
     else if (a === "ponow") odswiez();
+    else if (a === "film_zamknij") { if (history.state && history.state.film) history.back(); else zamknijFilm(); }
   });
   let kolejkaOps = Promise.resolve();
   async function obsluz(v) {
@@ -631,6 +882,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     if (ev.source !== frame.contentWindow) return;
     const m = ev.data || {};
     if (m.type === "aph:tryb") { S.tryb = m.tryb || ""; if (S.widok === "plan" && P()) rysujPlan(); return; }
+    if (m.type === "aph:film") { pokazFilm(m); return; }
     if (!m.isStreamlitMessage) return;
     if (m.type === "streamlit:componentReady") { S.gotowy = true; rysuj(); }
     else if (m.type === "streamlit:setFrameHeight") frame.style.height = Math.max(0, +m.height || 0) + "px";

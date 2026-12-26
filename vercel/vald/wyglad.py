@@ -1,14 +1,14 @@
 """
-Wygląd całej strony: jasny albo ciemny (Filip 2026-12-23) i rama Performance testing.
+Wygląd całej strony: ciemny (Filip 2026-12-25: „robmy tylko dark design … wszędzie”) i rama Performance testing.
 
-Ciemny tryb podmienia zmienne `--aph-*` z arkusza w app.py; panel testów i powłoka
-dostają go osobno, jako argument `tryb`, bo są w ramkach. Wybór siedzi w pliku
-<LIBRARY_DIR>/wyglad.json — jeden dla wszystkich otwartych kart.
+Arkusz podmienia zmienne `--aph-*` z app.py; panel testów i powłoka dostają tryb
+osobno, jako argument `tryb`, bo są w ramkach. Przełącznika w apce nie ma. Jasna
+paleta została na wypadek powrotu: <LIBRARY_DIR>/wyglad.json z {"tryb": "jasny"}
+(jasne tło na czas ładowania ustawia wtedy [theme] w .streamlit/config.toml).
 """
 from __future__ import annotations
 
 import json
-import os
 
 from .library import LIBRARY_DIR
 
@@ -18,22 +18,12 @@ def _plik():
 
 
 def tryb() -> str:
-    """„ciemny” albo „jasny” (także gdy pliku nie ma albo jest uszkodzony)."""
+    """„ciemny”, także gdy pliku nie ma albo jest uszkodzony; „jasny” tylko z pliku."""
     try:
         wybor = json.loads(_plik().read_text(encoding="utf-8")).get("tryb")
     except (OSError, ValueError, AttributeError):
         wybor = None
-    return "ciemny" if wybor == "ciemny" else "jasny"
-
-
-def przelacz() -> str:
-    nowy = "jasny" if tryb() == "ciemny" else "ciemny"
-    p = _plik()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"tryb": nowy}), encoding="utf-8")
-    os.replace(tmp, p)
-    return nowy
+    return "jasny" if wybor == "jasny" else "ciemny"
 
 
 # ── Performance testing: menu boczne takie samo jak w powłoce, nagłówek i lista osób ──
@@ -45,9 +35,6 @@ _IKONY = {
     "tests": "M2.6 10.6h3.1l2-5.6 3.7 10 2.2-6 .9 1.6h2.9",
     "athletes": "M4.8 7a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0-5.6 0M2.6 16.4c.4-2.7 2.4-4.2 5-4.2s4.6 1.5 5 4.2"
                 "M13.2 4.6a2.6 2.6 0 0 1 0 4.9M14.9 12.5c1.4.5 2.3 1.8 2.6 3.9",
-    "jasny": "M6.4 10a3.6 3.6 0 1 0 7.2 0 3.6 3.6 0 1 0-7.2 0M10 1.8v1.7M10 16.5v1.7M1.8 10h1.7M16.5 10h1.7"
-             "M4.2 4.2l1.2 1.2M14.6 14.6l1.2 1.2M15.8 4.2l-1.2 1.2M5.4 14.6l-1.2 1.2",
-    "ciemny": "M16.6 12.1A7.2 7.2 0 0 1 7.9 3.4a7.2 7.2 0 1 0 8.7 8.7Z",
 }
 
 
@@ -115,7 +102,6 @@ html [data-baseweb="tag"] *{color:var(--aph-ink)!important}
 .stApp [data-testid="stSidebar"] [class*="st-key-nav_"] button::before{content:"";flex:none;width:17px;height:17px;background:currentColor;opacity:.7}
 .stApp [data-testid="stSidebar"] [class*="st-key-nav_tool_"] button{padding-left:37px!important}
 .stApp [data-testid="stSidebar"] [class*="st-key-nav_tool_"] button::before{display:none}
-.stApp [data-testid="stSidebar"] .st-key-nav_wyglad{margin-top:14px;padding-top:12px;border-top:1px solid var(--aph-hair)}
 .stApp [data-testid="stSidebar"] .st-key-navtools_tog{margin-top:20px}
 .stApp [data-testid="stSidebar"] .st-key-navtools_tog button{justify-content:space-between!important;min-height:28px!important;
   padding:4px 6px!important;border:0!important;border-radius:6px!important;background:transparent!important;box-shadow:none!important}
@@ -167,16 +153,14 @@ body:has([data-testid="stPopover"] [aria-expanded="true"]:hover) [data-baseweb="
 
 
 def menu(pozycja: str, narzedzia: bool) -> str:
-    """Zaznaczona pozycja menu, strzałka rozwiniętych Tools i ikona przełącznika wyglądu."""
+    """Zaznaczona pozycja menu i strzałka rozwiniętych Tools."""
     p = f'.stApp [data-testid="stSidebar"] .st-key-nav_{pozycja} button'
-    i = _ikona("jasny" if tryb() == "ciemny" else "ciemny")
     return (f"<style>{p}{{background:var(--aph-tint)!important}}"
             f"{p} strong{{color:var(--aph-ink)!important;font-weight:700!important}}"
             f"{p}::before{{background:var(--aph-ink);opacity:1}}"
             f"{p}::after{{content:'';position:absolute;left:-14px;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;background:#f2c230}}"
-            + (".stApp [data-testid='stSidebar'] .st-key-navtools_tog button::after{transform:none}" if narzedzia else "") +
-            f'.stApp [data-testid="stSidebar"] .st-key-nav_tryb button::before{{-webkit-mask:{i} center/17px no-repeat;'
-            f"mask:{i} center/17px no-repeat}}</style>")
+            + (".stApp [data-testid='stSidebar'] .st-key-navtools_tog button::after{transform:none}" if narzedzia else "")
+            + "</style>")
 
 
 # ── jasny: tło i linie jak w powłoce ──────────────────────────────────────────
@@ -224,6 +208,11 @@ html [data-testid="stToast"]{border:1px solid var(--aph-line)!important}
 html ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18)!important}
 .stTabs::after{background:linear-gradient(to right,transparent,var(--aph-page))!important}
 """
+
+
+def kolory() -> str:
+    """Same zmienne kolorów, do wstawienia PRZED stylami z app.py — inaczej strona przez chwilę błyska na jasno."""
+    return "<style>html" + (_CIEMNY if tryb() == "ciemny" else _JASNY).lstrip().split("}", 1)[0] + "}</style>"
 
 
 def css(rama: bool) -> str:

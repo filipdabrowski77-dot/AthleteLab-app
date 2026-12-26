@@ -249,6 +249,11 @@ def url_map() -> dict[str, str]:
     return out
 
 
+def kat_map() -> dict[str, str]:
+    """name.lower() → kategoria główna."""
+    return {(e.get("name") or "").strip().lower(): e.get("cat") or "" for e in _load_all()["exercises"]}
+
+
 _INTENSYWNOSC = re.compile(r"\s*\((?:easy|medium|high)\)\s*$", re.I)
 
 

@@ -152,12 +152,20 @@ def _ktore(n: int, vals: list[float], limit: int | None) -> set[int]:
     return {0, n - 1, vals.index(max(vals)), vals.index(min(vals))}
 
 
+def _zakres(lo: float, hi: float) -> tuple[float, float]:
+    """Cała wysokość wykresu to co najmniej 10 % wyniku, jak w Performance testing: mała zmiana
+    nie wygląda na dużą (Filip 2026-12-25)."""
+    brak = max(0.0, abs(lo + hi) * 0.05 - (hi - lo)) or (0.0 if hi > lo else 1.0)
+    return lo - brak / 2, hi + brak / 2
+
+
 def chart(days, vals, dec, ids: _Ids, *, w=330, h=150, pad_top=26, pad_bot=58,
           pad_x=26, neutral=False, delta_row=True, label_limit=None, date_limit=None,
           warunki: dict | None = None) -> str:
     n = len(vals)
     lo, hi = min(vals), max(vals)
-    span = (hi - lo) or abs(hi) * 0.1 or 1
+    lo, hi = _zakres(lo, hi)
+    span = hi - lo
     lo, hi = lo - span * 0.12, hi + span * 0.18
     xs = [pad_x + (w - 2 * pad_x) * (i / (n - 1) if n > 1 else 0.5) for i in range(n)]
 
@@ -257,7 +265,8 @@ def chart_lr(days, lv, rv, dec, *, w=330, h=220, pad_top=26, pad_bot=30, pad_x=2
     """Dwie serie: lewa (niebieska) i prawa (pomarańczowa) noga."""
     n = len(days)
     lo, hi = min(min(lv), min(rv)), max(max(lv), max(rv))
-    span = (hi - lo) or abs(hi) * 0.1 or 1
+    lo, hi = _zakres(lo, hi)
+    span = hi - lo
     lo, hi = lo - span * 0.25, hi + span * 0.25
     xs = [pad_x + (w - 2 * pad_x) * (i / (n - 1) if n > 1 else 0.5) for i in range(n)]
 

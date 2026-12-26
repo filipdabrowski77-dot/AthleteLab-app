@@ -597,6 +597,8 @@ st.set_page_config(
     layout="wide",
 )
 
+from vald import wyglad as _wyglad
+st.html(_wyglad.kolory())
 st.markdown(
     """
     <style>
@@ -4505,6 +4507,8 @@ def main() -> None:
         # cała apka na ekranie początkowym iPhone'a, nie tylko tryb trenera
         # (Filip 2026-09-30: „chcę całą aplikację na pulpicie")
         _ikonka_trenera()
+    from vald import wyglad
+    st.html(wyglad.css(rama=False))     # przed bramą: logowanie, link zawodnika i tryb siłowni też są ciemne
     # Publiczny adres instancji gościa — bez hasła wszedłby każdy, kto zna
     # link (Streamlit Cloud: jedna zamknięta apka na konto). Bez sekretu
     # `haslo` ta funkcja zwraca True od razu, więc u Filipa nic się nie zmienia.
@@ -4560,8 +4564,8 @@ def main() -> None:
     if st.session_state.get("app_mode") == "gym":
         _render_gym_mode()
         return
-    from vald import wyglad
-    st.html(wyglad.css(rama=st.session_state.get("app_mode") == "tests"))
+    if st.session_state.get("app_mode") == "tests":
+        st.html(wyglad.css(rama=True))
     qp_tab_main = str(st.query_params.get("tab") or "").upper()
     if qp_tab_main and not st.session_state.get("_qp_tab_consumed"):
         st.session_state["_qp_tab_consumed"] = True
@@ -4645,11 +4649,6 @@ def main() -> None:
                         if st.button(f"**{_n['tytul']}**\n\n", key=f"nav_tool_{_n['id']}",
                                      use_container_width=True):
                             _sciaga_duza(_n["id"])
-        ciemny = wyglad.tryb() == "ciemny"
-        with st.container(key="nav_wyglad"):
-            if st.button("**Jasny**" if ciemny else "**Ciemny**", key="nav_tryb", use_container_width=True):
-                wyglad.przelacz()
-                st.rerun()
 
     # Jeśli ostatni pull się nie powiódł — pokaż dialog z logiem (zamiast
     # rozszerzonego st.expander który rozsuwał layout)
@@ -4858,7 +4857,7 @@ def _render_athlete_hero(
     df: pd.DataFrame | None,
     athlete_col: str | None = None,
     splits: dict | None = None,
-) -> None:
+):
     """Hero atlety w stylu mockupu (docs/design/cmj-mockup.png).
     Utility row (brand + breadcrumb + status) + hero row (back + avatar +
     identity + actions). Reużywa istniejących callbacków (back, edit, delete,
@@ -4902,8 +4901,12 @@ def _render_athlete_hero(
         "width:auto !important}"
         ".stApp .st-key-aph_hero>[data-testid='stLayoutWrapper']:has(.st-key-aph_hero_actions)"
         "{margin-left:auto !important}"
-        ".stApp .st-key-aph_hero>[data-testid='stElementContainer']{flex:1 1 0% !important;"
-        "min-width:200px !important;width:auto !important}"
+        ".stApp .st-key-aph_hero>[data-testid='stElementContainer']{flex:0 1 auto !important;"
+        "min-width:0 !important;width:auto !important}"
+        ".stApp .st-key-aph_hero_trener,.stApp .st-key-aph_hero_trener>*{width:auto !important}"
+        ".stApp .st-key-aph_hero_trener button{min-height:36px !important;padding:0 14px !important;"
+        "border-radius:10px !important;white-space:nowrap}"
+        ".stApp .st-key-aph_hero_trener button p{font-size:13.5px !important;font-weight:600 !important}"
         ".stApp .st-key-aph_hero_nav{gap:2px !important}"
         ".stApp .st-key-aph_hero_actions{gap:8px !important}"
         ".stApp .aphx-av{position:relative;width:44px;height:44px;border-radius:13px;"
@@ -4920,7 +4923,8 @@ def _render_athlete_hero(
         "@media (max-width:640px){"
         ".stApp .aphx-av{width:38px;height:38px;flex-basis:38px}"
         # telefon: ikony w jednym rzędzie, pod nimi imię
-        ".stApp .st-key-aph_hero>[data-testid='stElementContainer']{order:3;flex:1 1 100% !important}}"
+        ".stApp .st-key-aph_hero>[data-testid='stElementContainer']{order:3;flex:1 1 100% !important}"
+        ".stApp .st-key-aph_hero>[data-testid='stLayoutWrapper']:has(.st-key-aph_hero_trener){order:4}}"
         ".stApp .st-key-aph_hero_nav button,.stApp .st-key-aph_hero_actions button{width:36px !important;"
         "height:36px !important;min-height:0 !important;padding:0 !important;justify-content:center !important;"
         "border-radius:10px !important;border:1px solid var(--aph-line) !important;"
@@ -4959,6 +4963,8 @@ def _render_athlete_hero(
             "</div>",
             unsafe_allow_html=True, width="stretch",
         )
+        with st.container(key="aph_hero_trener"):       # przycisk wstawia _pt_widok, gdy z testów wychodzą zalecenia
+            trener = st.empty()
         with st.container(key="aph_hero_actions", horizontal=True,
                           vertical_alignment="center", gap="small"):
             if st.button(":material/edit:", key=f"btn_edit_hero_{name}", help="Edytuj profil"):
@@ -4986,6 +4992,7 @@ def _render_athlete_hero(
                 if st.button("Usuń dzień testowy", key="btn_usun_dzien", use_container_width=True):
                     _usun_dzien_dialog(name, splits or {})
                 _render_hero_delete_button(name)
+    return trener
 
 
 def _pt_nowsze(name: str) -> str | None:
@@ -4998,7 +5005,7 @@ def _pt_nowsze(name: str) -> str | None:
         return None
 
 
-def _pt_widok(name: str) -> None:
+def _pt_widok(name: str, trener) -> None:
     """Testy zawodnika (views/pt_panel) — jedyny widok wyników (Filip 2026-12-23)."""
     from vald import pt_dane, wyglad, zalecenia
     from views.pt_panel import pt_panel
@@ -5049,6 +5056,9 @@ def _pt_widok(name: str) -> None:
     tab = {"HOP": "HJ"}.get(tab, tab)
     if tab in dane["testy"]:
         st.session_state["_pt_start"] = (name, f"#/test/{tab}/wyniki", str(time.time_ns()))
+    # zalecenia z testów: przycisk obok imienia i nazwiska (Filip 2026-12-25)
+    if any(dane["trener"].values()) and trener.button("Dla trenera", key="btn_dla_trenera"):
+        st.session_state["_pt_start"] = (name, "#/trener", str(time.time_ns()))
     start = st.session_state.get("_pt_start") or ("", None, "")
     start = start if start[0] == name else ("", None, "")
     # pasek przewijania zawsze na miejscu: gdy raz był, a raz nie, panel przy oknie ~880 px przełączał układ w kółko
@@ -5250,12 +5260,12 @@ def _render(df: pd.DataFrame) -> None:
         if athlete_col and athlete_col in df.columns and not df.empty
         else ""
     )
-    _render_athlete_hero(
+    trener = _render_athlete_hero(
         loaded_name, df=df, athlete_col=athlete_col, splits=splits,
     )
     _render_data_status_banner()
 
-    _pt_widok(loaded_name)
+    _pt_widok(loaded_name, trener)
 
     # Deep-link ?norms=1 — otwórz dialog NORMS od razu (audyt/screeny,
     # linki). Konsumowane raz.

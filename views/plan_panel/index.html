@@ -113,6 +113,7 @@ try { if (getComputedStyle(parent.document.querySelector(".stApp")).colorScheme 
   td.lnk{white-space:nowrap;line-height:1}
   .film{display:inline-block;vertical-align:middle}
   .film-input{border:1px dashed var(--film-l);background:var(--film-bg);border-radius:6px;font-size:12px;color:var(--mute);padding:3px 8px;width:100%;box-sizing:border-box}
+  tr:has(.name:placeholder-shown) .film-input{border-color:transparent;background:transparent}   /* czerwone = brak filmu, nie pusty wiersz */
   .rowdel{border:none;background:transparent;color:var(--ikona);font-size:15px;cursor:pointer;padding:4px 3px;line-height:1}
   .rowdel:hover{color:var(--zle)}
   .foot{padding:10px 0;display:flex;gap:8px;align-items:center}
@@ -466,7 +467,7 @@ function tygodnieZWynikami(lista) {
 }
 function delRow(ex) {
   const w = tygodnieZWynikami([ex]);
-  if (w.length && !confirm(`„${ex.exercise || "To ćwiczenie"}” ma wyniki zawodnika (W${w.join(", W")}).\nUsunąć z planu?`)) return;
+  if (w.length && !confirm(`„${ex.exercise || "To ćwiczenie"}” ma wyniki zawodnika (Week ${w.join(", ")}).\nUsunąć z planu?`)) return;
   S.workout.exercises.splice(S.workout.exercises.indexOf(ex), 1); commit();
 }
 function commit() { S.pdfPng = ""; render(); SEND({ workout: S.workout }); }
@@ -566,7 +567,7 @@ function editorSection(sec) {
     const open = S.noteOpen === id;
     return `<tr>
       ${sec.simple ? "" : `<td><input class="slot" data-f="slot" data-id="${esc(id)}" value="${esc(ex.slot)}"></td>`}
-      <td><input class="name" data-f="exercise" data-id="${esc(id)}"
+      <td><input class="name" placeholder=" " data-f="exercise" data-id="${esc(id)}"
                  value="${esc(ex.exercise)}" title="${esc(ex.exercise)}"></td>
       ${weekCells}
       ${sec.simple ? `<td><input class="dose" data-f="dose1" data-id="${esc(id)}" value="${esc(rawDose(ex, 1))}"></td>` : ""}
@@ -1092,7 +1093,7 @@ document.addEventListener("click", (e) => {
     const ile = (S.workout.exercises || []).filter(x => (x.exercise || "").trim()).length;
     const wyn = tygodnieZWynikami(S.workout.exercises);
     const co = (ile ? `Przepadnie ${ile} ćwiczeń z rozpiską.` : "Ten trening jest pusty.")
-      + (wyn.length ? `\nPrzepadną też wyniki zawodnika z W${wyn.join(", W")}.` : "");
+      + (wyn.length ? `\nPrzepadną też wyniki zawodnika z Week ${wyn.join(", ")}.` : "");
     if (confirm(`Usunąć „${S.workout.name || "ten trening"}" z planu?\n\n${co}`)) {
       SEND({ action: "usun_trening" });
     }

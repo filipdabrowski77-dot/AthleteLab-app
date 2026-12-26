@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
+  "crons": [
+    { "path": "/api/zyje", "schedule": "0 5 * * *" }
+  ],
   "functions": {
     "api/*.py": {
       "memory": 1024,

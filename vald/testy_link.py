@@ -20,18 +20,22 @@ from .library import LIBRARY_DIR
 
 _KLUCZ = "testy_link"
 _PLIK = LIBRARY_DIR / "testy_link.json"
-# bloki kafelka w kolejności Filipa: CMJ, SJ, RSI, IMTP, SL CMJ; na końcu ASH (bark)
+# bloki kafelka w kolejności Filipa: CMJ, SJ, RSI, IMTP, SL CMJ; po IMTP dwa ISO push (2026-12-26), na końcu ASH (bark)
 # (tytuł bloku, [(test pt_dane, wiersz, nazwa metryki albo None = jak w pt_dane)])
 _WYBOR = [
     ("CMJ", [("CMJ", "jh", None), ("CMJ", "rsimod", None)]),
     ("SJ", [("SJ", "jh", None)]),
     ("RSI", [("HJ", "rsi", "Hop Test"), ("DJ", "rsi", "Drop Jump")]),
     ("IMTP", [("IMTP", "pfbw", None)]),
-    ("SL CMJ", [("SLJ", "jh", None)]),
+    ("Ankle ISO push", [("RSAIP", "pfbw", None)]),
+    ("Knee ISO push", [("RSKIP", "pfbw", None)]),
+    ("SL CMJ", [("SLJ", "jh", None), ("SLJ", "rsimod", None)]),
     ("ASH", [("SHLDISOI", "pfkg", "ASH I · Peak Force"), ("SHLDISOY", "pfkg", "ASH Y · Peak Force"),
              ("SHLDISOT", "pfkg", "ASH T · Peak Force")]),
 ]
 _ILE_DNI = 12     # tyle ostatnich dni testów na wykresie
+_ASH = ("SHLDISOI", "SHLDISOY", "SHLDISOT")
+_SLUPKI = ("IMTP", "RSAIP", "RSKIP", *_ASH)      # testy siły: słupki 3D jak na Przeglądzie
 
 
 def _klucz_osoby(osoba: str, folder: str = "") -> str:
@@ -86,7 +90,11 @@ def tabela_stref(naz: str) -> list:
 def dla_osoby(vald: str, plec: str = "") -> dict | None:
     """Karty testów osoby (nazwa jak w VALD) z danych Performance testing."""
     from . import pt_dane
-    dane = pt_dane.zbuduj(vald, strefy_rsi=_strefy_rsi(plec), strefy_eur=[])
+    rsi_tab, eur_tab = _strefy_rsi(plec), tabela_stref("EUR_ZONES")
+    if not (rsi_tab and eur_tab):        # bez app.py obok strefy znikały z linku po cichu (2026-12-26)
+        raise RuntimeError("brak tabel stref RSI i EUR — uruchom z katalogu z app.py")
+    dane = pt_dane.zbuduj(vald, strefy_rsi=rsi_tab, strefy_eur=eur_tab,
+                          plec={"male": "M", "female": "K"}.get((plec or "").lower()))
     testy = dane.get("testy") or {}
     tabele = dane.get("strefy") or {}
     def punkty(v: dict, zm: dict | None, dec: int, obce: set, strefa: dict | None = None) -> list:
@@ -114,22 +122,28 @@ def dla_osoby(vald: str, plec: str = "") -> dict | None:
             # dni, w których na platformie stał ktoś inny — nie wynik tej osoby
             obce = set(t.get("inna_masa") or [])
             m = {"nazwa": nazwa or w["nazwa"], "j": w["j"], "dec": w["dec"], "kier": w["kier"]}
-            # osadzenie w tabeli stref (RSI, ASH): same nazwy i kolory, od najniższej
+            # osadzenie w tabeli stref (RSI, ASH), od najniższej; RSI z progami — strefy są tłem wykresu
             tab = tabele.get(w.get("strefy") or "")
             if isinstance(tab, list) and tab:
                 m["strefy"] = [{"n": z["name"], "k": z["color"]} for z in sorted(
                     tab, key=lambda z: (z.get("lo") is not None, z.get("lo") or 0))]
+                if wid == "rsi":
+                    for z in m["strefy"]:
+                        z["od"] = next(x["lo"] for x in tab if x["name"] == z["n"])
+                    # progi dla kobiet nie mają publikacji (komentarz przy RSI_ZONES_FEMALE w app.py)
+                    m["zr"] = "" if (plec or "").lower() in ("female", "k") else "Flanagan, 2025"
             if w["typ"] == "lp":
                 m.update(typ="lp", L=punkty(w["L"], w.get("zmL"), w["dec"], obce, w.get("strefaL")),
                          P=punkty(w["P"], w.get("zmP"), w["dec"], obce, w.get("strefaP")))
                 if not (m["L"] or m["P"]):
                     continue
             else:
-                m.update(typ="v", pkt=punkty(w["v"], w.get("zm"), w["dec"], obce, w.get("strefa")))
+                # RSI: zmiana w % zawsze (Filip 2026-12-26), także gdy skrzynia w Drop Jumpie była inna
+                zm = pt_dane._zmiany(w["v"], w["dec"])[0] if wid == "rsi" else w.get("zm")
+                m.update(typ="v", pkt=punkty(w["v"], zm, w["dec"], obce, w.get("strefa")))
                 if not m["pkt"]:
                     continue
-                # Drop Jump z różnych skrzyń nie jest tym samym testem: Performance
-                # testing nie liczy wtedy zmiany, a pod wykresem stoi, z jakiej skrzyni
+                # Drop Jump z różnych skrzyń: pod wykresem stoi, z jakiej skrzyni był wynik
                 sk = {p["d"]: (w.get("skrzynia") or {}).get(p["d"]) for p in m["pkt"]}
                 wys = {d: f"{max(x):g}" for d, x in sk.items() if x}
                 if len(set(wys.values())) > 1:
@@ -140,13 +154,41 @@ def dla_osoby(vald: str, plec: str = "") -> dict | None:
                         n = w["n"].get(p["d"])
                         if n:
                             p["dop"] = f"{n:.0f} N"
+                for p in m["pkt"]:                # RSI: czas kontaktu i wysokość tego samego skoku (Filip 2026-12-26)
+                    sk = (w.get("skok") or {}).get(p["d"])
+                    if sk and None not in sk:
+                        p["dop"] = f"{sk[0]:.0f} ms · {sk[1]:.1f} cm".replace(".", ",")
+            if typ in _SLUPKI:       # progi z tabeli testu w kolorach stref; Level 1 i 2 to dla zawodnika „cel”
+                m.update(s3=True, cele=pt_dane.podpisy_progow(w, nazwy=typ in _ASH))
+            f100 = typ in _SLUPKI and next((x for x in t["wiersze"] if x["id"] == "f100"), None)
+            if f100:
+                # w 100 ms: × masy ciała, N i zmiana od poprzedniego testu (Filip 2026-12-26)
+                for k, noga in (("pkt", ""), ("L", "L"), ("P", "P")):
+                    if not m.get(k):
+                        continue
+                    n = f100.get("n") or {}
+                    n = (n.get(noga) or {}) if noga else n
+                    w100 = {q["d"]: q for q in punkty(f100[noga or "v"], f100.get("zm" + noga), w["dec"], obce)}
+                    for p in m[k]:
+                        if p["d"] in w100:
+                            p.update(f=w100[p["d"]]["v"], fz=w100[p["d"]]["zm"], fn=round(n[p["d"]]) if n.get(p["d"]) else None)
             met.append(m)
             nazwy.append(t["nazwa"])
         if met:
             dni = sorted({p["d"] for m in met for k in ("pkt", "L", "P") for p in m.get(k) or []})
             # podtytuł = pełna nazwa testu, gdy blok to jeden test i mówi coś więcej niż tytuł
-            pod = nazwy[0] if len(set(nazwy)) == 1 and not nazwy[0].startswith(tytul) else ""
+            pod = nazwy[0] if len(set(nazwy)) == 1 and tytul.lower() not in nazwy[0].lower() else ""
             out.append({"test": tytul, "nazwa": pod, "ostatni": dni[-1], "metryki": met})
+            # EUR w opisie SJ: najlepszy CMJ ÷ SJ z tego samego dnia (tak liczy pt_dane), więc wyższy CMJ
+            # za dwa tygodnie go nie zmieni; SJ z dipem to nie jest czysty SJ — ten dzień się nie liczy
+            eur = tytul == "SJ" and next((x for x in dane.get("wskazniki") or [] if x["id"] == "eur"), None)
+            obce = {d for k in ("SJ", "CMJ") for d in (testy.get(k) or {}).get("inna_masa") or []}
+            dni = [d for d, x in (eur["v"] if eur else {}).items()
+                   if x is not None and d not in obce and (eur.get("czysty") or {}).get(d) is not False]
+            if dni:
+                d = max(dni)
+                out[-1]["eur"] = {"d": d, "v": round(float(eur["v"][d]), 2), "s": eur["strefa"][d],
+                                  "strefy": [{"n": z["name"], "k": z["color"], "z": z["label"]} for z in eur_tab]}
     if not out:
         return None
     return {"ostatni": max(k["ostatni"] for k in out), "testy": out}
@@ -181,10 +223,7 @@ def zbierz(dodaj=()) -> dict:
         vald = prof.get("vald") or nazwa
         if vald not in lista:
             continue
-        try:
-            w = dla_osoby(vald, prof.get("sex") or "")
-        except Exception:
-            w = None
+        w = dla_osoby(vald, prof.get("sex") or "")      # błąd ma być widać: po cichu zabrałby tej osobie wyniki z linku
         if w:
             osoby[klucz] = {**w, "plany": ids}
     return {"aktualizacja": date.today().isoformat(), "osoby": osoby}

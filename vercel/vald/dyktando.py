@@ -516,7 +516,8 @@ def parsuj_dyktando(tekst: str) -> dict:
                 treningi.append({"title": "", "items": []})
             pola = [p.strip() for p in l[1:].split("|")]
             glowa = pola[0]
-            m = re.match(r"^(\d+[a-hA-H]?)\s+(.+)$", glowa)
+            # numer ćwiczenia kończy się na 19: „120 plank”, „45 back extension” to już nazwa (2026-12-26)
+            m = re.match(r"^(1?\d[a-hA-H]?)\s+(.+)$", glowa)
             slot, nazwa = (m.group(1), m.group(2)) if m else ("", glowa)
             wskazana = ""
             if "=>" in nazwa:
@@ -538,6 +539,8 @@ def parsuj_dyktando(tekst: str) -> dict:
                     it["tempo"] = p.split(":", 1)[1].strip()
                 elif pl.startswith("uwagi:") or pl.startswith("uwaga:"):
                     it["note"] = p.split(":", 1)[1].strip()
+                elif pl.startswith("przerwa:"):
+                    it["rest"] = p.split(":", 1)[1].strip()
                 elif pl.startswith("w") and re.match(r"^w\d+\s*:", pl):
                     # jawny tydzień: „w3: 3 x 5"
                     nr_t = int(re.match(r"^w(\d+)", pl).group(1))
@@ -600,6 +603,8 @@ def zbuduj_items(pozycje: list[dict]) -> list[dict]:
         for i, d in enumerate(it["dawki_norm"], 1):
             if d:
                 weeks[str(i)] = _dawka_na_tydzien(d)
+                if it.get("rest"):
+                    weeks[str(i)]["rest"] = it["rest"]
         items.append({"section": it["section"], "slot": it.get("slot", ""),
                       "exercise": it["nazwa"], "note": it.get("note", ""),
                       "tempo": it.get("tempo", ""), "weeks": weeks})
@@ -753,6 +758,39 @@ def _dodaj_dzien(sesje: list[dict], nowa: dict) -> None:
     sesje[:] = uklad
 
 
+def _tylko_pewne(dane: dict, prog: float) -> list[str]:
+    """Nazwy z Bazy; ValueError, gdy któreś ćwiczenie nie jest rozstrzygnięte."""
+    from . import exlib
+    nazwy, al, niepewne = [e["name"] for e in exlib.exercises()], aliasy(), []
+    for tr in dane["treningi"]:
+        rozstrzygnij(tr["items"], nazwy, al)
+        niepewne += [it for it in tr["items"] if it["pewnosc"] < prog]
+    if niepewne:
+        raise ValueError("nierozstrzygnięte nazwy: " + ", ".join(
+            f"{it['tekst']!r} (linia {it['linia']})" for it in niepewne))
+    return nazwy
+
+
+def _nowe_dni(dane: dict) -> list[dict]:
+    from .training import new_id
+    podane = {klucz_dnia(tr["title"]) for tr in dane["treningi"] if tr["title"]}
+    sesje: list = []
+    for tr in dane["treningi"]:
+        _dodaj_dzien(sesje, {
+            "id": new_id(), "title": tr["title"] or nowy_tytul(sesje, podane),
+            "items": zbuduj_items(tr["items"]), "done_date": "", "plan_date": ""})
+    return sesje
+
+
+def plan_do_pdf(dane: dict, prog: float = 0.999) -> dict:
+    """Plan z dyktanda na sam PDF, w apce nic nie powstaje (Filip 2026-12-26: „pytaj mnie, czy PDF,
+    czy aplikacja, żeby nie robić bezsensownej roboty”)."""
+    _tylko_pewne(dane, prog)
+    p = dane["plan"]
+    return {"athlete": p["athlete"], "name": p["name"], "weeks": int(p["weeks"] or 4),
+            "start_date": p["start"] or date.today().isoformat(), "sessions": _nowe_dni(dane)}
+
+
 def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
     """Tworzy plan w bazie apki. Gdy zawodnik ma już plan o tej nazwie,
     DOPISUJE do niego treningi (nowy tytuł = nowy trening; ten sam tytuł =
@@ -760,22 +798,13 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
     Filip dokłada dzień A do planu, w którym jest już dzień C, bez
     zakładania drugiego planu. Rzuca ValueError, gdy któraś nazwa nie jest
     rozstrzygnięta (pewność < prog) — najpierw popraw plik (`=> Nazwa` albo `!`)."""
-    from . import exlib
     from .shell import _folder, _przypisz_zawodnika
     from .training import create_plan, litera_treningu, new_id, upsert_plan
-    nazwy = [e["name"] for e in exlib.exercises()]
-    al = aliasy()
     p = dane["plan"]
     p["athlete"] = osoba(p["athlete"])
     if not (p["athlete"] and p["name"]):
         raise ValueError("nagłówek 'plan:' musi mieć zawodnika i nazwę planu")
-    niepewne = []
-    for tr in dane["treningi"]:
-        rozstrzygnij(tr["items"], nazwy, al)
-        niepewne += [it for it in tr["items"] if it["pewnosc"] < prog]
-    if niepewne:
-        raise ValueError("nierozstrzygnięte nazwy: " + ", ".join(
-            f"{it['tekst']!r} (linia {it['linia']})" for it in niepewne))
+    nazwy = _tylko_pewne(dane, prog)
     import datetime as _dt
     podane = {klucz_dnia(tr["title"]) for tr in dane["treningi"] if tr["title"]}
     plan = istniejacy_plan(p["athlete"], p["name"])
@@ -805,7 +834,7 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
             # zakończony trening bez wpisanych serii też jest zrobiony: podmiana zostawiała datę,
             # ocenę i uwagę przy ćwiczeniach, których zawodnik nie robił (2026-12-24)
             elif _ma_wykonanie(stara.get("items")) or any(
-                    stara.get(k) for k in ("done_weeks", "ocena_weeks", "uwaga_weeks")):
+                    stara.get(k) for k in ("done_weeks", "ocena_weeks", "uwaga_weeks", "powtorki")):
                 raise ValueError(f"trening „{tytul}” ma już wpisy zawodnika — "
                                  "popraw go w edytorze, nie z dyktanda")
             else:
@@ -824,11 +853,7 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
         upsert_plan(plan)
     else:
         start = date.fromisoformat(p["start"]) if p["start"] else date.today()
-        sesje = []               # dni przed create_plan: ono już zapisuje, a odmowa ma nie zostawić pustego planu
-        for tr in dane["treningi"]:
-            _dodaj_dzien(sesje, {
-                "id": new_id(), "title": tr["title"] or nowy_tytul(sesje, podane),
-                "items": zbuduj_items(tr["items"]), "done_date": "", "plan_date": ""})
+        sesje = _nowe_dni(dane)  # dni przed create_plan: ono już zapisuje, a odmowa ma nie zostawić pustego planu
         plan = create_plan(p["athlete"], p["name"], start, int(p["weeks"] or 4),
                            group=_folder(p.get("group", "")))      # „triathlon” to folder „Triathlon”
         plan["created"] = _dt.datetime.now().isoformat(timespec="seconds")
@@ -873,6 +898,7 @@ def raport(dane: dict) -> str:
                 kand = "   kandydaci: " + ", ".join(f"{n} ({s})" for n, s in it["kandydaci"])
             dawki = " | ".join(d or "·" for d in it["dawki_norm"]) or "—"
             extra = (f"   tempo: {it['tempo']}" if it["tempo"] else "") + \
+                    (f"   przerwa: {it['rest']}" if it.get("rest") else "") + \
                     (f"   uwagi: {it['note']}" if it["note"] else "")
             linie.append(f"  {it.get('slot') or ' ':>3} {znak} {it['tekst']:<38} → "
                          f"{it['nazwa']:<38} {it['pewnosc']:.2f}   {dawki}{extra}{kand}")

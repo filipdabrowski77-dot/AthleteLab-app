@@ -38,9 +38,10 @@ LYDKA_SZYBKOSC = ["plyometria", "calf raise z maks. intencją wspięcia",
 # mają te same metody co Concentric Impulse, każda dokłada tylko swój nacisk.
 _CONC, _P1, _P2 = "Concentric Impulse", "P1 Concentric Impulse", "P2 Concentric Impulse"
 _LAND = "Peak Landing Force"
-_KROTKO = {"Eccentric Braking Impulse": "Braking", "Eccentric Deceleration Impulse": "Deceleration", _P1: "P1", _P2: "P2"}
+_KROTKO = {"Eccentric Braking Impulse": "Braking", "Eccentric Impulse": "Eccentric",
+           "Eccentric Deceleration Impulse": "Deceleration", _P1: "P1", _P2: "P2"}
 ASYMETRIE = [
-    ("ecc", "hamowanie", ("Eccentric Braking Impulse", "Eccentric Deceleration Impulse"), 10,
+    ("ecc", "hamowanie", ("Eccentric Braking Impulse", "Eccentric Impulse", "Eccentric Deceleration Impulse"), 10,
      ["sprawdź zakresy stawu skokowego i biodra",
       "jednonóż: wolna ekscentryka, supramax ecc, deep tier plyo, landing soft"]),
     ("rfd", "szybka ekscentryka", ("Eccentric Deceleration RFD",), 15,
@@ -54,14 +55,14 @@ ASYMETRIE = [
 # wzorca push kolana). Metody z jego planów: do tej reguły nie podał własnych.
 SILA_PROG = 10
 SILA = [("lydka", "łydka", [("RSAIP", "pfbw")], LYDKA_SILA),
-        ("push", "wzorzec push kolana", [("RSKIP", "pfbw"), ("IMTP", "a:Peak Force")],
+        ("push", "wzorzec push kolana", [("RSKIP", "pfbw"), ("IMTP", "a:Peak Force"), ("ISOSQT", "a:Peak Force")],
          ["jednonóż: Bulgarian split squat, split squat", "leg ext, leg ext supramax"]),
-        ("hamstring", "hamstring", [("SLHNTI", "pfmax")], ["SL RDL, leg curl jednonóż, leg curl supramax"]),
+        ("hamstring", "hamstring", [("SLHNTI", "pfmax"), ("SLHNNI", "pfmax")], ["SL RDL, leg curl jednonóż, leg curl supramax"]),
         ("bark", "bark", [("SHLDISOI", "pfkg"), ("SHLDISOY", "pfkg"), ("SHLDISOT", "pfkg")],
          ["ISO shoulder hold, literki Y T W"])]
 # asymetria w skokach: czego brakuje, żeby sprawdzić, czy stoi za nią deficyt siły
-DO_SPRAWDZENIA = [("Knee extension force test", ()), ("Knee flexion force test", ("SLHNTI",)),
-                  ("siła we wzorcu push: IMTP, Knee ISO push albo squat push", ("IMTP", "RSKIP"))]
+DO_SPRAWDZENIA = [("Knee extension force test", ()), ("Knee flexion force test", ("SLHNTI", "SLHNNI")),
+                  ("siła we wzorcu push: IMTP, Knee ISO push albo squat push", ("IMTP", "RSKIP", "ISOSQT"))]
 ROZWIN = "warto rozwinąć assessment o testy siły"      # gdy nie ma ani Knee ISO push, ani IMTP
 # w nawiasie przy zaleceniu stoi nazwa testu z jego zakładki (Filip: „zawsze dopisek, z czego wyszło”)
 ANKLE, KNEE = NAZWY["RSAIP"][3], NAZWY["RSKIP"][3]
@@ -240,6 +241,6 @@ def _zalecenia(dane: dict) -> dict:
     if brak:
         skad = "asymetria " + " i ".join(sorted(zle_skoki))
         kafle.append(_kafel("testy", "Brakujące testy", ZOLTY, [
-            _wn("t", "sprawdź, czy to deficyt siły", [skad], brak) if testy.get("RSKIP") or testy.get("IMTP")
+            _wn("t", "sprawdź, czy to deficyt siły", [skad], brak) if any(testy.get(t) for t in ("RSKIP", "IMTP", "ISOSQT"))
             else _wn("t", ROZWIN, [skad, "brak Knee ISO push i IMTP"], brak)]))
     return {"kafle": [k for k in kafle if k], "ok": ok}

@@ -38,9 +38,9 @@ if _token:
 else:
     st.markdown(
         "<div style='max-width:420px;margin:80px auto;text-align:center;"
-        "color:#54606F;'>"
+        "color:#a8a49b;'>"
         "<div style='font-size:40px;'>🔒</div>"
-        "<div style='font-size:17px;font-weight:700;color:#0F1722;"
+        "<div style='font-size:17px;font-weight:700;color:#f4f2ed;"
         "margin:8px 0 4px;'>Brak dostępu</div>"
         "Otwórz link do planu, który dostałeś od trenera.</div>",
         unsafe_allow_html=True,

@@ -28,7 +28,7 @@ if not os.path.isdir(os.path.join(KORZEN, "vald")):
     if _repo not in sys.path:
         sys.path.append(_repo)
 
-TYPY_ZAWODNIKA = ("cwiczenie", "koniec")
+TYPY_ZAWODNIKA = ("cwiczenie", "koniec", "powtorz")
 
 
 def _ws(ws: str) -> None:
@@ -52,8 +52,10 @@ def _okres(plan: dict) -> str:
 
 
 def _poprzednie(plan: dict, plany: list) -> list:
-    """Inne plany tej osoby, które mają ćwiczenia — od najnowszego."""
+    """Inne plany tej osoby, które mają ćwiczenia — od najnowszego. Rozpisany z góry plan, który
+    jeszcze się nie zaczął, nie jest „wykonany” (2026-12-26)."""
     return sorted((p for p in plany if p.get("id") != plan.get("id")
+                   and str(p.get("start_date") or "") <= str(date.today())
                    and any(s_.get("items") for s_ in (p.get("sessions") or []))),
                   key=lambda p: str(p.get("start_date") or ""), reverse=True)
 
@@ -75,7 +77,7 @@ def ladunek(token: str, ws: str = "", stary: str = "") -> dict | None:
     `tylko_odczyt` (zawodnik ogląda, nie wpisuje; Filip 2026-12-24)."""
     _ws(ws)
     from vald import ui_training as ut
-    from vald.training import current_week, ensure_sessions, plan_end
+    from vald.training import current_week, ensure_sessions, ktory_raz, mozna_cofnac, nr_tygodnia, plan_end
     plan, info = ut._plan_zawodnika(token)
     if not plan:
         return None
@@ -111,11 +113,14 @@ def ladunek(token: str, ws: str = "", stary: str = "") -> dict | None:
     return {
         "plan": {"id": plan.get("id", ""), "nazwa": plan.get("name", ""),
                  "imie": osoba.split(" ")[0], "osoba": osoba,
-                 "tygodnie": n_tyg, "start": str(plan.get("start_date") or ""),
+                 "tygodnie": n_tyg, "od": nr_tygodnia(plan, 1), "start": str(plan.get("start_date") or ""),
                  "okres": _okres(plan)},
         "baner": {},   # bez komunikatów o datach planu (Filip 2026-11-11)
         "biezacy_tydzien": cw,
         "treningi": treningi,
+        # tygodnie robione od nowa: który raz i czy da się jeszcze cofnąć
+        "powtorki": {str(w): {"raz": ktory_raz(plan, w), "cofnij": mozna_cofnac(plan, w)}
+                     for w in range(1, n_tyg + 1) if ktory_raz(plan, w) > 1},
         "kolejka": kolejka,
         "dane": dane,
         "tylko_odczyt": bool(stary),
@@ -133,7 +138,7 @@ def ladunek(token: str, ws: str = "", stary: str = "") -> dict | None:
 
 def zapisz(token: str, ops: list, ws: str = "") -> dict | None:
     """Operacje z telefonu → plany (ta sama droga co _trk_konsumuj w apce).
-    Dozwolone: tylko plany tej osoby i tylko serie / „Zakończ trening”.
+    Dozwolone: tylko plany tej osoby i tylko serie / „Zakończ trening” / „Powtórz Week N”.
     Funkcja jest bezstanowa, więc lista zastosowanych id jest pusta —
     operacja „cwiczenie” niesie pełny stan, „koniec” nie przesuwa daty,
     ponowienie po zgubionym ack niczego nie psuje."""
@@ -193,6 +198,21 @@ def obsluz_plan(h) -> None:
         odpowiedz(h, 404, {"blad": "Ten link jest nieaktywny"})
         return
     odpowiedz(h, 200, wynik)
+
+
+def obsluz_zyje(h) -> None:
+    """Raz dziennie z `crons` w vercel.json: odczyt planów z bazy. Darmowy Supabase usypia projekt po
+    tygodniu bez ruchu i wtedy nie działa żaden link (Filip 2026-12-25: „żeby to nie wyparowało”)."""
+    if _bez_bazy(h):
+        return
+    _ws("")
+    from vald import store
+    try:
+        store.kv_get("training_plans")
+    except (RuntimeError, OSError) as e:
+        odpowiedz(h, 503, {"blad": "Baza nie odpowiada.", "szczegoly": str(e)[:200]})
+        return
+    odpowiedz(h, 200, {"ok": True})
 
 
 def obsluz_zapisz(h) -> None:

@@ -4,8 +4,8 @@
   "start_url": "../../",
   "scope": "../../",
   "display": "standalone",
-  "background_color": "#F6F8FB",
-  "theme_color": "#F6F8FB",
+  "background_color": "#14161a",
+  "theme_color": "#14161a",
   "icons": [
     {
       "src": "aph-trener-180.png",

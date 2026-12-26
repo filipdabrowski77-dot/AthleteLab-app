@@ -30,7 +30,7 @@ from .profiles import (coach_of, get_profile, hidden_names, load_profiles,
                        names_for_coach, podpiete, rename_profile, save_profile,
                        set_coach, set_hidden, set_info, _klucz)
 from .training import (_kosz_load, _kosz_save,
-                       create_plan, delete_plan, duplicate_as_next_block,
+                       create_plan, current_week, delete_plan, duplicate_as_next_block,
                        restore_plan,
                        ensure_sessions, get_all_plans,
                        get_or_create_share_token, is_current, new_id,
@@ -73,7 +73,7 @@ header[data-testid="stHeader"]{display:none!important}
 section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
 [data-testid="collapsedControl"]{display:none!important}
 .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"]{background:var(--aph-page)!important}
-div[data-testid="stCustomComponentV1"]{display:block}
+[data-testid="stCustomComponentV1"]{display:block}
 [data-testid="stMain"] [data-testid="stVerticalBlock"]{gap:0!important}
 [data-testid="stToast"]{font-family:Archivo,system-ui,sans-serif}
 /* u góry dymek stawał na przyciskach „＋ Nowy plan”, „PDF”, „Telefon”, „Udostępnij” */
@@ -544,12 +544,11 @@ def _wykonanie_profilu(plany: list[dict]) -> list[dict]:
 
     Jeden wpis = jeden trening w jednym tygodniu: serie z ciężarem i powtórzeniami
     plus to, czego zawodnik świadomie nie zrobił (Filip 2026-09-18)."""
-    from .training import przecinek_dziesietny, wykonanie_sesji
+    from .training import ktory_raz, nr_tygodnia, podejscia, przecinek_dziesietny, wykonanie_sesji
     from .ui_training import _tr_nazwa_dnia
     out = []
     for p in plany:
-        sesje = ensure_sessions(p)
-        for i, s in enumerate(sesje):
+        for i, s in ((i, y) for i, x in enumerate(ensure_sessions(p)) for y in podejscia(x)):
             dzien = _tr_nazwa_dnia(s, i)
             zrobione = s.get("done_weeks") or {}
             zaczete = s.get("started_weeks") or {}
@@ -574,7 +573,9 @@ def _wykonanie_profilu(plany: list[dict]) -> list[dict]:
                     "plan": p.get("name", ""),
                     "plan_id": p.get("id", ""),
                     "trening": dzien,
-                    "week": wk,
+                    "week": nr_tygodnia(p, wk),
+                    # tydzień powtórzony: który to raz; 0 = robiony raz
+                    "raz": s.get("nr") or (ktory_raz(p, wk) if ktory_raz(p, wk) > 1 else 0),
                     "date": _d(iso) if iso else "—",
                     "iso": iso,
                     "status": ("zapisany" if str(wk) in zrobione
@@ -658,9 +659,9 @@ def _najlepsza_seria(serie: list) -> str:
     # ćwiczenie ze stronami: cięższa strona wybiera serię, napis „P 27,5 L 32,5”
     best = max(ok, key=lambda x: (max(_liczba(x.get("kg")), _liczba(x.get("kg_l"))),
                                   _liczba(x.get("reps"))))
-    from .ui_training import _trk_kg_txt
+    from .ui_training import _trk_kg_txt, _trk_razy
     kg, reps = _trk_kg_txt(best), str(best.get("reps") or "").strip()
-    return f"{kg}×{reps}" if kg and reps else f"{kg} kg" if kg else f"×{reps}" if reps else "✓"
+    return f"{kg}×{reps}" if kg and reps else kg if kg == "BW" else f"{kg} kg" if kg else _trk_razy(reps) if reps else "✓"
 
 
 def _postep_profilu(plany: list[dict], biezacy: dict | None) -> dict | None:
@@ -668,7 +669,7 @@ def _postep_profilu(plany: list[dict], biezacy: dict | None) -> dict | None:
     pierwszy ile robili, tydzień drugi ile zrobili”. Tabela bieżącego planu
     (bez niego — ostatniego z wpisami): ćwiczenia główne × tygodnie, w komórce
     najlepsza seria. Prep i Plyo pomijam — tam są same ✓."""
-    from .training import item_weeks
+    from .training import item_weeks, nr_tygodnia
     from .ui_training import _tr_nazwa_dnia
 
     def _wiersze(p: dict) -> list:
@@ -680,8 +681,10 @@ def _postep_profilu(plany: list[dict], biezacy: dict | None) -> dict | None:
             for it in (s.get("items") or []) + usuniete:
                 if it.get("section") in ("Prep", "Prep 2", "Plyo & Power"):
                     continue
-                ws = item_weeks(it)
-                tyg = {str(w): _najlepsza_seria((ws.get(str(w)) or {}).get("sets_done") or [])
+                # powtarzany tydzień bez nowych wyników: zostaje wynik z poprzedniego razu
+                razy = [x for r in s.get("powtorki") or [] for x in r["items"] if x.get("exercise") == it.get("exercise")]
+                tyg = {str(w): next(filter(None, (_najlepsza_seria((item_weeks(x).get(str(w)) or {}).get("sets_done") or [])
+                                                  for x in (it, *reversed(razy)))), "")
                        for w in range(1, int(p.get("weeks") or 4) + 1)}
                 tyg = {k: v for k, v in tyg.items() if v}
                 if tyg:
@@ -699,7 +702,7 @@ def _postep_profilu(plany: list[dict], biezacy: dict | None) -> dict | None:
             # tygodnie spychały bieżące poza ekran telefonu (V4-08)
             ost = max(int(k) for r in w for k in r["tyg"])
             return {"plan": p.get("name", ""), "plan_id": p.get("id", ""),
-                    "weeks": ost, "wiersze": w}
+                    "weeks": ost, "od": nr_tygodnia(p, 1), "wiersze": w}
     return None
 
 
@@ -709,14 +712,20 @@ def _postep_profilu(plany: list[dict], biezacy: dict | None) -> dict | None:
 # Squat jump bez własnej karty: wchodzi przez EUR we wskaźnikach.
 # Przegląd podopiecznego — ogólny zarys, głębsza analiza zostaje w Performance testing
 # (Filip 2026-12-23): DJ bez Peak Drive-Off, Squat Jump tylko jako EUR we wskaźnikach.
-# Od 2026-12-25: CMJ bez asymetrii, z Eccentric Peak Velocity; ASH samo Peak Force
+# Od 2026-12-25: CMJ bez asymetrii, z Eccentric Peak Velocity; ASH samo Peak Force; Ankle i Knee ISO push;
+# Drop Jump: czas kontaktu i wysokość z tego samego skoku co RSI, jak na Przeglądzie w Performance testing
+# Od 2026-12-26 testy siły to te same słupki 3D z progami; asymetria nóg stoi przy sile, bez osobnego wiersza
 _TRENDY = [
     ("CMJ", ("jh", "rsimod", "epv")),
     ("SLJ", ("jh", "rsimod")),
     ("DJ", ("rsi", "ctk", "jh", "a:Peak Drop Landing Force")),
     ("HJ", ("rsi",)),
-    ("IMTP", ("pfbw", "a:Peak Force")),
-    ("SLHNTI", ("pfmax", "as:pfmax")),
+    ("IMTP", ("pfn", "pfbw", "f100", "f200", "a:Peak Force")),
+    ("ISOSQT", ("pfn", "pfbw", "f100", "f200")),
+    ("RSAIP", ("pfbw",)),
+    ("RSKIP", ("pfbw",)),
+    ("SLHNTI", ("pfmax",)),
+    ("SLHNNI", ("pfmax",)),
     ("SHLDISOI", ("pfkg",)),
     ("SHLDISOY", ("pfkg",)),
     ("SHLDISOT", ("pfkg",)),
@@ -763,13 +772,7 @@ def _trendy(name: str) -> dict | None:
             return (zm or {}).get(punkty[-1]["d"])
 
         def metryka(t: dict, wid: str, bez: set) -> dict | None:
-            if wid.startswith("as:"):       # asymetria z wiersza L/P (najlepsze próby nóg)
-                w = next((w for w in t["wiersze"] if w["id"] == wid[3:]), None)
-                if not w or not pkt(w.get("as") or {}, bez):
-                    return None
-                return {"typ": "asym", "nazwa": "Asymetria " + w["nazwa"], "prog": 10, "prog2": 15,
-                        "regula": w["regula"], "pkt": pkt(w["as"], bez)}
-            w = next((w for w in t["wiersze"] if w["id"] == wid), None)
+            w = next((w for w in t.get("przeglad", []) + t["wiersze"] if w["id"] == wid), None)
             if not w:
                 return None
             m = {"nazwa": w["nazwa"], "j": w["j"], "dec": w["dec"], "kier": w["kier"],
@@ -783,28 +786,59 @@ def _trendy(name: str) -> dict | None:
                 m.update(typ="lp", L=L, P=P, zmL=ost(w.get("zmL"), w["L"], L, bez),
                          zmP=ost(w.get("zmP"), w["P"], P, bez))
                 m["pkt"] = L or P
+                if t["rodzina"].startswith("iso"):
+                    m.update({"as": pkt(w["as"], bez), "cele": pt_dane.podpisy_progow(w)})
             else:
                 m.update(typ="v", pkt=pkt(w["v"], bez))
                 m["zm"] = ost(w.get("zm"), w["v"], m["pkt"], bez)
                 if w.get("n") and m["pkt"]:          # IMTP: obok × masy ciała także N
                     n = w["n"].get(m["pkt"][-1]["d"])
                     m["dop"] = f"{n:.0f} N" if n else ""
+                sk = m["pkt"] and not w.get("skrzynia") and (w.get("skok") or {}).get(m["pkt"][-1]["d"])
+                if sk:                               # Hop Test: przy RSI kontakt i wysokość tego skoku
+                    m["dop"] = f"{sk[0]:.0f} ms · {sk[1]:.1f} cm".replace(".", ",")
                 if w.get("strefa") and m["pkt"]:     # RSI: strefa ostatniego wyniku
                     m["strefa"] = w["strefa"].get(m["pkt"][-1]["d"])
+                if w.get("skrzynia") and m["pkt"]:   # Drop Jump: przy innej skrzyni nie ma zmiany w %
+                    cm = ["–".join(dict.fromkeys(f"{x:.0f}" for x in w["skrzynia"][p["d"]]))
+                          for p in m["pkt"][-2 if m["zm"] is None else -1:] if w["skrzynia"].get(p["d"])]
+                    m["dop"] = f"skrzynia {' → '.join(dict.fromkeys(cm))} cm" if cm else ""
             return m if m.get("pkt") else None
+
+        def z_najlepszego(t: dict) -> dict:
+            """Drop Jump: czas kontaktu i wysokość skoku, z którego jest RSI dnia (średnie z 3 prób
+            zostają na stronie testu)."""
+            rsi = next(w for w in t["wiersze"] if w["id"] == "rsi")
+            skok = {d: next((p["w"] for p in t["proby"][d] if p["id"] == i), {}) for d, i in t["naj"].items()}
+
+            def wiersz(w):
+                if w["id"] not in ("ctk", "jh"):
+                    return w
+                v = {d: x.get(w["id"]) for d, x in skok.items()}
+                return {**w, "v": v, "regula": rsi["regula"],
+                        "zm": pt_dane._zmiany(v, w["dec"], lambda a, b: rsi["zm"].get(a) is not None)[0]}
+            return {**t, "wiersze": [wiersz(w) for w in t["wiersze"]]}
 
         karty = []
         for typ, wiersze in _TRENDY:
             t = testy.get(typ)
             if not t:
                 continue
+            if typ == "DJ":
+                t = z_najlepszego(t)
+            if typ + ":as" in dane["ukryte"]:       # asymetria IMTP tylko u tych, którym ją włączono
+                wiersze = wiersze[:-1]
             met = [m for m in (metryka(t, w, obce(typ)) for w in wiersze) if m]
             if met:
                 # nagłówek z dni, które mają pokazany wynik — nie z dni z samymi próbami
                 dni_m = sorted({q["d"] for m in met for k in ("pkt", "L", "P")
                                 for q in m.get(k) or []})
-                karty.append({"test": typ, "nazwa": t["nazwa"], "pl": t["pl"],
+                karty.append({"test": typ, "nazwa": t["nazwa"], "pl": t["pl"], "sila": t["rodzina"].startswith("iso"),
                               "dni": len(dni_m), "ostatni": dni_m[-1], "metryki": met})
+
+        dj = next((k["ostatni"] for k in karty if k["test"] == "DJ"), "")
+        # Hop Test starszy niż Drop Jump zostaje w swojej zakładce, tak samo jak na Przeglądzie
+        karty = [k for k in karty if not (k["test"] == "HJ" and k["ostatni"] < dj)]
 
         def tabela(klucz: str) -> list:
             """Tabela stref: nazwa, zakres, barwa, co strefa oznacza, nad czym pracować."""
@@ -825,7 +859,7 @@ def _trendy(name: str) -> dict | None:
                                 + (f"CMJ z {z[o][8:]}.{z[o][5:7]}" if o in z else "ten sam dzień"),
                         "pkt": p, "zm": ost(w.get("zm"), w["v"], p, bez),
                         "strefy": tabela(w["id"]), "strefa": w["strefa"].get(o)})
-        # same testy spoza przeglądu (np. Run Specific ISO): kart nie ma, ale kafelek
+        # same testy spoza przeglądu (np. Squat): kart nie ma, ale kafelek
         # Performance testing dalej prowadzi do analizy
         return {"karty": karty, "wskazniki": wsk, "rsi": {"plec": dane["osoba"]["plec"], "strefy": tabela("rsi")},
                 "dni": len(dane["dni"]),
@@ -865,6 +899,22 @@ def _starty_osoby(name: str) -> list:
                     "_k": d_.isoformat() if d_ else "9999"})
     out.sort(key=lambda x: x.pop("_k"))
     return out
+
+
+def _tresc_treningu(items: list, wk: int, bez_filmu) -> list[dict]:
+    """Ćwiczenia treningu w danym tygodniu, na ekran planu: numery i dawki liczą
+    te same funkcje co link zawodnika."""
+    from .training import poza_tygodniem, week_params
+    from .ui_training import _PV_SEKCJE, _TRK_KOLEJNOSC, _pv_etykiety, _trk_dawka_pelna
+    sekcje: dict = {}
+    for it in items:
+        if not poza_tygodniem(it, wk):
+            sekcje.setdefault(it.get("section") or "Main", []).append(it)
+    kolej = sorted(sekcje, key=lambda s: _TRK_KOLEJNOSC.index(s) if s in _TRK_KOLEJNOSC else len(_TRK_KOLEJNOSC))
+    return [{"key": s, "tytul": _PV_SEKCJE.get(s, (0, 0, s))[2],
+             "cw": [{"nr": nr, "n": it["exercise"].strip(), "d": _trk_dawka_pelna(week_params(it, wk)),
+                     "t": str(it.get("tempo") or "").strip(), "bf": bez_filmu(it)}
+                    for nr, it in zip(_pv_etykiety(list(enumerate(sekcje[s])), s), sekcje[s])]} for s in kolej]
 
 
 def _profil_pelny(name: str, plans: list[dict]) -> dict:
@@ -979,7 +1029,7 @@ def _przepnij_rozpiski(stara: str, nowa: str) -> int:
     zapisem planów. Film jest szukany po nazwie, więc pozycja ze starą
     nazwą traci link. Zwraca, ile pozycji zmieniono."""
     from .dyktando import intensywnosc, przepnij_aliasy
-    from .training import zapamietaj_nazwe
+    from .training import podejscia, zapamietaj_nazwe
 
     def klucz(n):
         return " ".join((n or "").split()).lower()
@@ -996,7 +1046,7 @@ def _przepnij_rozpiski(stara: str, nowa: str) -> int:
     ile, zmienione = 0, []
     for pl in get_all_plans():
         zmiana = False
-        for sesja in (pl.get("sessions") or []):
+        for sesja in (y for x in (pl.get("sessions") or []) for y in podejscia(x)):
             for it in (sesja.get("items") or []):
                 byla = it.get("exercise") or ""
                 if po_zmianie(byla) != byla:
@@ -1203,8 +1253,9 @@ def build_data(screen: str) -> dict:
     # Powiadomienia (Filip 2026-09-30): kto zakończył który trening —
     # „Zakończ trening” (done_weeks) z ostatnich 14 dni, najnowsze pierwsze
     powiad = []
+    from .training import ktory_raz, nr_tygodnia, podejscia, wykonanie_sesji
     for p in moje_plany:
-        for i, s in enumerate(ensure_sessions(p)):
+        for i, s in ((i, y) for i, x in enumerate(ensure_sessions(p)) for y in podejscia(x)):
             for wk, iso in (s.get("done_weeks") or {}).items():
                 try:
                     d_ = date.fromisoformat(str(iso)[:10])
@@ -1215,20 +1266,29 @@ def build_data(screen: str) -> dict:
                     continue
                 powiad.append({"athlete": p.get("athlete", ""), "plan": p.get("name", ""),
                                "trening": _tr_nazwa_dnia(s, i),
-                               "week": int(wk), "date": f"{d_:%d.%m}",
-                               "_k": (d_.isoformat(), int(wk)), "_s": s})
+                               "week": nr_tygodnia(p, wk), "date": f"{d_:%d.%m}",
+                               "raz": s.get("nr") or (ktory_raz(p, wk) if ktory_raz(p, wk) > 1 else 0),
+                               "_k": (d_.isoformat(), int(wk)), "_s": s, "_wk": int(wk)})
+        # podopieczny kliknął „Powtórz Week N” (Filip 2026-12-26: „po kliknięciu ja dostaję info”)
+        for r in {(r["wk"], r["nr"]): r for s in ensure_sessions(p) for r in s.get("powtorki") or []}.values():
+            d_ = date.fromisoformat(r["kiedy"])
+            if -1 <= (dzis - d_).days <= 14:
+                powiad.append({"athlete": p.get("athlete", ""), "plan": p.get("name", ""), "week": nr_tygodnia(p, r["wk"]),
+                               "date": f"{d_:%d.%m}", "raz": r["nr"] + 1, "powtarza": True,
+                               "powod": r["powod"], "_k": (r["kiedy"], r["wk"]), "_s": None, "_wk": r["wk"]})
     powiad.sort(key=lambda n: n.pop("_k"), reverse=True)
     powiad = powiad[:8]
     # Filip 2026-12-24: w powiadomieniu od razu ocena ciężkości sesji, uwaga
     # zawodnika i to, czego nie zrobił (z powodem) — bez otwierania profilu
-    from .training import wykonanie_sesji
     for n in powiad:
-        s = n.pop("_s")
-        wk = str(n["week"])
+        s, nr = n.pop("_s"), n.pop("_wk")
+        if s is None:
+            continue
+        wk = str(nr)
         n["ocena"] = (s.get("ocena_weeks") or {}).get(wk) or 0
         n["uwaga"] = str((s.get("uwaga_weeks") or {}).get(wk) or "")
         n["niezrobione"] = [{"exercise": x["exercise"], "note": x["note"]}
-                            for x in wykonanie_sesji(s, n["week"]) if x["pominiete"]]
+                            for x in wykonanie_sesji(s, nr) if x["pominiete"]]
     data["powiadomienia"] = powiad
     data["queue"] = [{
         "id": t["id"],
@@ -1315,28 +1375,34 @@ def build_data(screen: str) -> dict:
                    f"{end:%d.%m.%Y}") if end else ""
         except Exception:
             pass
+        weeks = int(plan.get("weeks") or 4)
+
+        def bez_filmu(it):
+            return (not exlib.film(yt, it["exercise"])
+                    and it["exercise"].strip().lower() not in pominiete)
         workouts = []
         for i, s in enumerate(sessions):
             items = [it for it in (s.get("items") or [])
                      if (it.get("exercise") or "").strip()]
             # kafelek nie może krzyczeć o brak filmu przy ćwiczeniu, które
             # Filip świadomie zdjął z katalogu (2026-09-06)
-            no_film = sum(1 for it in items
-                          if not exlib.film(yt, it["exercise"])
-                          and it["exercise"].strip().lower() not in pominiete)
+            no_film = sum(1 for it in items if bez_filmu(it))
             dw = s.get("done_weeks") or {}
-            done = ("W" + " W".join(sorted(dw, key=int)) if dw
+            done = ("Week " + ", ".join(str(nr_tygodnia(plan, k)) for k in sorted(dw, key=int)) if dw
                     else (_d(s.get("done_date"), "%d.%m")
                           if s.get("done_date") else ""))
             workouts.append({
                 "letter": _tr_litera_treningu(s, i), "sid": s.get("id", ""),
                 "name": _tr_nazwa_dnia(s, i),
                 "count": len(items), "no_film": no_film, "done": done,
+                "tresc": [_tresc_treningu(items, w, bez_filmu) for w in range(1, weeks + 1)],
             })
         data["plan"] = {
             "id": plan["id"], "name": plan.get("name", ""),
             "athlete": plan.get("athlete", ""), "status": _status(plan),
-            "range": rng, "weeks": int(plan.get("weeks") or 4),
+            "range": rng, "weeks": weeks, "od": nr_tygodnia(plan, 1),
+            # po końcu planu ostatni tydzień, przed startem pierwszy — jak w linku zawodnika
+            "tydz": current_week(plan) or (weeks if end and date.today() > end else 1),
             "share_url": _share_url(plan), "workouts": workouts,
             "podglad_port": _podglad_lokalny(),
             "share_qr": _share_qr(_share_url(plan)),
@@ -1486,10 +1552,6 @@ def handle_action(ev: dict) -> None:
     if a == "wyloguj":
         from . import konta as _konta
         _konta.wyloguj()
-        st.rerun()
-
-    elif a == "wyglad":
-        wyglad.przelacz()
         st.rerun()
 
     elif a == "sciaga":
@@ -2292,7 +2354,44 @@ def _okno_narzedzia(id_: str) -> None:
                     "div[role='dialog'] [data-testid='stHtml']{width:100%!important;max-width:100%!important}</style>",
                     unsafe_allow_html=True)
         st.markdown(narzedzia.css(wyglad.tryb() == "ciemny"), unsafe_allow_html=True)
-        st.html(narzedzia.tresc(id_, naglowek=False))
+        rm = seria = None
+        if id_ == "nz-1rm":           # 1RM wpisany na górze przelicza całą tabelę na kilogramy (Filip 2026-12-25)
+            st.markdown("<style>.st-key-nz_rm_pola{gap:8px 14px!important}"
+                        "div[role='dialog'] .st-key-nz_rm_pola [data-testid='stElementContainer'],"
+                        "div[role='dialog'] .st-key-nz_rm_pola [data-testid='stHtml']{width:auto!important;flex:none}"
+                        ".st-key-nz_rm_pola [data-testid='stTextInput']{display:flex;flex-direction:row;align-items:center;gap:8px;width:auto!important}"
+                        ".st-key-nz_rm_pola label{flex:none;width:auto!important;margin:0!important;min-height:0!important}"
+                        ".st-key-nz_rm_pola [data-testid='stTextInputRootElement']{flex:none;width:68px!important}"
+                        ".st-key-nz_rm_pola .st-key-nz_1rm [data-testid='stTextInputRootElement'],"
+                        ".st-key-nz_rm_pola .st-key-nz_s_kg [data-testid='stTextInputRootElement']{width:96px!important}"
+                        ".st-key-nz_s_kg{border-left:1px solid var(--aph-line);padding-left:18px;margin-left:4px}"
+                        "div[role='dialog'] [data-testid='stElementContainer']:has(> iframe){position:absolute}</style>",
+                        unsafe_allow_html=True)
+            # kalkulator: seria (ciężar, powtórzenia, RPE) → szacowany 1RM, który od razu wchodzi do tabeli
+            # (Filip 2026-12-26); 1RM wpisany ręką czyści serię, więc zawsze liczy się to, co wpisane ostatnio
+            pola = ("nz_s_kg", "nz_s_powt", "nz_s_rpe")
+            z_pol = lambda: narzedzia.z_serii(*(st.session_state.get(k) for k in pola))
+
+            def _policzona():
+                if s := z_pol():
+                    st.session_state["nz_1rm"] = str(s["rm"])
+
+            with st.container(key="nz_rm_pola", horizontal=True, vertical_alignment="center"):
+                rm = narzedzia.kg(st.text_input("1RM (kg)", placeholder="np. 120", key="nz_1rm",
+                                                on_change=lambda: st.session_state.update(dict.fromkeys(pola, ""))))
+                for k, nazwa, np in zip(pola, ("Seria: ciężar (kg)", "powt.", "RPE"), ("np. 100", "3", "9")):
+                    st.text_input(nazwa, placeholder=np, key=k, on_change=_policzona)
+                seria = z_pol()
+                st.html(narzedzia.wynik_serii(seria))
+            # przelicza już przy pisaniu: Streamlit czeka na Enter, więc 0,4 s po ostatniej cyfrze Enter idzie sam
+            import streamlit.components.v1 as components
+            components.html("""<script>
+let t;
+parent.document.addEventListener("input", (e) => { const pole = e.target;
+  if (pole.closest(".st-key-nz_rm_pola")) { clearTimeout(t); t = setTimeout(() =>
+    pole.dispatchEvent(new parent.KeyboardEvent("keypress", { key: "Enter", charCode: 13, bubbles: true })), 400); } });
+</script>""", height=0)
+        st.html(narzedzia.tresc(id_, naglowek=False, rm=rm, proc_serii=seria and seria["proc"]))
         return
     ob = sciagi.obraz(id_)
     # st.image(width="stretch") kurczył kontener do 16 px (pomiar 2026-10-16) —

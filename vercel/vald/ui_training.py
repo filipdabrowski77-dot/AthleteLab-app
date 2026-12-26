@@ -552,6 +552,17 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
             if ops and nowa.get(_k):
                 nowa[_k] = _pp_shift(nowa[_k], ops)
         sessions[idx] = nowa
+        if ops:
+            for s_ in sessions:
+                for r in s_.get("powtorki") or []:
+                    r["wk"] = int(next(iter(_pp_shift({str(r["wk"]): 1}, ops)), 0))
+                    for x in r["items"] + r["removed_items"]:
+                        x["weeks"] = _pp_shift(x["weeks"], ops)
+                    for _k in ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks"):
+                        if r.get(_k):
+                            r[_k] = _pp_shift(r[_k], ops)
+                if s_.get("powtorki"):
+                    s_["powtorki"] = [r for r in s_["powtorki"] if r["wk"]]
         if ops:          # tygodnie planu sa wspolne — przesun tez inne treningi
             for j, s_ in enumerate(sessions):
                 if j == idx:
@@ -835,19 +846,19 @@ _PV_CSS = """<style>
         /* publiczna apka zawodnika nie ma motywu z app.py — bez tych
            zmiennych var(--aph-…) jest nieważne i style po cichu znikają
            (np. czarna pigułka aktywnego tygodnia) */
-        .stApp { --aph-ink:#1c1b18; --aph-bone:#ffffff; --aph-dim:#6f6b61;
-            --aph-mute:#8a867c; --aph-card:#ffffff; --aph-line:#e6e3db;
-            --aph-shadow:0 1px 2px rgba(28,27,24,.06);
+        .stApp { --aph-ink:#f4f2ed; --aph-bone:#17191d; --aph-dim:#a8a49b;
+            --aph-mute:#a29e95; --aph-card:#202329; --aph-line:#3a3e47;
+            --aph-shadow:0 1px 2px rgba(0,0,0,.35);
             --aph-display:-apple-system,"Segoe UI",system-ui,sans-serif;
             --aph-text:-apple-system,"Segoe UI",system-ui,sans-serif; }
         .stApp .pvhead { display:flex; justify-content:space-between;
             align-items:flex-start; gap:12px; padding: 6px 0 2px; }
         .stApp .pvhead .pvtitle { font-family: var(--aph-display); font-size:21px;
-            font-weight:800; color:#1c1b18; line-height:1.15; }
+            font-weight:800; color:#f4f2ed; line-height:1.15; }
         .stApp .pvhead .pvsub { font-family: var(--aph-text); font-size:13px;
-            color:#8a867c; margin-top:2px; }
+            color:#a29e95; margin-top:2px; }
         .stApp .pvbadge { font-family: var(--aph-text); font-size:12px;
-            font-weight:600; color:#6f6b61; background:#f2f1ec;
+            font-weight:600; color:#d3d0c8; background:#2b2f36;
             border-radius:999px; padding:5px 13px; white-space:nowrap; }
         .stApp .pvsec { display:flex; align-items:center; gap:8px;
             font-family: var(--aph-text); font-size:12px; font-weight:800;
@@ -856,7 +867,7 @@ _PV_CSS = """<style>
         .stApp .pvsec i { display:inline-block; width:4px; height:15px;
             border-radius:2px; }
         .stApp .pvrow { display:flex; gap:12px; align-items:flex-start;
-            border-bottom:1px solid #f5f4f0; padding-bottom:14px;
+            border-bottom:1px solid #2f333b; padding-bottom:14px;
             margin-bottom:16px; overflow-wrap:anywhere; }
         .stApp .pvslot { width:32px; height:32px; border-radius:999px;
             font-family: var(--aph-text); font-size:12px; font-weight:700;
@@ -865,21 +876,21 @@ _PV_CSS = """<style>
         .stApp .pvcol { display:flex; flex-direction:column; gap:4px;
             min-width:0; }
         .stApp .pvname { font-family: var(--aph-text); font-size:16px;
-            font-weight:700; color:#3d63c9; text-decoration:none; }
+            font-weight:700; color:#8fbcff; text-decoration:none; }
         .stApp .pvdose { font-family: var(--aph-text); font-size:15px;
-            font-weight:700; color:#1c1b18; font-variant-numeric:tabular-nums; }
+            font-weight:700; color:#f4f2ed; font-variant-numeric:tabular-nums; }
         .stApp .pvintent { font-family: var(--aph-text); font-size:12px;
-            font-weight:600; color:oklch(.5 .13 60); background:oklch(.96 .04 75);
+            font-weight:600; color:#f5b869; background:#3d2f17;
             border-radius:6px; padding:2px 8px; vertical-align:1px; }
         .stApp .pvdet { display:flex; flex-direction:column; gap:6px;
-            background:#f8f7f4; border-radius:10px; padding:10px 12px;
+            background:#1a1d22; border-radius:10px; padding:10px 12px;
             margin-top:4px; font-family: var(--aph-text); font-size:13px;
-            color:#6f6b61; }
-        .stApp .pvdet a { color:#3d63c9; font-weight:700; text-decoration:none; }
+            color:#a8a49b; }
+        .stApp .pvdet a { color:#8fbcff; font-weight:700; text-decoration:none; }
         /* pigułki tygodni i treningów jak .wkpill z designu */
         .stApp [class*="st-key-gymwk_"] button,
         .stApp [class*="st-key-gymt_"] button {
-            border:1px solid #e6e3db; background:#fff; color:#6f6b61;
+            border:1px solid #3a3e47; background:#202329; color:#d3d0c8;
             font-size:12px !important; font-weight:600 !important;
             border-radius:999px !important; min-height:44px !important;
             padding:6px 13px !important; }
@@ -892,6 +903,8 @@ _PV_CSS = """<style>
           .stApp [class*="st-key-gymt_"] button p { font-size:13px !important;
             letter-spacing:-0.02em; white-space:nowrap; }
         }
+        .stApp [class*="st-key-gymwk_"] button p,
+        .stApp [class*="st-key-gymt_"] button p { white-space:pre-line; line-height:1.2; }
         </style>"""
 
 _GYM_CSS = """<style>
@@ -1055,17 +1068,17 @@ def _render_plan_workout_body(plan: dict, sub: str,
             if st.query_params.get(_k) != _v:
                 st.query_params[_k] = _v
     # tryb trenera: na przycisku tygodnia data wykonania WYBRANEGO treningu
-    # („W2 · 12.09"), na przyciskach treningów data z bieżącego tygodnia
+    # („Week 2” i „12.09”), na przyciskach treningów data z bieżącego tygodnia
     _sel_s = (next((s_ for s_ in sessions if s_["id"] == sel), None)
               if trener or prowadzony else None)
     for row_start in range(0, weeks_n, 4):
         row_weeks = list(range(row_start + 1, min(row_start + 4, weeks_n) + 1))
         wk_cols = st.columns(len(row_weeks))
         for t, col in zip(row_weeks, wk_cols):
-            # zawodnik: pełne „Week 1” (Filip 2026-11-11: „rozwiń skróty”),
-            # trener z datą wykonania zostaje przy „W1 · 12.09” (4 w rzędzie)
+            # pełne „Week 1” wszędzie (Filip 2026-11-11: „rozwiń skróty”, 24.12:
+            # „zawsze”); u trenera data wykonania w drugiej linii przycisku
             _d = _trk_data(_sel_s, t) if trener else ""
-            lbl = f"W{t} · {_d}" if _d else (f"W{t}" if trener else f"Week {t}")
+            lbl = f"Week {t}" + (f"\n{_d}" if _d else "")
             # zawodnik: ✓ przy tygodniu, w którym zrobił wszystkie treningi (2026-10-10)
             if prowadzony and not trener and all(
                     str(t) in (s_.get("done_weeks") or {}) for s_ in sessions if s_.get("items")) \
@@ -1099,9 +1112,9 @@ def _render_plan_workout_body(plan: dict, sub: str,
             _sam = _TR_DZIEN.fullmatch(_t.upper())   # „B”, „Trening B”, „Dzień B”
             lbl = _l + (f" · {_t}" if _t and not _sam and not prowadzony else "")
             _d = _trk_data(s, wk) if trener else ""
-            # z datą sama litera — „B · Nogi i plecy · 24.09” wychodziło
-            # poza przycisk (audyt A2-10); pełny tytuł jest w nagłówku
-            lbl = f"{_l} · {_d}" if _d else lbl[:16]
+            # u trenera „Day A” z datą w drugiej linii — „B · Nogi i plecy · 24.09”
+            # wychodziło poza przycisk (audyt A2-10); pełny tytuł jest w nagłówku
+            lbl = (f"Day {_l}" + (f"\n{_d}" if _d else "")) if trener else lbl[:16]
             if prowadzony and not trener and str(wk) in (s.get("done_weeks") or {}):
                 lbl = f"{_l} ✓"          # zawodnik: trening zrobiony w tym tygodniu
             if col.button(lbl, key=f"gymt_{s['id']}",
@@ -1317,7 +1330,8 @@ _TRK_STANY = ("ok", "skip", "")
 # element listy na serie: „6", „6+6" (na stronę), „6-8"
 _TRK_ELEMENT_LISTY = re.compile(r"^\d+(?:\s*[+\-–]\s*\d+)?$")
 # „2 x 5", „1x 6-10", „1 x ISO…" → (liczba serii, powtórzenia albo nic)
-_TRK_N_X_R = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:\s*-\s*\d+)?)?", re.I)
+# „3×70%” to trzy serie na 70 %, nie po 70 powtórzeń — ✓ wpisywał 70 (2026-12-26)
+_TRK_N_X_R = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:\s*-\s*\d+)?(?!\d*\s*%))?", re.I)
 # „+” oddziela SERIE tylko wtedy, gdy za nim nie stoi goła liczba: „3 x 20+20 kroków”,
 # „1 x 6+6+6”, „2×8+8 @ rpe 7”, „2 x 8+8 sec” to powtórzenia na stronę w JEDNEJ serii.
 # Pomiar na planach 2026-12-24: 61 wystąpień takich dawek dostawało o wiersz za dużo
@@ -1340,19 +1354,19 @@ _TRK_CSS = """<style>
             min-height: 112px !important; height: 100%; padding: 62px 14px 14px 16px !important;
             display: flex !important; align-items: flex-end !important;
             justify-content: flex-start !important; white-space: normal !important;
-            border-radius: 14px !important; border: 1px solid #e6e3db !important;
-            background: #fff !important; box-shadow: 0 1px 2px rgba(28,27,24,.04); }
-        .stApp [class*="st-key-trk_z_"] button:hover { border-color: #c9c5bb !important; }
+            border-radius: 14px !important; border: 1px solid #3a3e47 !important;
+            background: #202329 !important; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+        .stApp [class*="st-key-trk_z_"] button:hover { border-color: #5b606b !important; }
         .stApp [class*="st-key-trk_z_"] button p { text-align: left; font-size: 15.5px;
-            font-weight: 700; line-height: 1.25; color: #1c1b18; overflow-wrap: break-word;
+            font-weight: 700; line-height: 1.25; color: #f4f2ed; overflow-wrap: break-word;
             hyphens: auto; }
         .stApp [class*="st-key-trk_z_"] button::before { position: absolute; left: 16px;
-            top: 14px; width: 40px; height: 40px; border-radius: 10px; background: #f2f1ec;
-            color: #6f6b61; font: 700 13px/40px Archivo, system-ui, sans-serif;
+            top: 14px; width: 40px; height: 40px; border-radius: 10px; background: #343841;
+            color: #d3d0c8; font: 700 13px/40px Archivo, system-ui, sans-serif;
             text-align: center; letter-spacing: .02em; }
         .stApp [class*="st-key-trk_z_"] button::after { position: absolute; right: 12px;
-            top: 16px; padding: 3px 8px; border-radius: 6px; background: #e8f3e4;
-            color: #2f6e3b; font: 800 10.5px/1.3 Archivo, system-ui, sans-serif;
+            top: 16px; padding: 3px 8px; border-radius: 6px; background: #1c2f27;
+            color: #74d6a4; font: 800 10.5px/1.3 Archivo, system-ui, sans-serif;
             letter-spacing: .08em; }
         .stApp .st-key-trk_pop { display: none !important; }
         /* tablet w poziomie (Filip 2026-10-15): szeroka strona — komponent
@@ -1440,12 +1454,42 @@ def _trk_serie_plan(it: dict, wk: int) -> tuple:
         na_serie = [""] * n
     # dalsze serie dopisane za RPE: „rpe 9 + 2x 7 rpe 7/8" → +2 wiersze po 7
     # (też „rpe 7 + ISO 1x30-45 sek” — słowo przed „N x”; 10 wystąpień w planach 2026-12-24)
+    # „+ AMRAP BW”, „+ 2 serie 7-10”: bez „1 x” to też serie (Filip 2026-12-26 tak dyktuje)
     for czlon in _TRK_PLUS_SERII.split(str(p.get("intent") or ""))[1:]:
         c = _TRK_N_X_R.search(czlon)
         if c:
             na_serie += [_trk_powt_czlonu(c)] * int(c.group(1))
+        elif (c := re.match(r"\s*(\d+)?\s*(?:amrap|seri)", czlon, re.I)):
+            na_serie += [""] * int(c.group(1) or 1)
     na_serie = na_serie[:_TRK_MAX_SERII]
     return len(na_serie), na_serie, reps
+
+
+_TRK_POWT_KROTKO = re.compile(r"\d+(?:\s*[-–+]\s*\d+)*(?:\s*(?:sec|sek|s|min|m)\b|\s*/\s?(?:str|nog)\w*)?(?![\d%]|\s*%|\s*RM)|amrap|max\b", re.I)
+
+
+def _trk_reps_hinty(it: dict, wk: int, n: int) -> list:
+    """Powtórzenia z rozpiski osobno na każdą serię, gdy dawka ma serie dopisane po „+” albo dopisek
+    w nawiasie; [] = wystarcza reps_hint. W „2 x 7 + 1 x AMRAP” trzecia seria dostawała siódemkę
+    i ✓ zapisywał ją jako wynik, a „40 sec (blisko odcinki)” zostawiało puste pole (2026-12-26)."""
+    p = week_params(it, wk)
+    s_n, reps, intent = (str(p.get(k) or "").strip() for k in ("sets_n", "reps", "intent"))
+    czlony = _TRK_PLUS_SERII.split(" @ ".join(x for x in (reps, intent) if x))
+    if len(czlony) < 2 and "(" not in reps:
+        return []
+    out = []
+    for i, c in enumerate(czlony):
+        ile = re.match(r"\d+", s_n) if s_n and i == 0 else None
+        nxr = None if ile else _TRK_N_X_R.search(c) or re.match(r"\s*(\d+)\s*(?:seri|amrap)", c, re.I)
+        reszta = c[nxr.end(1):].lstrip(" x×") if nxr else c.strip()
+        m = _TRK_POWT_KROTKO.match(re.sub(r"^seri\w*\s*", "", reszta, flags=re.I))
+        if not m and "iso" in reszta.lower():            # „ISO nad drążkiem 10-30 sec”
+            m = re.search(r"\d+(?:\s*-\s*\d+)?\s*(?:sec|sek|s)\b", reszta, re.I)
+        h = m.group().strip() if m else ""
+        if len(h) > 7:
+            h = re.sub(r"\s*se[ck]$", " s", h, flags=re.I)
+        out += [h] * int((ile or nxr).group(0 if ile else 1) if ile or nxr else 1)
+    return (out + [""] * n)[:n]
 
 
 def _trk_seria_txt(s: dict) -> str:
@@ -1455,9 +1499,14 @@ def _trk_seria_txt(s: dict) -> str:
     kg = _trk_kg_txt(s)
     reps = str(s.get("reps") or "").strip()
     rpe = przecinek_dziesietny(s.get("rpe"))
-    txt = (f"{kg}×{reps}" if kg and reps else f"{kg} kg" if kg
-           else f"×{reps}" if reps else "✓")
+    txt = (f"{kg}×{reps}" if kg and reps else kg if kg == "BW" else f"{kg} kg" if kg
+           else _trk_razy(reps) if reps else "✓")
     return txt + (f" @{rpe}" if rpe else "")
+
+
+def _trk_razy(reps: str) -> str:
+    """„×10”, a czas bez krzyżyka: „40 sec”."""
+    return reps if re.search(r"\d\s*(?:sec|sek|s|min|m)\b", reps, re.I) else f"×{reps}"
 
 
 def _trk_kg_txt(s: dict) -> str:
@@ -1488,8 +1537,8 @@ def _trk_ostatnio(plan: dict, it: dict, wk: int, plany=(), sess: dict | None = N
     nazwie ćwiczenia, z dopiskiem nazwy planu. Tylko serie zrobione; bez
     nich stary Load wpisany tekstem („W1: 80 80 80", bez podpowiedzi kg).
     Bez etykiety „Ostatnio" — dokłada ją komponent."""
-    from .training import (SERIA_OK, load_tekstowy, przecinek_dziesietny,
-                           stan_serii)
+    from .training import (SERIA_OK, load_tekstowy, nr_tygodnia,
+                           przecinek_dziesietny, stan_serii)
 
     def _ok(tyg) -> list:
         return [s for s in ((tyg or {}).get("sets_done") or [])
@@ -1512,10 +1561,17 @@ def _trk_ostatnio(plan: dict, it: dict, wk: int, plany=(), sess: dict | None = N
         return (f"{prefiks}: {tekst}", "") if tekst else None
 
     ws = item_weeks(it)
+    # powtarzany tydzień: najbliżej jest ten sam tydzień z poprzedniego razu
+    for r in reversed((sess or {}).get("powtorki") or []):
+        x = next((x for x in r["items"] if r["wk"] == int(wk) and x.get("exercise") == it.get("exercise")), None)
+        d_ = _trk_data(r, wk)
+        wynik = x and _z_tygodnia(x["weeks"].get(str(wk)), f"Week {nr_tygodnia(plan, wk)}" + (f" · {d_}" if d_ else ""))
+        if wynik:
+            return wynik
     for w_ in range(int(wk) - 1, 0, -1):
         # z datą wykonania (Filip 2026-09-29: „każdy tydzień miał datę")
         d_ = _trk_data(sess, w_)
-        wynik = _z_tygodnia(ws.get(str(w_)), f"W{w_}" + (f" · {d_}" if d_ else ""))
+        wynik = _z_tygodnia(ws.get(str(w_)), f"Week {nr_tygodnia(plan, w_)}" + (f" · {d_}" if d_ else ""))
         if wynik:
             return wynik
     nazwa = (it.get("exercise") or "").strip().lower()
@@ -1535,26 +1591,30 @@ def _trk_ostatnio(plan: dict, it: dict, wk: int, plany=(), sess: dict | None = N
                     continue
                 for k, tyg in item_weeks(x).items():
                     d_ = _trk_data(s_, k)
-                    wynik = _z_tygodnia(tyg, f"{p.get('name', '')} W{k}"
+                    if not str(k).isdigit():
+                        continue
+                    wynik = _z_tygodnia(tyg, f"{p.get('name', '')} W{nr_tygodnia(p, k)}"
                                         + (f" · {d_}" if d_ else ""))
-                    if wynik and str(k).isdigit() and (best is None or int(k) > best[0]):
+                    if wynik and (best is None or int(k) > best[0]):
                         best = (int(k), wynik)
         if best:
             return best[1]
     return "", ""
 
 
-def _trk_historia(it: dict, wk: int, sess: dict | None) -> list:
+def _trk_historia(it: dict, wk: int, sess: dict | None, plan: dict = {}) -> list:
     """Inne tygodnie tego ćwiczenia z seriami ✓ i liczbami, rosnąco:
     [„W1 · 08.09: 80×5 · 70×5”]. Filip 2026-09-30: zawodnik i trener mają
     widzieć tydzień po tygodniu, ile było zrobione. Same ✓ bez liczb
     (rozgrzewka) pomijam — nic by nie mówiły."""
-    from .training import SERIA_OK, stan_serii
-    ws = item_weeks(it)
+    from .training import SERIA_OK, nr_tygodnia, stan_serii
+    # tydzień powtórzony stoi tyle razy, ile był robiony
+    tyg = [(int(k), it, sess) for k in item_weeks(it) if str(k).isdigit() and int(k) != int(wk)]
+    tyg = [(r["wk"], x, r) for r in (sess or {}).get("powtorki") or [] for x in r["items"]
+           if x.get("exercise") == it.get("exercise")] + tyg
     out = []
-    for w_ in sorted(int(k) for k in ws if str(k).isdigit()):
-        if w_ == int(wk):
-            continue
+    for w_, x_, sess in sorted(tyg, key=lambda t: t[0]):
+        ws = item_weeks(x_)
         ok = [x for x in ((ws.get(str(w_)) or {}).get("sets_done") or [])
               if isinstance(x, dict) and stan_serii(x) == SERIA_OK]
         if not any(str(x.get("kg") or "").strip() or str(x.get("kg_l") or "").strip()
@@ -1562,7 +1622,7 @@ def _trk_historia(it: dict, wk: int, sess: dict | None) -> list:
             continue
         d_ = _trk_data(sess, w_)
         nw = str((ws.get(str(w_)) or {}).get("wpisana_nazwa") or "").strip()
-        out.append(f"W{w_}" + (f" · {d_}" if d_ else "") + (f" · {nw}" if nw else "") + ": "
+        out.append(f"Week {nr_tygodnia(plan, w_)}" + (f" · {d_}" if d_ else "") + (f" · {nw}" if nw else "") + ": "
                    + " · ".join(_trk_seria_txt(x) for x in ok))
     return out
 
@@ -1577,7 +1637,7 @@ def _trk_dawka_pelna(p: dict) -> str:
         txt = f"{base} @ {intent}" if base else intent
     else:
         txt = f"{base} · {intent}" if base and intent else (base or intent)
-    txt = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", " × ", txt)
+    txt = re.sub(r"(?<=\d)\s*[x×](?:\s*(?=\d)|\s+(?=\S))", " × ", txt)
     txt = re.sub(r"(?:@\s*)*\brpe\s*", "@ RPE ", txt, flags=re.I)
     return re.sub(r"\s+", " ", txt).strip()
 
@@ -1594,12 +1654,46 @@ def _trk_rpe_plan(it: dict, wk: int, n: int) -> list:
         return []
     out = []
     for czlon in _TRK_PLUS_SERII.split(pelna):
-        mn = re.search(r"(\d+)\s*[x×]", czlon)
-        mr = re.search(r"\brpe\s*(\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?)", czlon, re.I)
+        mn = re.search(r"(\d+)\s*(?:[x×]|seri)", czlon, re.I)
+        mr = re.search(r"\brpe\s*(\d+(?:[.,]\d+)?(?:\s*[-/]\s*\d+(?:[.,]\d+)?)?)", czlon, re.I)
         out += [mr.group(1).replace(" ", "").replace(".", ",") if mr else ""] * (int(mn.group(1)) if mn else 1)
     if len(out) == 1 and n > 1:
         out *= n
     return out[:n] + [""] * max(0, n - len(out))
+
+
+# Filip 2026-12-25: zawodnik MUSI wpisać ciężar tylko w głównych ćwiczeniach — Main, numery 1–2:
+# przysiady, martwe ciągi, push i pull. W ISO, skokach, akcesoriach i od numeru 3 pole jest, ale
+# wystarczy „zrobione”. O ćwiczeniu mówi kategoria z Bazy, a spoza Bazy — nazwa.
+_TRK_GLOWNE_KAT = ("Squat ", "Hinge ", "Horizontal ", "Vertical ")
+_TRK_GLOWNA_NAZWA = re.compile(
+    r"squat|przysiad|lunge|wykrok|step up|rfess|dead ?lift|\bdl\b|rdl|martwy|good morning|dzień dobry|clean|snatch|swing"
+    r"|press|wyciskan|ława|\bdips?\b|pull[ -]?up|chin|podciąg|pull ?down|\bpull\b(?! *apart)|ściąg|\brow|wiosł", re.I)
+_TRK_NAZWA_BEZ_KG = re.compile(
+    r"\biso(?:metric)?\b|jump|skok|cmj|landing|throw|rzut|slam|\bgum|push[ -]?up|pompk|inverted row|\btrx|pallof|\bneck", re.I)
+# plank robi się ciężarem ciała: bez pola kg (Filip 2026-12-26: „tylko w side bend nie chcę ciężaru”)
+_TRK_BEZ_POLA_KG = re.compile(r"^(?!.*(?:weight|\bdb\b|dumbbell|\bkb\b|kettlebell|talerz|obciąż|\brow\b)).*plank", re.I)
+_TRK_SERIA_BEZ_KG = re.compile(
+    r"\biso\b|\bgum|\bbw\b|[x×]\s*\d+(?:\s*[-–/]\s*\d+)?\s*(?:sec|sek|s|min)\b", re.I)
+
+
+def _trk_glowne(nazwa: str, kat: dict) -> bool:
+    k = kat.get(nazwa.lower())
+    glowne = k.startswith(_TRK_GLOWNE_KAT) if k else bool(_TRK_GLOWNA_NAZWA.search(nazwa))
+    return not _TRK_NAZWA_BEZ_KG.search(nazwa) and bool(glowne or re.search(r"hip th?rust", nazwa, re.I))
+
+
+def _trk_kg_trzeba(it: dict, sec: str, slot: str, wk: int, n: int, kat: dict) -> list:
+    """Na każdą serię: czy bez ciężaru nie da się jej odhaczyć. [] = nigdzie."""
+    if sec in _TRK_ZWINIETE or not re.match(r"[12](?!\d)", slot) \
+            or not _trk_glowne(str(it.get("exercise") or "").strip(), kat):
+        return []
+    p, out = week_params(it, wk), []
+    s_n = str(p.get("sets_n") or "").strip()
+    for czlon in _TRK_PLUS_SERII.split(f"{s_n + ' x ' if s_n else ''}{p.get('reps') or ''} {p.get('intent') or ''}"):
+        mn = re.search(r"(\d+)\s*(?:[x×]|seri)", czlon, re.I)
+        out += [not _TRK_SERIA_BEZ_KG.search(czlon)] * (int(mn.group(1)) if mn else 1)
+    return (out + out[-1:] * n)[:n]
 
 
 def _trk_przerwa(rest) -> int:
@@ -1658,17 +1752,23 @@ def _trk_serie_grupy(ok: list) -> list:
     return out
 
 
-def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=()) -> list:
+def _trk_max_kg(ok: list) -> float:
+    """Najcięższa seria treningu, punkt na wykresie historii; 0 = bez kilogramów (BW)."""
+    w = [str(y.get(pole) or "").strip().replace(",", ".") for y in ok for pole in ("kg", "kg_l")]
+    return max((float(x) for x in w if re.fullmatch(r"\d+(?:\.\d+)?", x)), default=0)
+
+
+def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=(), ile: int = 4) -> list:
     """Filip 2026-09-30: przy każdym ćwiczeniu, które już było robione,
-    „Ostatnie treningi” — 4 ostatnie razy z datą: serie × powtórzenia,
+    „Ostatnie treningi” — `ile` ostatnich razy z datą: serie × powtórzenia,
     ciężar, RPE. Ten plan (inne tygodnie) i wcześniejsze plany tej osoby,
     po nazwie ćwiczenia; najnowsze pierwsze.
     [{"data": „24.09”, "dd": „24”, "mies": „wrz”, "dzien": „czw”,
       "temu": „6 dni temu”, "skad": „Blok 2 · W4”,
       "opis": „Blok 2 · Trening A · Week 4”,   # dla zawodnika (Filip 2026-11-11)
-      "serie": [{"sr": „1 × 5”, "kg": „52,5 kg”, "rpe": „8”}, …]}]"""
+      "serie": [{"sr": „1 × 5”, "kg": „52,5 kg”, "rpe": „8”}, …], "max": 52.5}]"""
     from datetime import date, timedelta
-    from .training import SERIA_OK, stan_serii
+    from .training import SERIA_OK, nr_tygodnia, podejscia, stan_serii
     nazwa = (it.get("exercise") or "").strip().lower()
     if not nazwa:
         return []
@@ -1683,6 +1783,7 @@ def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=()) ->
             if not any(str(y.get("kg") or "").strip() or str(y.get("kg_l") or "").strip()
                        or str(y.get("reps") or "").strip() for y in ok):
                 continue
+            nr = nr_tygodnia(p_, k)
             iso = ((s_.get("done_weeks") or {}).get(str(k)) or
                    (s_.get("started_weeks") or {}).get(str(k)) or "")
             try:
@@ -1698,29 +1799,30 @@ def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=()) ->
                          "dd": str(d_.day), "dzien": _TRK_DNI[d_.weekday()], "temu": _trk_temu(d_),
                          "mies": _TRK_MIES[d_.month - 1] + (f" {d_:%y}" if d_.year != date.today().year else "")}
             except ValueError:
-                data_ = {"data": "", "dd": f"W{k}", "dzien": "", "temu": "bez daty", "mies": ""}
+                data_ = {"data": "", "dd": str(nr), "dzien": "Week", "temu": "bez daty", "mies": ""}
             # to samo ćwiczenie dwa razy w treningu (np. top set i back-off
             # osobnymi wierszami) — jeden dzień, jeden wpis
-            klucz = (p_.get("id"), s_.get("id"), str(k))
+            klucz = (p_.get("id"), s_.get("id"), str(k), s_.get("nr"))      # nr: który raz (powtórzony tydzień)
             if klucz in kand:
                 kand[klucz][3].extend(_trk_serie_grupy(ok))
+                kand[klucz][1]["max"] = max(kand[klucz][1]["max"], _trk_max_kg(ok))
             else:
                 nw = str((tyg or {}).get("wpisana_nazwa") or "").strip()
                 # okienko zawodnika: przy dacie który trening i tydzień (Filip
                 # 2026-11-11: „po kliknięciu widać z datami serie i trening”)
-                opis = f"{pref}{trening} · Week {k}" + (f" · {nw}" if nw else "")
-                kand[klucz] = (iso or przyb, dict(data_, opis=opis), f"{pref}W{k}" + (f" · {nw}" if nw else ""),
+                opis = f"{pref}{trening} · Week {nr}" + (f" · {nw}" if nw else "")
+                kand[klucz] = (iso or przyb, dict(data_, opis=opis, max=_trk_max_kg(ok)), f"{pref}W{nr}" + (f" · {nw}" if nw else ""),
                                _trk_serie_grupy(ok))
 
     for p_ in [plan] + [q for q in plany if q.get("id") != plan.get("id")]:
         pref = "" if p_ is plan else f"{p_.get('name', '')} · "
-        for si_, s_ in enumerate(ensure_sessions(p_)):
+        for si_, s_ in ((i, y) for i, x in enumerate(ensure_sessions(p_)) for y in podejscia(x)):
             trening = _tr_nazwa_dnia(s_, si_)      # jak na stronie zawodnika
             for x in (s_.get("items") or []):
                 if (x.get("exercise") or "").strip().lower() == nazwa:
                     _dodaj(p_, s_, x, pref, trening)
     wpisy = sorted(kand.values(), key=lambda t: t[0], reverse=True)
-    return [dict(d_, skad=k_, serie=s_) for _, d_, k_, s_ in wpisy[:4]]
+    return [dict(d_, skad=k_, serie=s_) for _, d_, k_, s_ in wpisy[:ile]]
 
 
 def _trk_film(url) -> str:
@@ -1737,7 +1839,7 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
     widzieć, co już jest zapisane w tym tygodniu.
     zawodnik=True (link zawodnika): do tego film z Bazy, bez listy nazw
     (zawodnik nie zmienia rozpiski)."""
-    from .training import load_tekstowy, przecinek_dziesietny, stan_serii
+    from .training import ktory_raz, load_tekstowy, przecinek_dziesietny, stan_serii
     items = sess.get("items") or []
     obecne: list = []
     for it in items:
@@ -1749,6 +1851,7 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
     sekcje, karty = [], []
     _exl = __import__("vald.exlib", fromlist=["url_map"])
     yt = _exl.url_map() if zawodnik else {}
+    kat = _exl.kat_map() if zawodnik else {}
     from .training import poza_tygodniem
     for sec in kolejnosc:
         acc, tint = _pv_sekcja_kolory(sec)
@@ -1774,6 +1877,8 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
             ostatnio, kg_hint = _trk_ostatnio(plan, it, wk, plany, sess)
             kg_hint_l = _trk_ostatnio(plan, it, wk, plany, sess, pole="kg_l")[1] \
                 if it.get("strony") else ""
+            # główne ćwiczenie ma na telefonie całą historię na wierzchu (Filip 2026-12-26)
+            glowne = zawodnik and sec not in _TRK_ZWINIETE and _trk_glowne(str(it.get("exercise") or "").strip(), kat)
             serie = []
             for s in (p.get("sets_done") or []):
                 s = s if isinstance(s, dict) else {}
@@ -1787,7 +1892,7 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 "i": i, "exercise": it.get("exercise", ""), "section": sec,
                 "slot": etykiety[idx], "dawka": dawka,
                 "intent": intent, "det": det, "n_plan": n_plan,
-                "reps_plan": reps_plan, "reps_hint": reps_hint,
+                "reps_plan": reps_plan, "reps_hint": reps_hint, "reps_hinty": _trk_reps_hinty(it, wk, n_plan),
                 "ostatnio": ostatnio, "kg_hint": kg_hint, "serie": serie,
                 # Filip 2026-10-14: ciężar osobno prawa (kg) / lewa (kg_l)
                 "strony": bool(it.get("strony")), "kg_hint_l": kg_hint_l,
@@ -1795,12 +1900,15 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 "nazwa_wpis": bool(it.get("nazwa_do_wpisania")),
                 "nazwa": str(p.get("wpisana_nazwa") or "").strip(),
                 "notatka": str(p.get("session_note") or "").strip(),
-                "historia": _trk_historia(it, wk, sess),
-                "ostatnie": _trk_ostatnie(plan, it, wk, sess, plany) if zawodnik else [],
+                "historia": _trk_historia(it, wk, sess, plan),
+                "ostatnie": _trk_ostatnie(plan, it, wk, sess, plany, 12 if glowne else 4) if zawodnik else [],
+                "glowne": glowne,
                 "slot_plan": str(it.get("slot") or ""),
                 "uwagi": str(it.get("note") or "").strip(),
                 "dawka_pelna": _trk_dawka_pelna(p),
                 "rpe_plan": _trk_rpe_plan(it, wk, n_plan),
+                "kg_trzeba": _trk_kg_trzeba(it, sec, etykiety[idx], wk, n_plan, kat) if zawodnik else [],
+                "bez_kg": zawodnik and bool(_TRK_BEZ_POLA_KG.match(str(it.get("exercise") or ""))),
                 # timer dopiero od Main Strength (Filip 2026-09-30)
                 "przerwa": 0 if sec in _TRK_ZWINIETE else _trk_przerwa(p.get("rest")),
                 "film": _trk_film(_exl.film(yt, it.get("exercise"))),
@@ -1814,7 +1922,8 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
         data = str(iso)
     _ss = ensure_sessions(plan)
     return {"ctx": {"plan_id": plan.get("id", ""), "sess_id": sess.get("id", ""),
-                    "wk": int(wk)},
+                    # powtarzany tydzień to dla telefonu osobny trening: stare wpisy nie wchodzą w nowe
+                    "wk": int(wk), "raz": ktory_raz(plan, wk)},
             "sekcje": sekcje, "karty": karty, "nazwy": [] if zawodnik else _trk_nazwy(),
             "status": {"stan": _pv_status(sess, wk), "data": data,
                        "tytul": _tr_nazwa_dnia(sess, next((i for i, x in enumerate(_ss) if x is sess), 0)),
@@ -1856,7 +1965,7 @@ def _trk_op_cwiczenie(plan: dict, sess: dict, wk: int, op: dict) -> str:
                        "rpe": _trk_tekst(s.get("rpe"), 5),
                        "stan": s.get("stan") or "",
                        # pola wstawione samym ✓ (podpowiedź) — scal_serie
-                       "auto": [f for f in (s.get("auto") or []) if f in ("kg", "kg_l", "reps")]
+                       "auto": [f for f in (s.get("auto") or []) if f in ("kg", "kg_l", "reps", "rpe")]
                        if isinstance(s.get("auto"), list) else []})
     notatka = op.get("notatka")
     notatka = None if notatka is None else _trk_tekst(notatka, 500)
@@ -1956,6 +2065,15 @@ def _trk_op_koniec(plan: dict, sess: dict, wk: int, op: dict) -> str:
     return ""
 
 
+def _trk_op_powtorz(plan: dict, sess: dict, wk: int, op: dict) -> str:
+    """„Powtórz Week N” / „Cofnij” z linku zawodnika — cały tydzień, wszystkie treningi."""
+    from .training import cofnij_powtorke, powtorz_tydzien
+    if op.get("cofnij"):
+        return cofnij_powtorke(plan, wk)
+    powtorz_tydzien(plan, wk, str(op["id"]), str(op.get("powod") or "").strip()[:200], str(op.get("dzien") or ""))
+    return ""
+
+
 def _trk_op_usun(plan: dict, sess: dict, wk: int, op: dict) -> str:
     from .training import usun_cwiczenie
     if not str(op.get("exercise") or "").strip():
@@ -2000,7 +2118,7 @@ def _trk_op_zamien(plan: dict, sess: dict, wk: int, op: dict) -> str:
 # typ operacji z komponentu → obsługa (test kontraktu pilnuje zgodności z JS)
 _TRK_EDYCJE = ("usun", "dodaj", "zamien")
 _TRK_OPS_TEL = 50           # ile id zmian rozpiski pamięta trening
-_TRK_OPY = {"cwiczenie": _trk_op_cwiczenie, "koniec": _trk_op_koniec,
+_TRK_OPY = {"cwiczenie": _trk_op_cwiczenie, "koniec": _trk_op_koniec, "powtorz": _trk_op_powtorz,
             "usun": _trk_op_usun, "dodaj": _trk_op_dodaj, "zamien": _trk_op_zamien}
 
 
@@ -2024,6 +2142,7 @@ def _trk_zastosuj(ops, zastosowane: list, dozwolone: dict | None = None) -> dict
 
 
 def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) -> dict:
+    from .training import ktory_raz
     ack: list = []
     odrzucone: list = []
     blad = ""
@@ -2073,6 +2192,8 @@ def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) ->
             powod = "Trening nie istnieje"
         elif not 1 <= wk <= int(plan.get("weeks") or 0):
             powod = "Zły tydzień"
+        elif op.get("typ") in ("cwiczenie", "koniec") and str(op.get("raz") or 1) != str(ktory_raz(plan, wk)):
+            powod = f"Week {wk} jest już otwarty od nowa"      # spóźniony wpis z poprzedniego razu
         else:
             powod = obsluga(plan, sess, wk, op)
         if powod:

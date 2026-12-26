@@ -14,6 +14,7 @@ ramki, strona nie przewija się w bok.
 """
 from __future__ import annotations
 
+import re
 from html import escape
 
 NARZEDZIA = [
@@ -30,7 +31,7 @@ _CSS = """<style>
 .nz{font-family:Archivo,system-ui,-apple-system,sans-serif;color:var(--ink);
   --ink:#1c1b18;--dim:#6f6b61;--mute:#8a867c;--line:#e6e3db;--hair:#f0eee8;
   --ink2:#3c3a33;--slaby:#b8b4aa;--karta:#fff;--glowa:#faf9f6;--bok:#f2f1ec;
-  --pril:#fdf6e3;--rm1:#fbf1cf;--rm1g:#f3d77a;--rm1t:#1c1b18;--hm:#1c1b18;--v:#3f3d8f;--vl:#d6d4e8}
+  --pril:#fdf6e3;--rmkg:#8a6414;--rm1:#fbf1cf;--rm1g:#f3d77a;--rm1t:#1c1b18;--hm:#1c1b18;--v:#3f3d8f;--vl:#d6d4e8}
 .nz *{box-sizing:border-box}
 .nz h2{font-family:'Archivo Black',Archivo,sans-serif;font-size:clamp(18px,2vw,24px);
   letter-spacing:-.02em;line-height:1.1;margin:0 0 2px}
@@ -97,6 +98,14 @@ _CSS = """<style>
 .nz .rm thead tr:first-child th{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:var(--bok)}
 .nz .rm thead tr:first-child th.pril,.nz .rm td.pril{background:var(--pril)}
 .nz .rm td.proc{font-weight:800}
+.nz .rm td.kg{font-weight:800;color:var(--rmkg)!important}
+.nz.e1rm{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.nz.e1rm span{font-size:14px;color:var(--ink2)}
+.nz.e1rm b{font-size:22px;font-weight:800;color:var(--rmkg);line-height:1.1}
+.nz.e1rm.pusty b{color:var(--mute)}
+.nz.e1rm small{font-size:12px;color:var(--dim)}
+.nz .rm tr.tu td.proc,.nz .rm tr.tu td.kg{background:var(--rm1g)!important;color:var(--rm1t)!important}
+.nz .rev td.hm small{margin-left:6px;font-size:10.5px;font-weight:500;color:inherit!important;opacity:.72}
 .nz .rm td.lvl{font-weight:800;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#fff;
   background:var(--k);text-align:left;padding-left:10px;width:72px}
 .nz .rm td.ef{font-weight:600;background:color-mix(in srgb,#3f7fd8 var(--s),var(--karta))}
@@ -161,7 +170,7 @@ _CSS = """<style>
 _CIEMNY = """<style>
 .nz{--ink:#f4f2ed;--dim:#a8a49b;--mute:#a29e95;--line:#3a3e47;--hair:#2f333b;
   --ink2:#d3d0c8;--slaby:#a29e95;--karta:#202329;--glowa:#262a30;--bok:#2b2f36;
-  --pril:#322d1f;--rm1:#3a3320;--rm1g:#5b491f;--rm1t:#f6da95;--hm:#8a93a6;--v:#8f8ce0;--vl:#434852}
+  --pril:#322d1f;--rmkg:#e8c96a;--rm1:#3a3320;--rm1g:#5b491f;--rm1t:#f6da95;--hm:#8a93a6;--v:#8f8ce0;--vl:#434852}
 .nz .iz thead th,.nz .rm td.lvl{background:color-mix(in srgb,var(--k) 70%,#000)}
 /* okno narzuca napisom jasny atrament (app.py), a te stoją na kolorach z grafik */
 .nz .vz-seg,.nz .vz-seg small,.nz .mj td span{color:#111!important}
@@ -291,7 +300,51 @@ _EF = [("Max effort", "ME", "RPE 10"), ("Near max", "NME", "RPE 9"),
        ("Hard", "HE", "RPE 7"), ("Medium hard", "MHE", "RPE 5")]
 
 
-def _1rm() -> str:
+def kg(tekst: str | None) -> float | None:
+    """Ciężar wpisany ręką: „120”, „102,5”, „120 kg”. Puste i bez sensu → None."""
+    m = re.search(r"\d+(?:[.,]\d+)?", tekst or "")
+    ile = float(m.group().replace(",", ".")) if m else 0
+    return ile if 0 < ile < 1000 else None
+
+
+def z_serii(ciezar: str | None, powt: str | None, rpe: str | None = "") -> dict | None:
+    """Szacowany 1RM z jednej serii (Filip 2026-12-26: „1x3 jako test, RPE 9 — to nie jest true max,
+    więc też musisz obliczać”). Liczone z tej samej tabeli co okno: powtórzenia do upadku =
+    zrobione + zapas (10 − RPE; RPE 9 = 1 w zapasie, Zourdos 2016), procent z kolumny RPE 10,
+    pół punktu RPE = środek między wierszami. Puste RPE = seria do upadku (RPE 10).
+    → {"rm": pełne kg, "proc": %1RM, "do_upadku", "rpe"} albo None, gdy czegoś brakuje
+    lub seria wychodzi poza tabelę (RPE 5–10, najwyżej 20 powtórzeń do upadku)."""
+    w = kg(ciezar)
+    p = re.findall(r"\d+", powt or "")                       # „3” albo „1x3” — liczy się ostatnia
+    r = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", rpe or "")] or [10.0]
+    r = sum(r) / len(r)                                      # „8/9” = 8,5
+    if not w or not p or not 5 <= r <= 10:
+        return None
+    n = int(p[-1]) + 10 - r
+    me = {x[0]: x[1] for x in _REV}
+    if int(p[-1]) < 1 or n > max(me):
+        return None
+    d = int(n)
+    proc = me[d] + (me.get(d + 1, me[d]) - me[d]) * (n - d)
+    return {"rm": int(w / proc * 100 + .5), "proc": proc, "do_upadku": n, "rpe": r}
+
+
+def wynik_serii(s: dict | None) -> str:
+    """„Estimated 1RM 135 kg” obok pól serii; powyżej 10 powtórzeń do upadku
+    dopisek, że to niepewne (Reynolds 2006: do szacowania 1RM najwyżej 10 powtórzeń)."""
+    if not s:
+        return '<div class="nz e1rm pusty"><span>Estimated 1RM</span><b>—</b></div>'
+    ile = lambda x: f"{x:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+    return (f'<div class="nz e1rm"><span>Estimated 1RM</span><b>{s["rm"]} kg</b>'
+            f'<small>seria = {ile(s["proc"])}% 1RM · RPE {ile(s["rpe"])}'
+            f'{" · niepewne, ponad 10 powt. do upadku" if s["do_upadku"] > 10 else ""}</small></div>')
+
+
+def _1rm(rm: float | None = None, proc_serii: float | None = None) -> str:
+    """rm: wpisany 1RM w kg — przy każdym procencie staje ciężar, zaokrąglony do pełnych
+    kilogramów (Filip 2026-12-25); bez niego same procenty. proc_serii: %1RM serii
+    z kalkulatora — jej wiersz jest podświetlony."""
+    ciezar = lambda p: f"{int(rm * p / 100 + .5)} kg"
     ef_glowa = "".join(f"<th>{escape(n)} ({s})<small>{escape(o)}</small></th>" for n, s, o in _EF)
     wiersze = []
     for poziom, kolor, rzedy, (pps, opt, zakres) in _RM:
@@ -300,7 +353,9 @@ def _1rm() -> str:
                 f'<td class="ef" style="--s:{8 + 6 * (3 - i)}%">{v}</td>' if v is not None else '<td></td>'
                 for i, v in enumerate(ef))
             lvl = (f'<td class="lvl" rowspan="{len(rzedy)}" style="--k:{kolor}">{escape(poziom)}</td>' if j == 0 else "")
-            wiersze.append(f'<tr class="{"gr" if j == 0 else ""}">{lvl}<td class="proc">{proc}%</td>{komorki}'
+            waga = f'<td class="kg">{ciezar(proc)}</td>' if rm else ""
+            tu = " tu" if proc == proc_serii else ""
+            wiersze.append(f'<tr class="{"gr" if j == 0 else ""}{tu}">{lvl}<td class="proc">{proc}%</td>{waga}{komorki}'
                            f'<td class="pril">{pps}</td><td class="pril">{opt}</td><td class="pril">{zakres}</td></tr>')
     rev = []
     for powt, *procs in _REV:
@@ -309,8 +364,9 @@ def _1rm() -> str:
             if p is None:
                 kom.append("<td></td>")
                 continue
+            napis = f"{ciezar(p)}<small>{p}%</small>" if rm else f"{p}%"
             s = max(4, min(70, (p - 58) * 1.6))           # cieniowanie: im ciężej, tym ciemniej
-            kom.append(f'<td class="hm" style="--s:{s:.0f}%;--c:{"#fff" if s > 45 else "#1c1b18"}">{p}%</td>')
+            kom.append(f'<td class="hm" style="--s:{s:.0f}%;--c:{"#fff" if s > 45 else "#1c1b18"}">{napis}</td>')
         rev.append(f'<tr><td class="proc">{powt}</td>{"".join(kom)}</tr>')
     # pełne nazwy także w prawej tabeli, nie same skróty (Filip 2026-10-17)
     rev_glowa = ef_glowa
@@ -318,12 +374,12 @@ def _1rm() -> str:
             f'<p class="pod">Ile powtórzeń przy danym %1RM na każdym poziomie wysiłku i ile powtórzeń w serii daje dany %1RM.</p>'
             f'<div class="rm-uklad">'
             f'<div class="ramka"><table class="rm"><thead>'
-            f'<tr><th colspan="2">Intensywność</th><th colspan="4">Effort levels — powtórzenia</th>'
+            f'<tr><th colspan="{3 if rm else 2}">Intensywność</th><th colspan="4">Effort levels — powtórzenia</th>'
             f'<th class="pril" colspan="3">Prilepin\'s chart</th></tr>'
-            f'<tr><th>Poziom</th><th>%1RM</th>{ef_glowa}<th>Powt. / seria</th><th>Optymalnie</th><th>Zakres</th></tr>'
+            f'<tr><th>Poziom</th><th>%1RM</th>{"<th>Ciężar</th>" if rm else ""}{ef_glowa}<th>Powt. / seria</th><th>Optymalnie</th><th>Zakres</th></tr>'
             f'</thead><tbody>{"".join(wiersze)}</tbody></table></div>'
             f'<div class="ramka"><table class="rm rev"><thead>'
-            f'<tr><th colspan="5">Powtórzenia w serii → %1RM</th></tr>'
+            f'<tr><th colspan="5">Powtórzenia w serii → {"ciężar" if rm else "%1RM"}</th></tr>'
             f'<tr><th>Powt.</th>{rev_glowa}</tr></thead><tbody>{"".join(rev)}</tbody></table></div>'
             f'</div>'
             f'<p class="zrodlo">Źródło: tabela „Effort Levels” + „Prilepin\'s Chart” ze screena od Filipa, przepisana 1:1; podpisy RPE od Filipa.</p></div>')
@@ -498,13 +554,14 @@ def css(ciemny: bool = False) -> str:
     return _CSS + (_CIEMNY if ciemny else "")
 
 
-def tresc(id_: str, naglowek: bool = True) -> str:
-    """Treść narzędzia bez <style> (do st.html) albo pusty napis.
+def tresc(id_: str, naglowek: bool = True, rm: float | None = None, proc_serii: float | None = None) -> str:
+    """Treść narzędzia bez <style> (do st.html) albo pusty napis. rm: 1RM w kg do tabeli %1RM,
+    proc_serii: %1RM serii z kalkulatora (podświetlony wiersz).
     naglowek=False: bez <h2> z nazwą — w oknie nazwa stoi w tytule okna."""
     f = _HTML.get(id_)
     if not f:
         return ""
-    t = f()
+    t = f(rm, proc_serii) if rm else f()
     if not naglowek:
         tytul = next(n["tytul"] for n in NARZEDZIA if n["id"] == id_)
         t = t.replace(f"<h2>{escape(tytul)}</h2>", "", 1)

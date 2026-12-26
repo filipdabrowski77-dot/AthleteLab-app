@@ -140,7 +140,7 @@ def _ekran() -> None:
         "<div style='font-size:34px;'>🔒</div>"
         "<div style='font-size:19px;font-weight:700;margin:10px 0 2px;'>"
         "Athletic Performance Hub</div>"
-        "<div style='color:#54606F;font-size:14px;'>Podaj hasło, żeby wejść."
+        "<div style='color:#a8a49b;font-size:14px;'>Podaj hasło, żeby wejść."
         "</div></div>",
         unsafe_allow_html=True,
     )
@@ -226,7 +226,7 @@ def _ekran_kont() -> None:
         "<div style='font-size:34px;'>🔒</div>"
         "<div style='font-size:19px;font-weight:700;margin:10px 0 2px;'>"
         "Athletic Performance Hub</div>"
-        "<div style='color:#54606F;font-size:14px;'>Wybierz konto i podaj hasło."
+        "<div style='color:#a8a49b;font-size:14px;'>Wybierz konto i podaj hasło."
         "</div></div>",
         unsafe_allow_html=True,
     )

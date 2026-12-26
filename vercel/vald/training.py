@@ -63,7 +63,7 @@ _STORE_KEY = "training_plans"
 # trener nie odtworzy, bo sam tego nie wpisywał (audyt 2026-09-20).
 # ocena_weeks / uwaga_weeks: ocena ciężkości sesji 1–10 i uwaga zawodnika
 # z „Zakończ trening” na telefonie (Filip 2026-12-24)
-_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date", "ocena_weeks", "uwaga_weeks")
+_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date", "ocena_weeks", "uwaga_weeks", "powtorki")
 # snapshot pól wykonania sprzed moich zmian — osobno dla każdego wątku.
 # Telefon zawodnika i panel trenera to wątki JEDNEGO procesu Streamlit;
 # wspólny słownik nadpisywał odczyt panelu w trakcie zapisu z telefonu
@@ -658,6 +658,102 @@ def ustaw_ocene(plan: dict, sess_id: str, wk: int, ocena=None, uwaga=None) -> di
     return plan
 
 
+# ── powtórzony tydzień (Filip 2026-12-26: „wypadł na parę dni i bez sensu, żeby szedł Week 3, tylko
+# drugi raz robi Week 2”). Zawodnik klika „Powtórz Week 2”: wyniki tego tygodnia przechodzą do
+# sess["powtorki"], a tydzień jest znów do zrobienia. Wpis to kopia treningu z tym jednym tygodniem,
+# więc historia i „Wykonane treningi” czytają go jak zwykły trening.
+_POLA_TYGODNI = ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks")
+_POLA_WPISU = ("sets_done", "session_note", "wpisana_nazwa")
+
+
+def podejscia(sess: dict) -> list[dict]:
+    """Trening i jego wcześniejsze podejścia z powtórzonych tygodni — do czytania wyników."""
+    return [*(sess.get("powtorki") or []), sess]
+
+
+def ktory_raz(plan: dict, wk) -> int:
+    """1 = tydzień robiony pierwszy raz, 2 = powtarzany…"""
+    return 1 + max((r["nr"] for s in ensure_sessions(plan) for r in s.get("powtorki") or []
+                    if r["wk"] == int(wk)), default=0)
+
+
+def _ma_wpisy(sess: dict, wk) -> bool:
+    k = str(int(wk))
+    return any(k in (sess.get(p) or {}) for p in _POLA_TYGODNI) or any(
+        (item_weeks(it).get(k) or {}).get(f) for f in _POLA_WPISU
+        for it in [*(sess.get("items") or []), *(sess.get("removed_items") or [])])
+
+
+def mozna_cofnac(plan: dict, wk) -> bool:
+    """„Cofnij” przy powtarzanym tygodniu: dopóki nie ma w nim nowych wyników."""
+    return ktory_raz(plan, wk) > 1 and not any(_ma_wpisy(s, wk) for s in ensure_sessions(plan))
+
+
+def powtorz_tydzien(plan: dict, wk: int, oid: str, powod: str = "", dzien: str = "") -> None:
+    """Wyniki tygodnia wk ze wszystkich treningów → powtorki, z powodem i dniem powtórzenia (dla trenera).
+    Ta sama operacja drugi raz (telefon nie dostał potwierdzenia) niczego nie zmienia."""
+    sesje, k = ensure_sessions(plan), str(int(wk))
+    if any(r.get("op") == oid for s in sesje for r in s.get("powtorki") or []):
+        return
+    nr = ktory_raz(plan, wk)
+
+    def _odetnij(it: dict) -> dict:
+        kopia = {**{a: b for a, b in it.items() if a != "weeks"}, "weeks": {k: copy.deepcopy(week_params(it, wk))}}
+        tyg = item_weeks(it).get(k)
+        if tyg and any(tyg.get(f) for f in _POLA_WPISU):
+            # puste pola zamiast usuniętych: _scal_plany przenosi wtedy też skasowanie
+            it["weeks"] = {**item_weeks(it), k: {**tyg, "load": load_tekstowy(tyg),
+                                                 **{f: [] if f == "sets_done" else "" for f in _POLA_WPISU if f in tyg}}}
+        return kopia
+
+    for s in sesje:
+        if not _ma_wpisy(s, wk):
+            continue
+        wpis = {"op": oid, "nr": nr, "wk": int(wk), "kiedy": _data_z_telefonu(dzien), "powod": powod,
+                "id": s["id"], "title": s.get("title", ""),
+                "items": [_odetnij(it) for it in s.get("items") or []],
+                "removed_items": [_odetnij(it) for it in s.get("removed_items") or []]}
+        for pole in _POLA_TYGODNI:
+            if k in (s.get(pole) or {}):
+                wpis[pole] = {k: s[pole][k]}
+                s[pole] = {a: b for a, b in s[pole].items() if a != k}
+        s["done_date"] = max((s.get("done_weeks") or {}).values(), default="")
+        s["powtorki"] = [*(s.get("powtorki") or []), wpis]
+
+
+def cofnij_powtorke(plan: dict, wk: int) -> str:
+    """Wyniki sprzed ostatniego „Powtórz” wracają na miejsce. "" albo powód odmowy."""
+    if ktory_raz(plan, wk) == 1:
+        return ""                                     # już cofnięte
+    if not mozna_cofnac(plan, wk):
+        return "W tym tygodniu są już nowe wyniki"
+    nr, k = ktory_raz(plan, wk) - 1, str(int(wk))
+    for s in ensure_sessions(plan):
+        wpis = next((r for r in s.get("powtorki") or [] if (r["wk"], r["nr"]) == (int(wk), nr)), None)
+        if wpis is None:
+            continue
+        wolne = list(s.get("items") or [])
+        for stary in wpis["items"]:
+            wyk = {f: v for f, v in stary["weeks"][k].items() if f in _EXEC_FIELDS and v}
+            it = next((x for x in wolne if x.get("exercise") == stary.get("exercise")), None)
+            if it is not None:
+                wolne.remove(it)
+                if wyk:
+                    it["weeks"] = {**item_weeks(it), k: {**(item_weeks(it).get(k) or {}), **wyk}}
+            elif wyk:                                 # trener usunął ćwiczenie w międzyczasie
+                s["removed_items"] = [*(s.get("removed_items") or []), stary]
+        for stary in wpis["removed_items"]:
+            it = next((x for x in s.get("removed_items") or [] if x.get("exercise") == stary.get("exercise")), None)
+            if it is not None and stary["weeks"][k]:
+                it["weeks"] = {**item_weeks(it), k: stary["weeks"][k]}
+        for pole in _POLA_TYGODNI:
+            if wpis.get(pole):
+                s[pole] = {**(s.get(pole) or {}), **wpis[pole]}
+        s["done_date"] = max((s.get("done_weeks") or {}).values(), default="")
+        s["powtorki"] = [r for r in s["powtorki"] if r is not wpis]
+    return ""
+
+
 def _data_z_telefonu(dzien: str) -> str:
     """Data RRRR-MM-DD z telefonu, jeśli wiarygodna (ostatnie 14 dni, nie
     później niż jutro — strefa czasowa telefonu), inaczej dzisiejsza."""
@@ -878,9 +974,20 @@ def zamien_cwiczenie(plan: dict, sess_id: str, item_i: int, exercise: str,
     zapamietaj_nazwe(it, stara)
     if (dawka or "").strip():
         params = dict(week_params(it, wk))
+        _d = lambda p: [str(p.get(k) or "").strip() for k in ("sets_n", "reps", "intent")]
+        stara_d = _d(params)
         params.update(rozpiska_z_tekstu(dawka, params))
         it["weeks"] = dict(item_weeks(it))
         it["weeks"][str(wk)] = params
+        # „od Week 2”: dalsze tygodnie z tą samą dawką wpisaną wprost idą za nową — wracała
+        # w nich stara (audyt 2026-12-25). Stop na innej dawce (progresja) i na zrobionym tygodniu.
+        for k in sorted(int(x) for x in it["weeks"] if str(x).isdigit() and int(x) > int(wk)):
+            p = it["weeks"][str(k)] or {}
+            if not any(_d(p)):
+                continue                                    # pusty i tak dziedziczy
+            if _d(p) != stara_d or p.get("sets_done") or p.get("load"):
+                break
+            it["weeks"][str(k)] = {**p, **rozpiska_z_tekstu(dawka, p)}
     return True
 
 
@@ -1279,6 +1386,15 @@ def tydzien_treningu(plan: dict, sess: dict, on: date | None = None) -> int:
         return next((w for w in range(1, n + 1) if str(w) not in zrobione), n)
     koniec = plan_end(plan)
     return current_week(plan, on) or (n if koniec and (on or date.today()) > koniec else 1)
+
+
+_WEEK_ZERO = re.compile(r"\bweek\s*(?:0|zero)\b", re.I)
+
+
+def nr_tygodnia(plan: dict, wk) -> int:
+    """Numer tygodnia na ekran. Plan „… Week 0” to tydzień przed startem właściwego planu
+    (Filip 2026-12-26), liczy od zera; w danych klucze tygodni zostają od „1”."""
+    return int(wk) - bool(_WEEK_ZERO.search(plan.get("name") or ""))
 
 
 def current_week(plan: dict, on: date | None = None) -> int | None:
