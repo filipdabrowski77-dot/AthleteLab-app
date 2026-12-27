@@ -9,6 +9,7 @@ dane przez vald.training / vald.exlib / vald.library.
 from __future__ import annotations
 
 import copy
+import json
 import re
 
 import pandas as pd
@@ -27,6 +28,7 @@ from .training import (
     get_all_plans,
     get_plans,
     is_current,
+    osoba_linku,
     item_weeks,
     litera_treningu as _tr_litera_treningu,
     ma_cwiczenia,
@@ -1775,7 +1777,7 @@ def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=(), il
       "opis": „Blok 2 · Trening A · Week 4”,   # dla zawodnika (Filip 2026-11-11)
       "serie": [{"sr": „1 × 5”, "kg": „52,5 kg”, "rpe": „8”}, …], "max": 52.5}]"""
     from datetime import date, timedelta
-    from .training import SERIA_OK, nr_tygodnia, podejscia, stan_serii
+    from .training import SERIA_OK, dopisek_powtorki, ktory_raz, nr_tygodnia, podejscia, stan_serii
     nazwa = (it.get("exercise") or "").strip().lower()
     if not nazwa:
         return []
@@ -1817,7 +1819,7 @@ def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=(), il
                 nw = str((tyg or {}).get("wpisana_nazwa") or "").strip()
                 # okienko zawodnika: przy dacie który trening i tydzień (Filip
                 # 2026-11-11: „po kliknięciu widać z datami serie i trening”)
-                opis = f"{pref}{trening} · Week {nr}" + (f" · {nw}" if nw else "")
+                opis = f"{pref}{trening} · Week {nr}{dopisek_powtorki(s_.get('nr') or ktory_raz(p_, int(k)))}" + (f" · {nw}" if nw else "")
                 kand[klucz] = (iso or przyb, dict(data_, opis=opis, max=_trk_max_kg(ok)), f"{pref}W{nr}" + (f" · {nw}" if nw else ""),
                                _trk_serie_grupy(ok))
 
@@ -1859,7 +1861,7 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
     _exl = __import__("vald.exlib", fromlist=["url_map"])
     yt = _exl.url_map() if zawodnik else {}
     kat = _exl.kat_map() if zawodnik else {}
-    from .training import poza_tygodniem
+    from .training import poza_tygodniem, test_cm
     for sec in kolejnosc:
         acc, tint = _pv_sekcja_kolory(sec)
         # kreska w komórce tygodnia = ćwiczenia w tym tygodniu nie ma
@@ -1914,7 +1916,8 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 "uwagi": str(it.get("note") or "").strip(),
                 "dawka_pelna": _trk_dawka_pelna(p),
                 "rpe_plan": _trk_rpe_plan(it, wk, n_plan),
-                "kg_trzeba": _trk_kg_trzeba(it, sec, etykiety[idx], wk, n_plan, kat) if zawodnik else [],
+                "kg_trzeba": [] if not zawodnik else [True] * n_plan if test_cm(it, wk) else _trk_kg_trzeba(it, sec, etykiety[idx], wk, n_plan, kat),
+                "cm": bool(test_cm(it, wk)),
                 "bez_kg": zawodnik and bool(_TRK_BEZ_POLA_KG.match(str(it.get("exercise") or ""))),
                 # timer dopiero od Main Strength (Filip 2026-09-30)
                 "przerwa": 0 if sec in _TRK_ZWINIETE else _trk_przerwa(p.get("rest")),
@@ -2150,11 +2153,13 @@ def _trk_zastosuj(ops, zastosowane: list, dozwolone: dict | None = None) -> dict
 
 
 def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) -> dict:
-    from .training import ktory_raz
+    from .training import _kosz_load, _kosz_save, ktory_raz
     ack: list = []
     odrzucone: list = []
     blad = ""
     plany = None
+    z_kosza: set = set()
+    bylo: dict = {}                          # plan sprzed operacji: ponowienie, które nic nie wnosi, nie zapisuje planów drugi raz
     zmienione: dict = {}
     for op in (ops if isinstance(ops, list) else []):
         if not isinstance(op, dict) or not op.get("id"):
@@ -2178,13 +2183,28 @@ def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) ->
         if blad:
             continue        # odczyt padł: bez ack i bez odrzucenia — telefon ponowi
         obsluga = _TRK_OPY.get(op.get("typ"))
+        wynik = op.get("typ") in ("cwiczenie", "koniec")
         plan = plany.get(op.get("plan_id"))
+        if plan is not None and plan["id"] not in bylo:
+            bylo[plan["id"]] = json.dumps(plan, sort_keys=True, default=str)
+        if plan is None and wynik:
+            # plan skasowany, gdy podopieczny z niego trenował: wyniki go przywracają
+            plan = next((p for p in _kosz_load() if p.get("id") == op.get("plan_id") and p.get("sessions")), None)
+            if plan is not None:
+                plan = plany[plan["id"]] = {k: v for k, v in plan.items() if k != "_usuniety"}
+                z_kosza.add(plan["id"])
         sess = next((s for s in ensure_sessions(plan)
                      if s.get("id") == op.get("sess_id")), None) if plan else None
+        if sess is None and plan is not None and wynik:
+            sess = next((s for s in plan.get("usuniete_dni") or [] if s.get("id") == op.get("sess_id")), None)
+            if sess is not None:             # tak samo dzień usunięty w trakcie treningu
+                plan["sessions"].append(sess)
         try:
             wk = int(op.get("wk"))
         except (TypeError, ValueError):
             wk = 0
+        if plan is not None and wynik and int(plan.get("weeks") or 0) < wk <= 52:
+            plan["weeks"] = wk               # plan skrócony w trakcie: zrobiony tydzień zostaje w planie
         if (op.get("typ") in _TRK_EDYCJE and sess is not None
                 and oid in (sess.get("ops_tel") or [])):
             # zmiana rozpiski już jest w planie (ack zgubiony, telefon ponowił
@@ -2213,10 +2233,13 @@ def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) ->
         zmienione.setdefault(plan.get("id"), []).append(oid)
     for pid, ids in zmienione.items():
         try:
-            upsert_plan(plany[pid])
+            if json.dumps(plany[pid], sort_keys=True, default=str) != bylo.get(pid):
+                upsert_plan(plany[pid])
         except (RuntimeError, OSError) as e:
             blad = str(e) or "Nie udało się zapisać"
             continue
+        if pid in z_kosza:
+            _kosz_save([p for p in _kosz_load() if p.get("id") != pid])
         ack.extend(ids)
         zastosowane.extend(ids)
     del zastosowane[:-_TRK_PAMIEC]
@@ -2292,42 +2315,44 @@ def _plany_tej_osoby(plan: dict) -> list:
     Sama nazwa łączyła dwóch „Michałów” z różnych klubów — stary link
     przenosił do cudzego planu (audyt A6-04)."""
     from .training import ten_sam_folder
+    if not (plan.get("athlete") or "").strip():      # plan drużynowy bez nazwiska: tylko on sam
+        return [p for p in get_all_plans() if p.get("id") == plan.get("id")]
     return [p for p in get_plans(plan.get("athlete", "")) if ten_sam_folder(p, plan)]
 
 
+def _plany_z_linku(token: str) -> list:
+    """Obecne plany osoby, do której należy link: te z tym linkiem i reszta z ich folderów (jeden plan bywa przełożony do innego)."""
+    zrodla = [p for p in get_all_plans() if p.get("share_token") == token.strip()] if len(token.strip()) >= 20 else []
+    return list({p.get("id"): p for z in zrodla or filter(None, [osoba_linku(token)]) for p in _plany_tej_osoby(z)}.values())
+
+
 def _plan_zawodnika(token: str) -> tuple:
-    """(plan, info) z linku; po końcu bloku — nowszy plan tej samej osoby."""
-    plan = find_plan_by_token(token)
-    if not plan:
+    """(plan, info) z linku: aktualny plan osoby, do której link należy, choćby wziął się z dawnego albo skasowanego."""
+    zrodlo = osoba_linku(token)
+    if not zrodlo:
         return None, ""
-    # Stary link po końcu bloku: jeśli ten sam zawodnik ma nowszy plan,
-    # przekieruj na niego — zawodnik zawsze ląduje w aktualnym bloku,
-    # nawet gdy trener nie zdążył wysłać nowego linku.
-    _today = pd.Timestamp.now().date()
-    _end = plan_end(plan)
-    if _end and _today > _end:
-        # plan bez ćwiczeń = trener dopiero go rozpisuje; link nie przeskakuje
-        # na puste „Brak ćwiczeń” (Filip 2026-11-11, jego Gpp 1 z trzema pustymi
-        # treningami zasłaniał Plan testowy)
-        cand = [p for p in _plany_tej_osoby(plan) if p.get("id") != plan.get("id")
-                and any(s_.get("items") for s_ in (p.get("sessions") or []))]
-        succ = next((p for p in cand if is_current(p)), None)
-        if succ is None:
-            later = sorted(
-                (p for p in cand
-                 if (p.get("start_date") or "") > (plan.get("start_date")
-                                                   or "")),
-                key=lambda p: p.get("start_date", ""))
-            # najnowszy ROZPOCZĘTY (przy kilku zakończonych link lądował
-            # w drugim z kolei — V6-04), a w przerwie między blokami najbliższy
-            # przyszły, nie najdalszy (R3-08)
-            _dzis = str(_today)
-            ruszyly = [p for p in later if (p.get("start_date") or "") <= _dzis]
-            succ = ruszyly[-1] if ruszyly else (later[0] if later else None)
-        if succ is not None:
-            return succ, (f"Poprzedni blok zakończony. Aktualny plan: {succ.get('name', '')}."
-                          if is_current(succ) else f"Najnowszy plan: {succ.get('name', '')}.")
-    return plan, ""
+    dzis = str(pd.Timestamp.now().date())
+    kiedy = lambda p: (p.get("start_date") or "", p.get("created") or "")
+    # plan bez ćwiczeń = trener dopiero go rozpisuje; link nie przeskakuje na puste „Brak ćwiczeń” (Filip 2026-11-11)
+    cand = [p for p in _plany_z_linku(token) if any(s_.get("items") for s_ in (p.get("sessions") or []))]
+    # najnowszy z trwających: nowy plan często rusza przed końcem poprzedniego, a link pokazywał stary jeszcze do dwóch
+    # tygodni (2026-12-27); w przerwie między blokami najbliższy przyszły (R3-08), dalej ostatni rozpoczęty (V6-04)
+    trwaja, przyszle = [p for p in cand if is_current(p)], [p for p in cand if kiedy(p)[0] > dzis]
+    plan = (max(trwaja, key=kiedy) if trwaja else min(przyszle, key=kiedy) if przyszle
+            else max(cand, key=kiedy) if cand else find_plan_by_token(token))
+    if plan is None or token.strip() == plan.get("share_token"):
+        return plan, ""
+    return plan, (f"Poprzedni blok zakończony. Aktualny plan: {plan.get('name', '')}."
+                  if is_current(plan) else f"Najnowszy plan: {plan.get('name', '')}.")
+
+
+def _plany_linku(token: str) -> set:
+    """Id planów, do których ten link może wysłać wyniki: plany osoby, także skasowane w trakcie treningu."""
+    from .training import _kosz_load, ten_sam_folder
+    osoba = osoba_linku(token) or {}
+    kto = (osoba.get("athlete") or "").strip().lower()
+    return {p.get("id") for p in _plany_z_linku(token)} | {osoba.get("id")} | {
+        p.get("id") for p in _kosz_load() if kto and (p.get("athlete") or "").strip().lower() == kto and ten_sam_folder(p, osoba)}
 
 
 def _render_athlete_mode(token: str) -> None:
@@ -2343,9 +2368,7 @@ def _render_athlete_mode(token: str) -> None:
     plan, info = _plan_zawodnika(token)
     # wpis z ostatniego dnia bloku wysłany po jego końcu (brak zasięgu) idzie
     # do starego bloku — dozwolone są plany tej osoby, nie tylko bieżący (V5-03)
-    if plan and _trk_konsumuj("zaw", {"plan_id": {p.get("id") for p in _plany_tej_osoby(plan)}
-                                      | {plan.get("id")},
-                                      "typy": ("cwiczenie", "koniec")}):
+    if plan and _trk_konsumuj("zaw", {"plan_id": _plany_linku(token), "typy": ("cwiczenie", "koniec")}):
         plan, info = _plan_zawodnika(token)   # świeży stan po zapisie
     # telefon po przeładowaniu podaje trening, który był otwarty (komponent
     # pamięta go w localStorage) — wracał do pierwszego zaczętego (R1-07)

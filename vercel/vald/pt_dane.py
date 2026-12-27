@@ -10,7 +10,7 @@ asymetria = (P − L) / większa × 100, minus = lewa ma więcej.
 Wejścia:
 - library.get_athlete_data — `Date` to naiwny UTC, dzień testu liczę w Warszawie;
 - <LIBRARY_DIR>/pt_osoby.json — ustalenia o osobie: decyzje o próbach (TrialId), pominięte dni;
-- <LIBRARY_DIR>/przebiegi/<TestId>.json — krzywe siły i dip w SJ (tools/pt_przebiegi.py).
+- <LIBRARY_DIR>/przebiegi/<TestId>.json — krzywe siły, dip w SJ i spadek przed startem w testach siły (tools/pt_przebiegi.py).
 
 Bez importu streamlit: tak samo liczy w apce, w skrypcie i w teście.
 """
@@ -38,7 +38,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from . import library
+from . import library, testy_reczne
 from .krzywe import ISO, rozjazdy
 from .metryki_vald import BEZ_ZNAKU, KOLUMNA, METRYKI
 
@@ -145,6 +145,8 @@ KOLUMNY.update({typ: {**KOLUMNY["CMJ"], "kg": "Additional Load", "ppn": "Peak Po
 KOLUMNY["SLSBZ"] = KOLUMNY["SLSB"]
 KOLUMNY["SLDJ"], KOLUMNY["ISOSQT"] = KOLUMNY["DJ"], KOLUMNY["IMTP"]      # Filip 2026-12-26
 _DJ = ("DJ", "SLDJ")
+_W_DAL = ("BJ", "SLBJ")                       # mierzone taśmą, wpisywane ręcznie (Filip 2026-12-27)
+KOLUMNY.update({typ: {"bj": testy_reczne.KOL} for typ in _W_DAL})
 _JAK_CMJ = ("CMJ", "ABCMJ", *_LOADED)        # ten sam skok, więc ta sama strona, asymetrie i krzywa z fazami
 Z_KRZYWA = (*_JAK_CMJ, "SJ", "SLJ", "DJ")
 # Metryki z dwóch platform: kolumny „<metryka> (L)", „<metryka> (R)"
@@ -216,6 +218,8 @@ NAZWY = {
     "SLHJ": ("Single Leg Hop Test", "pogo jednonóż", "hop_lp", "SL Hop Test", "Seria"),
     "DJ": ("Drop Jump", "zeskok ze skrzyni", "hop", "Drop Jump", "Próba"),
     "SLDJ": ("Single Leg Drop Jump", "zeskok ze skrzyni na jedną nogę", "hop_lp", "SL Drop Jump", "Próba"),
+    "BJ": ("Broad Jump", "skok w dal", "hop", "Broad Jump", "Próba"),
+    "SLBJ": ("SL Broad Jump", "", "hop_lp", "SL Broad Jump", "Próba"),     # bez wyjaśniania skrótu (Filip 2026-12-27)
     "IMTP": ("IMTP", "izometryczny ciąg z połowy uda", "iso", "IMTP", "Próba"),
     "ISOSQT": ("Squat ISO", "izometryczny przysiad", "iso", "Squat ISO", "Próba"),
     "SLHNTI": ("Hamstring 90/20", "zginacze", "iso_lp", "Hamstring 90/20", "Próba"),
@@ -240,12 +244,13 @@ NAZWY = {
 # testy z zakładki „More tests”: rzadkie, więc na Przeglądzie ich nie ma (Filip 2026-12-25)
 _INNE_TESTY = ("SQT", "SLSB", "SLSBZ", "ABCMJ", "PPU", "LAH", "SLSQT", "SEICR", "SLSEICR")
 # zakładki, dni i Przegląd u każdego w tej samej kolejności (Filip 2026-12-25)
-_KOLEJNOSC = ("CMJ", "SLJ", "SJ", *_LOADED, "HJ", "SLHJ", *_DJ, "IMTP", "ISOSQT", "RSAIP", "RSKIP",
+_KOLEJNOSC = ("CMJ", "SLJ", "SJ", *_LOADED, "HJ", "SLHJ", *_DJ, *_W_DAL, "IMTP", "ISOSQT", "RSAIP", "RSKIP",
               "SHLDISOI", "SHLDISOY", "SHLDISOT", "SLHNTI", "SLHNNI", *_INNE_TESTY)
 # kafle schowane na Przeglądzie, dopóki ktoś ich nie włączy: asymetria IMTP (Filip 2026-12-25)
 _UKRYTE_OD_RAZU = ("IMTP:as",)
 # pole próby → nazwa kolumny na liście prób, jednostka, miejsca po przecinku
 KOL_OPIS = {
+    "bj": ("Odległość", "cm", 1),
     "jh": ("Wysokość wyskoku", "cm", 1),
     "rsimod": ("RSI-mod", "m/s", 2),
     "ct": ("Contraction Time", "ms", 0),
@@ -311,6 +316,9 @@ SZYBKA = re.compile(r"(Net )?Force at \d+ms|RFD - \d")      # kolumny VALD, któ
 # start przy wchodzeniu na platformę, powyżej 1,5 pchanie ruszyło wcześniej i podnosi siłę w 100 ms. Górna granica jest
 # robocza, z rozkładu prób w bibliotece; VALD zaleca napięcie do 100 N ponad masę, Natera 2,5 % masy
 _START = (0.9, 1.5)
+# To samo, gdy tuż przed startem siła spada o więcej niż 10 % masy ciała: złapanie luzu i szarpnięcie (Filip 2026-12-27).
+# Próg z rozkładu prób w bibliotece, nie z publikacji; próba bez krzywej ma spadek nieznany i liczy się jak bez niego
+_SPADEK = 10
 # na platformie leży noga albo ręka, ktoś jest w podporze albo stoi ze sztangą: to nie jest masa ciała
 _BEZ_MASY = ("SLHNTI", "SLHNNI", *_ASH, *_LOADED, "PPU", "SLSB", "SLSBZ", "SEICR", "SLSEICR")
 _DIP_MAX = 5                                 # % masy ciała; większy spadek przed wybiciem = dip
@@ -1000,6 +1008,14 @@ def _dj(D: dict) -> dict:
                  wiecej=[_w_asym("Peak Drive-Off Force", _asym(D, "Peak Drive-Off Force"))])
 
 
+def _dal(typ: str, D: dict) -> dict:
+    """Skok w dal: dzień = najdłuższa próba (nogi)."""
+    lp = typ == "SLBJ"
+    wynik = _w("bj", "Odległość", "cm", 1, "lp" if lp else "wynik", 1, "najlepsza próba",
+               **(_lp(D, _max, "bj") if lp else {"v": _dzien(D, _max, "bj")}))
+    return _test(typ, D, ("bj",), [wynik], ["bj"], naj=(_naj_lp if lp else _naj)(D, "bj"))
+
+
 def _najmocniejsze(proby: list, noga: str) -> list:
     """Pola liczonych prób nogi, od najwyższego Peak Force."""
     return sorted((q["x"] for q in proby
@@ -1013,7 +1029,8 @@ def _zly_start(x: dict) -> str:
     if not ciezar or x.get("przed") is None:
         return ""
     r = x["przed"] / ciezar
-    return "start przy wejściu" if r < _START[0] else "napięcie przed startem" if r > _START[1] else ""
+    return ("start przy wejściu" if r < _START[0] else "napięcie przed startem" if r > _START[1]
+            else "spadek siły przed startem" if (x.get("dip") or 0) > _SPADEK else "")
 
 
 def _prog(typ: str) -> float:
@@ -1516,8 +1533,7 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
     krzywe, z_vald = {}, df.drop_duplicates("TrialId").set_index("TrialId")
     for typ, q in ((typ, q) for typ in Z_KRZYWA + ISO for proby in P[typ].values() for q in proby):
         w = magazyn.get(q["tid"], {})
-        if typ in Z_KRZYWA:
-            q["x"]["dip"] = w.get("dip")
+        q["x"]["dip"] = w.get("dip")
         if not w:
             continue
         q["k"] = "k_" + q["id"]
@@ -1558,6 +1574,7 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
         "SLHJ": _slhj(P["SLHJ"], lot_cmj),
         "DJ": _dj(P["DJ"]),
         "SLDJ": _sldj(P["SLDJ"]),
+        **{typ: _dal(typ, P[typ]) for typ in _W_DAL},
         "IMTP": _imtp(P["IMTP"]),
         "ISOSQT": _imtp(P["ISOSQT"], "ISOSQT"),
         **{typ: _slhnti(typ, P[typ]) for typ in ("SLHNTI", "SLHNNI")},

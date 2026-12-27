@@ -17,7 +17,7 @@ import html
 import re
 import socket
 import unicodedata
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -30,8 +30,8 @@ from .profiles import (coach_of, get_profile, hidden_names, load_profiles,
                        names_for_coach, podpiete, rename_profile, save_profile,
                        set_coach, set_hidden, set_info, _klucz)
 from .training import (_kosz_load, _kosz_save,
-                       create_plan, current_week, delete_plan, duplicate_as_next_block,
-                       restore_plan,
+                       create_plan, delete_plan, duplicate_as_next_block,
+                       daty_planu, restore_plan, zostaw_link,
                        ensure_sessions, folder_osoby, get_all_plans,
                        get_or_create_share_token, is_current, new_id,
                        plan_end, regenerate_share_token, upsert_plan,
@@ -429,10 +429,11 @@ def _osoba(nazwa: str) -> str:
 
 
 def _daj_plan(plan: dict, kto: str) -> bool:
-    """Plan przechodzi na osobę `kto`. True: link sprzed zmiany przestaje działać, bo ten, kto go dostał,
-    otworzyłby plan i wyniki testów innej osoby (2026-12-26). Poprawiona pisownia go nie rusza."""
+    """Plan przechodzi na osobę `kto`, a link zostaje przy tej, która go dostała: z nim otworzyłaby plan
+    i wyniki testów innej osoby (2026-12-26). Poprawiona pisownia go nie rusza."""
     inna = bool(plan.get("athlete")) and _goly(plan["athlete"]) != _goly(kto) and bool(plan.get("share_token"))
     if inna:
+        zostaw_link(plan, plan["share_token"])
         plan["share_token"] = ""
     plan["athlete"] = kto
     return inna
@@ -583,7 +584,7 @@ def _wykonanie_profilu(plany: list[dict]) -> list[dict]:
                 out.append({
                     "sekcje": _wykonanie_sekcje(s, wk),
                     "plan": p.get("name", ""),
-                    "plan_id": p.get("id", ""),
+                    "plan_id": p.get("id", ""), "sid": s.get("id", ""), "wk": wk,
                     "trening": dzien,
                     "week": nr_tygodnia(p, wk),
                     # tydzień powtórzony: który to raz; 0 = robiony raz
@@ -613,7 +614,7 @@ def _ponad_rozpiske(rpe, plan: str) -> bool:
         return False
 
 
-def _wykonanie_sekcje(s: dict, wk: int, nazwy: dict = {}) -> list[dict]:
+def _wykonanie_sekcje(s: dict, wk: int, nazwy: dict = {}, bez_filmu=None) -> list[dict]:
     """Trening z tygodnia wk ułożony jak na telefonie (Filip 2026-09-30):
     sekcje z kolorami, w każdej ćwiczenia z dawką, zrobionymi seriami
     i notatką zawodnika; ćwiczenie bez wpisu też jest — widać, czego nie
@@ -657,7 +658,7 @@ def _wykonanie_sekcje(s: dict, wk: int, nazwy: dict = {}) -> list[dict]:
             serie = [x for x in serie if x["stan"] or x["kg"] or x["reps"] or x["rpe"]]
             nota = str(p.get("session_note") or "").strip()
             nazwa = str(p.get("wpisana_nazwa") or "").strip()
-            if usuniete and not (serie or nota):
+            if (usuniete or not n) and not (serie or nota):
                 continue
             stany, w_planie = [x["stan"] for x in serie], _trk_serie_plan(it, wk)[0]
             ok = [x for x in wpis if stan_serii(x) == "ok"]
@@ -665,6 +666,8 @@ def _wykonanie_sekcje(s: dict, wk: int, nazwy: dict = {}) -> list[dict]:
                 "slot": slot, "exercise": it.get("exercise", "") + (" (usunięte)" if usuniete else ""),
                 # „Core”: zawodnik wpisuje, co zrobił, i w każdym tygodniu może to być co innego
                 "wpisana": nazwa, "dawka": _trk_dawka_pelna(p), "serie": serie, "note": nota,
+                "t": str(it.get("tempo") or "").strip(), "uw": str(it.get("note") or "").strip(),
+                "bf": bool(bez_filmu and not usuniete and bez_filmu(it)),
                 # zaczęte i niedokończone („1/4 serii”): 0, gdy całe, nietknięte albo pominięte serie są oznaczone
                 "serii": w_planie if 0 < stany.count("ok") + stany.count("skip") < w_planie else 0,
                 "id": f"{'usunięte ' if usuniete else ''}{bylo[-1][0]}|{bylo.count(bylo[-1])}",
@@ -680,13 +683,13 @@ def _wykonanie_sekcje(s: dict, wk: int, nazwy: dict = {}) -> list[dict]:
     return out
 
 
-def _przebieg(p: dict) -> dict:
-    """Plan z wpisami zawodnika dla trenera (Filip 2026-12-27: „po kliknięciu w powiadomienie widzę ten trening,
-    przeklikuję tydzień po tygodniu i A B C, notatki i niezrobione mam oznaczone, widzę RPE treningu”).
-    dni = treningi planu, w każdym kol = tydzień (powtarzany tydzień: każde podejście osobno)."""
+def _przebieg(p: dict, bez_filmu=None) -> dict:
+    """Cały plan dla trenera: rozpiska i obok wpisy zawodnika (Filip 2026-12-27: „po kliknięciu w powiadomienie widzę
+    ten trening, przeklikuję tydzień po tygodniu i A B C”, „widoczność całego planu z planem i wykonaną częścią”).
+    dni = treningi planu, w każdym kol = tydzień (powtarzany tydzień: każde podejście osobno); puste = bez ćwiczeń."""
     from .training import _ma_wpisy, current_week, ktory_raz, nr_tygodnia, podejscia
     from .ui_training import _tr_nazwa_dnia
-    sesje, tygodni, dni = ensure_sessions(p), int(p.get("weeks") or 4), []
+    sesje, tygodni, dni, puste = ensure_sessions(p), int(p.get("weeks") or 4), [], []
     # plan skrócony po treningu: tydzień z wpisami dalej da się otworzyć (prowadzi do niego powiadomienie)
     tygodni = max([tygodni, *(wk for wk in range(tygodni + 1, 21) for s in sesje if any(_ma_wpisy(y, wk) for y in podejscia(s)))])
     powody = {(r["wk"], r["nr"] + 1): r.get("powod") or "" for s in sesje for r in s.get("powtorki") or []}
@@ -701,7 +704,7 @@ def _przebieg(p: dict) -> dict:
             for y in podejscia(s):
                 if y is not s and y["wk"] != wk:
                     continue
-                sek = _wykonanie_sekcje(y, wk, nazwy)
+                sek = _wykonanie_sekcje(y, wk, nazwy, bez_filmu)
                 cw = [w for x in sek for w in x["pozycje"]]
                 zrob, zacz = (y.get("done_weeks") or {}).get(k), (y.get("started_weeks") or {}).get(k)
                 wpisy = any(w["serie"] or w["note"] for w in cw)
@@ -717,11 +720,26 @@ def _przebieg(p: dict) -> dict:
                     "nie": sum(any(x["stan"] == "skip" for x in w["serie"]) for w in cw),
                     "noty": sum(bool(w["note"]) for w in cw),
                     "sekcje": sek})
+        dzien = {"sid": s.get("id", ""), "nazwa": _tr_nazwa_dnia(s, i)}
         if any(c["sekcje"] for c in kol):
-            dni.append({"sid": s.get("id", ""), "nazwa": _tr_nazwa_dnia(s, i), "kol": kol})
-    koniec = plan_end(p)
+            dni.append({**dzien, "kol": kol})
+        else:
+            puste.append(dzien)
+    koniec, teraz = plan_end(p), current_week(p) or 0
+    # daty tygodni z daty startu; po powtórzonym tygodniu dalsze idą później, więc bez dat
+    daty = {}
+    if koniec and not powody:
+        pon = date.fromisoformat(p["start_date"])
+        daty = {str(wk): f"{pon + timedelta(days=7 * wk - 7):%d.%m} – {pon + timedelta(days=7 * wk - 1):%d.%m}"
+                for wk in range(1, int(p.get("weeks") or 4) + 1)}
+    # po końcu planu ostatni tydzień, przed startem pierwszy — jak w linku zawodnika
     return {"id": p.get("id", ""), "name": p.get("name", ""), "weeks": tygodni, "od": nr_tygodnia(p, 1), "dni": dni,
-            "tydz": current_week(p) or (tygodni if koniec and date.today() > koniec else 1)}
+            "puste": puste, "daty": daty, "teraz": teraz, "tydz": teraz or (tygodni if koniec and date.today() > koniec else 1)}
+
+
+def _ile_treningow(p: dict) -> int:
+    """Treningi planu, w których są ćwiczenia: pusty, dodany i zostawiony, to jeszcze nie trening."""
+    return sum(any((it.get("exercise") or "").strip() for it in s.get("items") or []) for s in ensure_sessions(p))
 
 
 # Przegląd osoby: trendy głównych metryk z platform (Filip 2026-12-23). Liczy je
@@ -919,39 +937,18 @@ def _starty_osoby(name: str) -> list:
     return out
 
 
-def _tresc_treningu(items: list, wk: int, bez_filmu) -> list[dict]:
-    """Ćwiczenia treningu w danym tygodniu, na ekran planu: numery i dawki liczą
-    te same funkcje co link zawodnika."""
-    from .training import poza_tygodniem, week_params
-    from .ui_training import _PV_SEKCJE, _TRK_KOLEJNOSC, _pv_etykiety, _trk_dawka_pelna
-    sekcje: dict = {}
-    for it in items:
-        if not poza_tygodniem(it, wk):
-            sekcje.setdefault(it.get("section") or "Main", []).append(it)
-    kolej = sorted(sekcje, key=lambda s: _TRK_KOLEJNOSC.index(s) if s in _TRK_KOLEJNOSC else len(_TRK_KOLEJNOSC))
-    return [{"key": s, "tytul": _PV_SEKCJE.get(s, (0, 0, s))[2],
-             "cw": [{"nr": nr, "n": it["exercise"].strip(), "d": _trk_dawka_pelna(week_params(it, wk)),
-                     "t": str(it.get("tempo") or "").strip(), "bf": bez_filmu(it)}
-                    for nr, it in zip(_pv_etykiety(list(enumerate(sekcje[s])), s), sekcje[s])]} for s in kolej]
-
-
 def _profil_pelny(name: str, plans: list[dict]) -> dict:
     """Cały profil jednej osoby: plan bieżący, historia, testy z datami."""
     d = roster.profil(name, plans)
     biez_id = (d["current"] or {}).get("id", "")
 
-    def _daty(p: dict) -> str:
-        """„21.12 – 27.12.2026”; bez daty startu dzień zapisania planu."""
-        start, koniec = p.get("start_date") or "", plan_end(p)
-        return f"{_d(start, '%d.%m')} – {koniec:%d.%m.%Y}" if koniec else _d(start or p.get("created") or "")
-
     def _plan(p: dict) -> dict:
         return {
             "id": p.get("id", ""),
             "name": p.get("name", ""),
-            "date": _daty(p),
+            "date": daty_planu(p),
             "weeks": int(p.get("weeks") or 4),
-            "workouts": _treningi(len(ensure_sessions(p) or [])),
+            "workouts": _treningi(_ile_treningow(p)),
             "stan": "akt" if p.get("id") == biez_id else "zapl" if (p.get("start_date") or "") > date.today().isoformat() else "stary",
             "group": (p.get("group") or "").strip(),
         }
@@ -984,14 +981,6 @@ def _profil_pelny(name: str, plans: list[dict]) -> dict:
     folder = next(((p.get("group") or "").strip() for p in d["plans"]
                    if (p.get("group") or "").strip()), "")
 
-    # „Wykonane treningi”: plany z wpisami od najświeższego, na końcu bieżący bez wpisów
-    wyk = _wykonanie_profilu(d["plans"])
-    kolej = list(dict.fromkeys([w["plan_id"] for w in wyk] + ([biez_id] if biez_id else [])))
-    po_id = {p.get("id", ""): p for p in d["plans"]}
-    wybrany = st.session_state.get("profil_plan")
-    if wybrany in po_id and wybrany not in kolej:       # otwarty z ekranu planu
-        kolej.append(wybrany)
-
     return {
         "name": name,
         "initials": _initials(name),
@@ -1000,9 +989,8 @@ def _profil_pelny(name: str, plans: list[dict]) -> dict:
         "biez_tydz": biez_tydz,
         "starty": _starty_osoby(name),
         "vald": _trendy(name),
-        "wykonanie": [{"iso": w["iso"], "date": w["date"]} for w in wyk],
-        "przebieg_plany": [{"id": k, "name": po_id[k].get("name", "")} for k in kolej],
-        "przebieg": _przebieg(po_id[wybrany if wybrany in kolej else kolej[0]]) if kolej else None,
+        # od najnowszego; kafelek otwiera ten pierwszy na ekranie jego planu
+        "wykonanie": [{k: w[k] for k in ("iso", "date", "plan_id", "sid", "wk", "raz")} for w in _wykonanie_profilu(d["plans"])],
         "current": _plan(d["current"]) if d["current"] else None,
         # datami, od najnowszego (Filip 2026-12-27)
         "plans": [_plan(p) for p in sorted(d["plans"], key=lambda p: p.get("start_date") or p.get("created") or "", reverse=True)],
@@ -1213,7 +1201,7 @@ def _zadania(moje_plany: list[dict], osoby: list[str], kolejka: list[dict],
 def build_data(screen: str) -> dict:
     # jedno zapytanie zamiast sześciu — reszta funkcji czyta z cache
     from . import store as _st
-    from .ui_training import _tr_litera_treningu, _tr_nazwa_dnia
+    from .ui_training import _tr_nazwa_dnia
     if _st.enabled():
         _st.kv_get_many(list(_KLUCZE))
     plans = get_all_plans()
@@ -1277,24 +1265,28 @@ def build_data(screen: str) -> dict:
     data["konczace"] = konczace
     # Powiadomienia (Filip 2026-09-30): kto zakończył który trening —
     # „Zakończ trening” (done_weeks) z ostatnich 14 dni, najnowsze pierwsze
+    # także osoby zdjęte z listy podopiecznych albo bez profilu: mają plan i link, więc trening może przyjść
+    # (Filip 2026-12-27: „przede wszystkim ja mam dostawać powiadomienie”); profil otwiera się po kliknięciu
     powiad = []
     from .training import ktory_raz, nr_tygodnia, podejscia
-    for p in moje_plany:
+    for p in _plany_trenera(plans):
         for i, s in ((i, y) for i, x in enumerate(ensure_sessions(p)) for y in podejscia(x)):
             for wk, iso in (s.get("done_weeks") or {}).items():
                 try:
                     d_ = date.fromisoformat(str(iso)[:10])
+                    # trening wysłany po czasie wchodzi na górę w dniu, w którym doszedł, z datą treningu
+                    doszedl = max(d_, date.fromisoformat((s.get("przyszlo_weeks") or {}).get(str(wk)) or str(d_)))
                 except ValueError:
                     continue
                 # -1: data z telefonu o dzień do przodu (strefa czasowa serwera)
-                if not -1 <= (dzis - d_).days <= 14 or not str(wk).isdigit():
+                if not -1 <= (dzis - doszedl).days <= 14 or not str(wk).isdigit():
                     continue
                 powiad.append({"athlete": p.get("athlete", ""),
                                "plan_id": p["id"], "sid": s.get("id", ""), "wk": int(wk),
                                "trening": _tr_nazwa_dnia(s, i),
                                "week": nr_tygodnia(p, wk), "date": f"{d_:%d.%m}",
                                "raz": s.get("nr") or (ktory_raz(p, wk) if ktory_raz(p, wk) > 1 else 0),
-                               "_k": (d_.isoformat(), int(wk)), "_s": s, "_wk": int(wk)})
+                               "_k": (doszedl.isoformat(), d_.isoformat(), int(wk)), "_s": s, "_wk": int(wk)})
         # podopieczny kliknął „Powtórz Week N” (Filip 2026-12-26: „po kliknięciu ja dostaję info”)
         for r in {(r["wk"], r["nr"]): r for s in ensure_sessions(p) for r in s.get("powtorki") or []}.values():
             d_ = date.fromisoformat(r["kiedy"])
@@ -1302,9 +1294,11 @@ def build_data(screen: str) -> dict:
                 powiad.append({"athlete": p.get("athlete", ""), "week": nr_tygodnia(p, r["wk"]),
                                "plan_id": p["id"], "wk": r["wk"],
                                "date": f"{d_:%d.%m}", "raz": r["nr"] + 1, "powtarza": True,
-                               "powod": r["powod"], "_k": (r["kiedy"], r["wk"]), "_s": None, "_wk": r["wk"]})
+                               "powod": r["powod"], "_k": (r["kiedy"], r["kiedy"], r["wk"]), "_s": None, "_wk": r["wk"]})
     powiad.sort(key=lambda n: n.pop("_k"), reverse=True)
-    powiad = powiad[:8]
+    # wszystkie z 14 dni, ekran pokazuje 8 i „Wcześniejsze”: przy kilku osobach na linkach obcięta lista
+    # gubiła treningi sprzed dwóch, trzech dni (Filip 2026-12-27: „mam dostawać powiadomienie po treningu”)
+    powiad = powiad[:100]
     # Filip 2026-12-27: krótko, „Filip Dąbrowski wykonał Day C Week 0”, „ikonka x na czerwono i liczba niewykonanych
     # ćwiczeń” i „uwagi jako pomarańczowa ikonka i też liczba”; te same liczby co na kafelku dnia, treść po kliknięciu
     for n in powiad:
@@ -1333,7 +1327,7 @@ def build_data(screen: str) -> dict:
         "initials": _initials(by_id[i].get("athlete", "")),
         "plan": by_id[i].get("name", ""),
         "meta": f"{by_id[i].get('athlete', '')} · "
-                f"{_treningi(len(ensure_sessions(by_id[i]) or []))}",
+                f"{_treningi(_ile_treningow(by_id[i]))}",
         "id": i,
     } for i in _load_recent() if i in by_id][:3]
     data["athletes_list"] = _all_names()
@@ -1391,7 +1385,6 @@ def build_data(screen: str) -> dict:
     pid = st.session_state.get("tr_open_plan")
     plan = by_id.get(pid) if pid else None
     if plan is not None:
-        sessions = ensure_sessions(plan)
         end = plan_end(plan)
         rng = ""
         try:
@@ -1399,36 +1392,21 @@ def build_data(screen: str) -> dict:
                    f"{end:%d.%m.%Y}") if end else ""
         except Exception:
             pass
-        weeks = int(plan.get("weeks") or 4)
 
         def bez_filmu(it):
+            # bez uwagi przy ćwiczeniu, które Filip świadomie zdjął z katalogu (2026-09-06)
             return (not exlib.film(yt, it["exercise"])
                     and it["exercise"].strip().lower() not in pominiete)
-        workouts = []
-        for i, s in enumerate(sessions):
-            items = [it for it in (s.get("items") or [])
-                     if (it.get("exercise") or "").strip()]
-            # kafelek nie może krzyczeć o brak filmu przy ćwiczeniu, które
-            # Filip świadomie zdjął z katalogu (2026-09-06)
-            no_film = sum(1 for it in items if bez_filmu(it))
-            dw = s.get("done_weeks") or {}
-            done = ("Week " + ", ".join(str(nr_tygodnia(plan, k)) for k in sorted(dw, key=int)) if dw
-                    else (_d(s.get("done_date"), "%d.%m")
-                          if s.get("done_date") else ""))
-            workouts.append({
-                "letter": _tr_litera_treningu(s, i), "sid": s.get("id", ""),
-                "name": _tr_nazwa_dnia(s, i),
-                "count": len(items), "no_film": no_film, "done": done,
-                "tresc": [_tresc_treningu(items, w, bez_filmu) for w in range(1, weeks + 1)],
-            })
+        # sąsiednie plany tej osoby, po dacie: do przejścia z planu do planu
+        jego = roster.profil(plan.get("athlete", ""), plans)["plans"] if plan.get("athlete") else []
+        jego = sorted(jego, key=lambda p: (p.get("start_date") or p.get("created") or "", p.get("created") or ""))
+        gdzie = next((i for i, p in enumerate(jego) if p["id"] == plan["id"]), None)
+        obok = [] if gdzie is None else [jego[gdzie - 1] if gdzie else None, jego[gdzie + 1] if gdzie + 1 < len(jego) else None]
         data["plan"] = {
-            "id": plan["id"], "name": plan.get("name", ""),
-            "athlete": plan.get("athlete", ""), "status": _status(plan),
-            "range": rng, "weeks": weeks, "od": nr_tygodnia(plan, 1),
-            # po końcu planu ostatni tydzień, przed startem pierwszy — jak w linku zawodnika
-            "tydz": current_week(plan) or (weeks if end and date.today() > end else 1),
-            "wpisy": bool(_wykonanie_profilu([plan])),
-            "share_url": _share_url(plan), "workouts": workouts,
+            **_przebieg(plan, bez_filmu), "weeks": int(plan.get("weeks") or 4),
+            "athlete": plan.get("athlete", ""), "status": _status(plan), "range": rng,
+            "obok": [p and {"id": p["id"], "name": p.get("name", "")} for p in obok],
+            "share_url": _share_url(plan),
             "podglad_port": _podglad_lokalny(),
             "share_qr": _share_qr(_share_url(plan)),
             "in_base": plan.get("in_base"),
@@ -1578,6 +1556,9 @@ def handle_action(ev: dict) -> None:
         from . import konta as _konta
         _konta.wyloguj()
         st.rerun()
+
+    elif a == "odswiez":
+        pass        # co minutę na Starcie: sam przebieg wczytuje nowe powiadomienia
 
     elif a == "sciaga":
         # TOOLS w menu (Filip 2026-10-16): ściąga w dużym oknie na każdej stronie
@@ -1788,7 +1769,6 @@ def handle_action(ev: dict) -> None:
 
     elif a == "open_athlete":
         ss["profil_osoby"] = (ev.get("name") or "").strip()
-        ss["profil_plan"] = str(ev.get("plan_id") or "")      # „Wykonane treningi”: który plan pokazać
         ss["app_mode"] = "athletes"
         st.rerun()
 
@@ -1943,7 +1923,7 @@ def handle_action(ev: dict) -> None:
                  "pp_seed": True}
         sessions.append(new_s)
         upsert_plan(plan)
-        ss["tr_reopen_workout"] = (plan["id"], new_s["id"])
+        ss["tr_reopen_workout"] = ss["nowy_trening"] = (plan["id"], new_s["id"])
         st.rerun()
 
     elif a == "edit_plan":
@@ -2501,6 +2481,17 @@ def _render_sciagi_panel() -> None:
                         st.rerun()
 
 
+def _bez_pustego(plan_id: str, sid: str) -> None:
+    """„＋ Dodaj trening” zapisuje trening od razu. Zostawiony bez ćwiczeń stał w planie jako „Day A · 0 ćwiczeń”
+    i liczył się do treningów (2026-12-27), więc po wyjściu z edytora znika; ostatni w planie zostaje."""
+    plan = next((p for p in get_all_plans() if p["id"] == plan_id), None)
+    ses = ensure_sessions(plan) if plan else []
+    s = next((x for x in ses if x.get("id") == sid), None)
+    if s and len(ses) > 1 and not any(s.get(k) for k in ("items", "removed_items", "powtorki", "done_weeks", "started_weeks")):
+        plan["sessions"] = [x for x in ses if x is not s]
+        upsert_plan(plan)
+
+
 def render_shell() -> None:
     from views.app_shell import app_shell
     from .ui_training import _pp_reset
@@ -2518,6 +2509,9 @@ def render_shell() -> None:
     if ow and mode == "training":
         _render_workout_page(ow[0], ow[1])
         return
+    # nie w trakcie wybierania ćwiczeń z Bazy do tego treningu
+    if st.session_state.get("nowy_trening") and not (ow or st.session_state.get("exlib_pick")):
+        _bez_pustego(*st.session_state.pop("nowy_trening"))
     screen = {"home": "start", "training": "plans", "exlib": "exercises",
               "athletes": "athletes", "help": "help",
               "brak_pt": "brak_pt"}.get(mode, "start")

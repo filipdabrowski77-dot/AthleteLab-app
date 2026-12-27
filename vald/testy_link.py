@@ -38,6 +38,8 @@ _WYBOR = [
     ("SL CMJ", [("SLJ", "jh", None), ("SLJ", "rsimod", None)]),
     ("ASH", [("SHLDISOI", "pfkg", "ASH I · Peak Force"), ("SHLDISOY", "pfkg", "ASH Y · Peak Force"),
              ("SHLDISOT", "pfkg", "ASH T · Peak Force")]),
+    ("Broad Jump", [("BJ", "bj", None)]),               # mierzone taśmą (Filip 2026-12-27)
+    ("SL Broad Jump", [("SLBJ", "bj", None)]),
 ]
 _ILE_DNI = 12     # tyle ostatnich dni testów na wykresie
 _ASH = ("SHLDISOI", "SHLDISOY", "SHLDISOT")
@@ -91,6 +93,25 @@ def tabela_stref(naz: str) -> list:
         return ast.literal_eval(re.search(r"^" + naz + r" = (\[.*?^\])", src, re.S | re.M).group(1))
     except Exception:
         return []
+
+
+def _opis_ash(testy: dict, czeka: set) -> dict:
+    """„Dowiedz się więcej” przy ASH (Filip 2026-12-27: „tabelka I Y T z progami, przejrzysta”, „RFD cel 500”): progi
+    każdej litery, a z jej ostatniego dnia strefa i RFD lewej i prawej ręki. Bez masy ciała same progi."""
+    from . import pt_dane
+    litery = []
+    for typ in _ASH:
+        t = testy.get(typ) or {}
+        w = {x["id"]: x for x in t.get("wiersze") or []}
+        pf, rfd = w.get("pfkg") or {}, w.get("rfd100") or {}
+        obce = czeka | set(t.get("inna_masa") or [])
+        d = max((d for r in "LP" for d, x in (pf.get(r) or {}).items() if x is not None and d not in obce), default="")
+        v = {r: (rfd.get(r) or {}).get(d) for r in "LP"}
+        litery.append({"n": typ[-1], "progi": [z["label"] for z in pt_dane._strefy_ash(typ)],
+                       "s": {r: (pf.get("strefa" + r) or {}).get(d) for r in "LP"},
+                       "rfd": {r: round(x) if x is not None else None for r, x in v.items()}})
+    return {"strefy": [{"n": z["name"], "k": z["color"]} for z in pt_dane._strefy_ash(_ASH[0])],
+            "litery": litery, "cel": pt_dane._CEL_RFD}
 
 
 def dla_osoby(vald: str, plec: str = "") -> dict | None:
@@ -197,6 +218,8 @@ def dla_osoby(vald: str, plec: str = "") -> dict | None:
                 d = max(dni)
                 out[-1]["eur"] = {"d": d, "v": round(float(eur["v"][d]), 2), "s": eur["strefa"][d],
                                   "strefy": [{"n": z["name"], "k": z["color"], "z": z["label"]} for z in eur_tab]}
+            if tytul == "ASH":
+                out[-1]["ash"] = _opis_ash(testy, czeka)
     if not out:
         return None
     return {"ostatni": max(k["ostatni"] for k in out), "testy": out}

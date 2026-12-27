@@ -829,7 +829,7 @@ const DANE = /*__DANE__*/null;
   const MINUS = '\u2212', NB = '\u00a0';
   const FAZY = ['Eccentric', 'Concentric', 'Flight', 'Landing'];
   const FZV = 'Force at Zero Velocity', NFAZ = [['Eccentric', 'Eccentric'], ['FZV', 'Zero Velocity'], ['Concentric', 'Concentric'], ['Landing', 'Landing']];   // krótko: na wykresach
-  const GRUPY = ['Performance', 'Strategy', 'Asymmetry', 'Więcej'], PERF = ['rsi', 'jh', 'rsimod'], STRAT = ['epv', 'cmd', 'ct', 'ed', 'dip', 'ctk', 'skrzynia'];   // podział wyników i kolejność w grupach (Filip 2026-12-23)
+  const GRUPY = ['Performance', 'Strategy', 'Asymmetry', 'Więcej'], PERF = ['rsi', 'jh', 'rsimod', 'bj'], STRAT = ['epv', 'cmd', 'ct', 'ed', 'dip', 'ctk', 'skrzynia'];   // podział wyników i kolejność w grupach (Filip 2026-12-23)
   const MNOGA = { 'Skok': 'Skoki', 'Seria': 'Serie', 'Próba': 'Próby', 'Powtórzenie': 'Powtórzenia' };
   const RAMPA = ['#CDD9BA', '#A6C07F', '#7DA04E', '#52752D', '#1F3310'];                      // dni od najstarszego do najnowszego — kolory z PDF (krzywe.py)
   const RAMPA_C = ['#40553A', '#5C8345', '#82B15E', '#AEDA8B', '#E6F7D4'];                    // to samo w trybie ciemnym: najnowszy najjaśniejszy
@@ -1839,7 +1839,7 @@ const DANE = /*__DANE__*/null;
   const PERF_D = ['rsi', 'rsi5', 'jh', 'rsimod'], STRAT_D = STRAT.concat('n');   // Hop Test: przy najlepszym RSI średnia z 5 najlepszych i liczba skoków w serii
   const wybD = t => skokT(t);   // skok z krzywą da się kliknąć; seria Hop Testu ma wszystko w tabeli
   const jestWD = s => s.nr != null || s.nrL != null || s.nrP != null;
-  const kolSD = t => (/^skok/.test(t.rodzina || '') ? ['jh', 'rsimod', 'dip'] : t.rodzina === 'hop_lp' ? ['rsi5', 'rsi', 'ctk', 'jh'] : ['rsi', 'rsi5', 'ctk', 'jh']).map(k => (t.kolumny || []).find(x => x.k === k)).filter(Boolean);   // słupki: wynik skoku; przy RSI zawsze czas kontaktu i wysokość (Filip 26.12); w SJ dip, bo od niego zależy skok dnia
+  const kolSD = t => (/^skok/.test(t.rodzina || '') ? ['jh', 'rsimod', 'dip'] : t.rodzina === 'hop_lp' ? ['rsi5', 'rsi', 'ctk', 'jh', 'bj'] : ['rsi', 'rsi5', 'ctk', 'jh', 'bj']).map(k => (t.kolumny || []).find(x => x.k === k)).filter(Boolean);   // słupki: wynik skoku; przy RSI zawsze czas kontaktu i wysokość (Filip 26.12); w SJ dip, bo od niego zależy skok dnia
   const poNogach = pr => [].concat.apply([], ['L', 'P', ''].map(n => pr.filter(q => nogaZ(q) === n)));
   function adresSD(s, t, q) {   // klik w skok wybiera go, drugi klik zamyka; jednonóż: lewy i prawy osobno
     const x = Object.assign({}, s), k = 'nr' + (lpT(t) ? nogaZ(q) : ''); x[k] = s[k] === q.nr ? null : q.nr; return adres(x);

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from datetime import date
 
 KORZEN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # vercel/
@@ -40,17 +41,6 @@ def _ws(ws: str) -> None:
     store.set_workspace(czysta)
 
 
-def _okres(plan: dict) -> str:
-    """„03.10 – 06.11” z daty startu i końca planu; pusty, gdy brak dat."""
-    from vald.training import plan_end
-    try:
-        start = date.fromisoformat(str(plan.get("start_date") or "")[:10])
-    except ValueError:
-        return ""
-    koniec = plan_end(plan)
-    return f"{start:%d.%m}" + (f" – {koniec:%d.%m}" if koniec else "")
-
-
 def _poprzednie(plan: dict, plany: list) -> list:
     """Inne plany tej osoby, które mają ćwiczenia — od najnowszego. Rozpisany z góry plan, który
     jeszcze się nie zaczął, nie jest „wykonany” (2026-12-26)."""
@@ -69,19 +59,22 @@ def _testy(plan: dict) -> dict | None:
         return None
 
 
-def ladunek(token: str, ws: str = "", stary: str = "") -> dict | None:
+def ladunek(token: str, ws: str = "", stary: str = "", trwa: str = "") -> dict | None:
     """Wszystko, czego strona zawodnika potrzebuje: plan, tygodnie, treningi
     i dane komponentu dla KAŻDEGO treningu × tygodnia (zmiana tygodnia na
     telefonie nie idzie po sieci). None = link nieaktywny.
     stary: id jednego z poprzednich planów tej osoby — ten sam kształt,
-    `tylko_odczyt` (zawodnik ogląda, nie wpisuje; Filip 2026-12-24)."""
+    `tylko_odczyt` (zawodnik ogląda, nie wpisuje; Filip 2026-12-24).
+    trwa: id planu, z którego właśnie trenuje: dostaje go do końca treningu, choćby ruszył już nowszy."""
     _ws(ws)
     from vald import ui_training as ut
-    from vald.training import current_week, ensure_sessions, ktory_raz, mozna_cofnac, nr_tygodnia, plan_end
+    from vald.training import current_week, daty_planu, ensure_sessions, ktory_raz, mozna_cofnac, nr_tygodnia, plan_end
     plan, info = ut._plan_zawodnika(token)
     if not plan:
         return None
     plany = ut._plany_tej_osoby(plan)
+    if trwa and not stary:
+        plan = next((p for p in ut._plany_z_linku(token) if p.get("id") == trwa), plan)
     poprzednie = _poprzednie(plan, plany)
     kolejka = ut._klucz_kolejki(plan)
     if stary:
@@ -114,7 +107,7 @@ def ladunek(token: str, ws: str = "", stary: str = "") -> dict | None:
         "plan": {"id": plan.get("id", ""), "nazwa": plan.get("name", ""),
                  "imie": osoba.split(" ")[0], "osoba": osoba,
                  "tygodnie": n_tyg, "od": nr_tygodnia(plan, 1), "start": str(plan.get("start_date") or ""),
-                 "okres": _okres(plan)},
+                 "okres": daty_planu(plan)},
         "baner": {},   # bez komunikatów o datach planu (Filip 2026-11-11)
         "biezacy_tydzien": cw,
         "treningi": treningi,
@@ -128,7 +121,7 @@ def ladunek(token: str, ws: str = "", stary: str = "") -> dict | None:
         "testy": None if stary else _testy(plan),
         # lista do kafelka „Poprzednie plany”; sam plan dociąga ?stary=<id>
         "poprzednie": [] if stary else [{
-            "id": p.get("id", ""), "nazwa": p.get("name", ""), "okres": _okres(p),
+            "id": p.get("id", ""), "nazwa": p.get("name", ""), "okres": daty_planu(p),
             "tygodnie": max(int(p.get("weeks") or 4), 1),
             "treningi": sum(1 for s_ in (p.get("sessions") or []) if s_.get("items")),
             "zrobione": sum(len(s_.get("done_weeks") or {}) for s_ in (p.get("sessions") or [])),
@@ -144,13 +137,19 @@ def zapisz(token: str, ops: list, ws: str = "") -> dict | None:
     ponowienie po zgubionym ack niczego nie psuje."""
     _ws(ws)
     from vald import ui_training as ut
-    plan, _ = ut._plan_zawodnika(token)
-    if not plan:
+    if not ut.osoba_linku(token):
         return None
-    dozw = {"plan_id": {p.get("id") for p in ut._plany_tej_osoby(plan)} | {plan.get("id")},
-            "typy": TYPY_ZAWODNIKA}
+    dozw = {"plan_id": ut._plany_linku(token), "typy": TYPY_ZAWODNIKA}
     ops = [op for op in (ops if isinstance(ops, list) else []) if isinstance(op, dict)][:200]
-    return ut._trk_zastosuj(ops, [], dozw)
+    wynik = ut._trk_zastosuj(ops, [], dozw)
+    from vald import store
+    if store.enabled() and wynik.get("ack"):
+        # plany to jeden dokument: zapis trenera z tej samej chwili (przeczytał przed wynikami, zapisał po nich) zdejmował
+        # trening bez śladu, a telefon miał już potwierdzenie. Po chwili to samo na świeżych planach; gdy wyniki są, nic
+        # się drugi raz nie zapisuje (Filip 2026-12-27: „najważniejsze: dostaję powiadomienie i widzę to po treningu”)
+        time.sleep(1.2)
+        ut._trk_zastosuj([op for op in ops if str(op.get("id")) in wynik["ack"]], [], dozw)
+    return wynik
 
 
 # ── HTTP (BaseHTTPRequestHandler, jak chce Vercel) ───────────────────────────
@@ -190,12 +189,14 @@ def obsluz_plan(h) -> None:
     q = _zapytanie(h.path)
     try:
         wynik = ladunek((q.get("plan") or "").strip(), q.get("ws") or "",
-                        (q.get("stary") or "").strip()[:40])
+                        (q.get("stary") or "").strip()[:40], (q.get("trwa") or "").strip()[:40])
     except (RuntimeError, OSError) as e:
         odpowiedz(h, 503, {"blad": "Nie mogę teraz wczytać planu.", "szczegoly": str(e)[:200]})
         return
     if wynik is None:
-        odpowiedz(h, 404, {"blad": "Ten link jest nieaktywny"})
+        # link dobry, tylko trener nie ma jeszcze planu dla tej osoby: telefon mówi to wprost i sam sprawdza dalej
+        from vald.training import osoba_linku
+        odpowiedz(h, 404, {"blad": "Ten link jest nieaktywny", "kod": "brak_planu" if osoba_linku((q.get("plan") or "").strip()) else ""})
         return
     odpowiedz(h, 200, wynik)
 
@@ -239,7 +240,7 @@ def obsluz_zapisz(h) -> None:
         if wynik is None:
             odpowiedz(h, 404, {"blad": "Ten link jest nieaktywny"})
             return
-        swieze = ladunek(token, ws) or {}
+        swieze = ladunek(token, ws, trwa=next((str(op.get("plan_id") or "") for op in ops or [] if isinstance(op, dict)), "")) or {}
     except (RuntimeError, OSError) as e:
         odpowiedz(h, 503, {"blad": "Nie mogę teraz zapisać.", "szczegoly": str(e)[:200],
                            "ack": [], "odrzucone": []})

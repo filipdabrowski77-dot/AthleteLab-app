@@ -167,6 +167,14 @@ def _sec_items(items: list, section: str) -> list:
     return [it for it in items if it.get("section") == section]
 
 
+def _uwagi(it: dict) -> str:
+    """Uwagi ćwiczenia, a na końcu przerwa: osobnej kolumny REST nie ma, bo zwykle stała pusta (Filip 2026-12-27)."""
+    rest = str(week_params(it, 1).get("rest") or "").strip()
+    if re.fullmatch(r"[\d\s\-–]+", rest):          # sama liczba to sekundy
+        rest += " sec"
+    return _txt(" ".join(x for x in ((it.get("note") or "").strip(), rest and f"Przerwa {rest}.") if x))
+
+
 def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
     """PDF planu w zielonym szablonie. Zwraca bajty (jak build_plan_pdf)."""
     from . import plan_pdf_green as G
@@ -222,9 +230,8 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
                 w = {"nr": "" if section == "Plyo & Power" else _slot,
                      "grupa": _slot,
                      "cw": _kap(_txt(nazwa)),
-                     "uw": _txt(it.get("note") or ""),
-                     "tempo": _txt(it.get("tempo") or ""),
-                     "rest": week_params(it, 1).get("rest", "")}
+                     "uw": _txt(it.get("note") or "") if prosty else _uwagi(it),
+                     "tempo": _txt(it.get("tempo") or "")}
                 if prosty:
                     # blok prosty: cała dawka ląduje w kolumnie „serie ×
                     # powtórzenia" (prep nie ma progresji tygodniowej),
@@ -255,7 +262,7 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
         dni = [{"nr": "Day A", "bloki": [
             {"t": "PLAN", "prosty": True,
              "w": [{"nr": "", "cw": "Plan nie ma jeszcze treningów",
-                    "uw": "", "tyg": [], "rest": ""}]}]}]
+                    "uw": "", "tyg": []}]}]}]
 
     start_txt = plan.get("start_date") or ""
     # prawy górny róg: sama nazwa planu (Filip: bez daty, bez dublowania

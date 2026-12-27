@@ -63,7 +63,7 @@ _STORE_KEY = "training_plans"
 # trener nie odtworzy, bo sam tego nie wpisywał (audyt 2026-09-20).
 # ocena_weeks / uwaga_weeks: ocena ciężkości sesji 1–10 i uwaga zawodnika
 # z „Zakończ trening” na telefonie (Filip 2026-12-24); czas_weeks: ile minut trwał (2026-12-27)
-_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date", "ocena_weeks", "uwaga_weeks", "czas_weeks", "powtorki")
+_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date", "ocena_weeks", "uwaga_weeks", "czas_weeks", "przyszlo_weeks", "powtorki")
 # snapshot pól wykonania sprzed moich zmian — osobno dla każdego wątku.
 # Telefon zawodnika i panel trenera to wątki JEDNEGO procesu Streamlit;
 # wspólny słownik nadpisywał odczyt panelu w trakcie zapisu z telefonu
@@ -272,9 +272,20 @@ def upsert_plan(plan: dict) -> None:
         # kasowała (audyt 2026-09-30, SRV-02). Pozostałe plany: baza świeża.
         if plan.get("id") in stara and isinstance(getattr(_watek, "baza", None), dict):
             _watek.baza[plan.get("id")] = stara[plan.get("id")]
+        _odloz_usuniete_dni(next((p for p in data["plans"] if p.get("id") == plan.get("id")), None), plan)
         data["plans"] = [p for p in data["plans"] if p.get("id") != plan.get("id")]
         data["plans"].append(plan)
         _save_all(data)
+
+
+def _odloz_usuniete_dni(bylo: dict | None, jest: dict) -> None:
+    """Dzień treningowy usunięty z planu leży w `usuniete_dni`: podopieczny może go właśnie robić
+    i wyniki z telefonu przywracają go do planu (Filip 2026-12-27: „żeby nie było wywalenia”)."""
+    ids = {s.get("id") for s in jest.get("sessions") or []}
+    bylo = [s for s in (bylo or {}).get("sessions") or [] if s.get("id") not in ids and s.get("items")]
+    stare = [s for s in jest.get("usuniete_dni") or [] if s.get("id") not in ids | {s_["id"] for s_ in bylo if s_.get("id")}]
+    if bylo or len(stare) != len(jest.get("usuniete_dni") or []):
+        jest["usuniete_dni"] = [*stare, *bylo][-5:]
 
 
 def upsert_plans(plans: list[dict]) -> None:
@@ -315,7 +326,10 @@ def _kosz_load() -> list[dict]:
 
 def _kosz_save(plany: list[dict]) -> None:
     from . import store
-    dane = {"plans": plany[-_KOSZ_MAX:]}
+    # z najstarszych zostaje sam ślad linku (czyj był): link w czyimś telefonie nie gaśnie od liczby kasowań
+    slad = [{k: p.get(k) or "" for k in ("id", "athlete", "group", "share_token")}
+            for p in plany[:-_KOSZ_MAX] if p.get("share_token")]
+    dane = {"plans": slad + plany[-_KOSZ_MAX:]}
     if store.enabled():
         store.kv_put(_KOSZ_KEY, dane)
         return
@@ -341,9 +355,16 @@ def kosz_plany() -> list[dict]:
     return list(reversed(_kosz_load()))
 
 
+def zostaw_link(plan: dict, token: str) -> None:
+    """Plan przeszedł na kogoś innego: stary link zostaje przy osobie, która go dostała."""
+    kosz = _kosz_load()
+    kosz.append({"id": f"link-{token[:12]}", "athlete": plan.get("athlete") or "", "group": plan.get("group") or "", "share_token": token})
+    _kosz_save(kosz)
+
+
 def restore_plan(plan_id: str = "") -> dict | None:
     """Przywraca plan z kosza (domyślnie ostatnio usunięty). Zwraca plan."""
-    kosz = _kosz_load()
+    kosz = [p for p in _kosz_load() if "name" in p]      # sam ślad linku to nie plan
     if not kosz:
         return None
     if plan_id:
@@ -354,7 +375,7 @@ def restore_plan(plan_id: str = "") -> dict | None:
         return None
     plan = {k: v for k, v in wybrany.items() if k != "_usuniety"}
     upsert_plan(plan)
-    _kosz_save([p for p in kosz if p.get("id") != plan.get("id")])
+    _kosz_save([p for p in _kosz_load() if p.get("id") != plan.get("id")])
     return plan
 
 
@@ -385,6 +406,23 @@ def plan_end(plan: dict) -> date | None:
     except Exception:
         return None
     return start + timedelta(days=int(plan.get("weeks", 0)) * 7 - 1)
+
+
+_MIESIACA = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września",
+             "października", "listopada", "grudnia")
+
+
+def daty_planu(plan: dict) -> str:
+    """„23 listopada – 20 grudnia”, rok dopiero przy planie z poprzednich lat; bez daty startu dzień zapisania planu
+    (Filip 2026-12-27: daty przy planach mniej sucho). Ten sam napis na laptopie i na telefonie podopiecznego."""
+    try:
+        start = date.fromisoformat(str(plan.get("start_date") or plan.get("created") or "")[:10])
+    except ValueError:
+        return ""
+    koniec = (plan_end(plan) if plan.get("start_date") else None) or start
+    dzien = lambda d: f"{d.day} {_MIESIACA[d.month - 1]}"
+    od = "" if koniec == start else f"{start.day} – " if (start.year, start.month) == (koniec.year, koniec.month) else f"{dzien(start)} – "
+    return od + dzien(koniec) + (f" {koniec.year}" if koniec.year < date.today().year else "")
 
 
 def is_current(plan: dict, on: date | None = None) -> bool:
@@ -465,6 +503,16 @@ def poza_tygodniem(it: dict, wk: int) -> bool:
         return True
     rozpisane = {int(k): w for k, w in item_weeks(it).items() if str(k).isdigit() and any(_dawka(w or {}))}
     return not any(k <= int(wk) for k in rozpisane) and any(not _kreska(w) for w in rozpisane.values())
+
+
+# skok w dal rozpisany jako „test”: zawodnik wpisuje cm, wynik idzie do Performance testing (Filip 2026-12-27)
+TESTY_CM = {"broad jump": "BJ", "sl broad jump": "SLBJ"}
+
+
+def test_cm(it: dict, wk: int) -> str:
+    """Typ testu, którego wynik wpisuje się w cm („BJ”, „SLBJ”), albo ""."""
+    typ = TESTY_CM.get(" ".join(str(it.get("exercise") or "").lower().split()), "")
+    return typ if "test" in str(week_params(it, wk).get("intent") or "").lower() else ""
 
 
 def ma_cwiczenia(s: dict, wk: int) -> bool:
@@ -680,6 +728,8 @@ def oznacz_koniec(plan: dict, sess_id: str, wk: int, dzien: str = "") -> dict:
         d = _data_z_telefonu(dzien)
         sess["done_date"] = d
         dw[str(wk)] = d
+        if d < str(date.today()):            # wysłany po czasie: powiadomienie ma dzień, w którym doszedł
+            sess.setdefault("przyszlo_weeks", {})[str(wk)] = str(date.today())
     return plan
 
 
@@ -715,13 +765,18 @@ def ustaw_ocene(plan: dict, sess_id: str, wk: int, ocena=None, uwaga=None, czas=
 # drugi raz robi Week 2”). Zawodnik klika „Powtórz Week 2”: wyniki tego tygodnia przechodzą do
 # sess["powtorki"], a tydzień jest znów do zrobienia. Wpis to kopia treningu z tym jednym tygodniem,
 # więc historia i „Wykonane treningi” czytają go jak zwykły trening.
-_POLA_TYGODNI = ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks", "czas_weeks")
+_POLA_TYGODNI = ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks", "czas_weeks", "przyszlo_weeks")
 _POLA_WPISU = ("sets_done", "session_note", "wpisana_nazwa")
 
 
 def podejscia(sess: dict) -> list[dict]:
     """Trening i jego wcześniejsze podejścia z powtórzonych tygodni — do czytania wyników."""
     return [*(sess.get("powtorki") or []), sess]
+
+
+def dopisek_powtorki(raz: int) -> str:
+    """Powtórzony tydzień: „Week 2 (powtórka)” obok „Week 2” (Filip 2026-12-27), bez liczenia, który to raz."""
+    return "" if raz < 2 else " (powtórka)" if raz == 2 else f" (powtórka {raz - 1})"
 
 
 def ktory_raz(plan: dict, wk) -> int:
@@ -811,7 +866,7 @@ def cofnij_powtorke(plan: dict, wk: int) -> str:
 
 
 def _data_z_telefonu(dzien: str) -> str:
-    """Data RRRR-MM-DD z telefonu, jeśli wiarygodna (ostatnie 14 dni, nie
+    """Data RRRR-MM-DD z telefonu, jeśli wiarygodna (ostatnie 31 dni, tyle telefon trzyma niewysłane wpisy; nie
     później niż jutro — strefa czasowa telefonu), inaczej dzisiejsza."""
     from datetime import timedelta
     dzis = date.today()
@@ -819,7 +874,7 @@ def _data_z_telefonu(dzien: str) -> str:
         d = date.fromisoformat(str(dzien or "").strip())
     except ValueError:
         return str(dzis)
-    return str(d) if dzis - timedelta(days=14) <= d <= dzis + timedelta(days=1) else str(dzis)
+    return str(d) if dzis - timedelta(days=31) <= d <= dzis + timedelta(days=1) else str(dzis)
 
 
 _POLA_SERII = ("kg", "kg_l", "reps", "rpe", "stan")
@@ -1393,32 +1448,46 @@ def copy_plan_to_athlete(plan: dict, athlete: str, start: date) -> dict:
 
 
 def get_or_create_share_token(plan: dict) -> str:
-    """Sekretny token linku dla zawodnika (per plan). Tworzony leniwie,
-    zapisywany w planie. Regeneracja = unieważnienie starego linku."""
+    """Link zawodnika: jeden na osobę, ten sam przy każdym kolejnym planie, więc wysyła się go raz (Filip 2026-12-27:
+    „ma przypisany link do niego”). Tworzony leniwie, zapisany w planie; gasi go tylko „Nowy link”."""
     tok = (plan.get("share_token") or "").strip()
     if not tok:
-        tok = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+        tok = next((p["share_token"] for p in _z_linkiem(plan)), "") or uuid.uuid4().hex + uuid.uuid4().hex[:8]
         plan["share_token"] = tok
         upsert_plan(plan)
     return tok
 
 
+def _z_linkiem(plan: dict) -> list[dict]:
+    """Plany tej samej osoby (nazwa i folder), które mają link: najpierw obecne od najnowszego, potem skasowane.
+    Ze świeżego odczytu i razem z tym planem: link zrobiony przed chwilą w drugim oknie zostaje, zamiast dostać następcę,
+    przez którego przestałby działać (2026-12-27: dwa linki do jednego planu w tej samej minucie, jeden martwy)."""
+    from . import store
+    kto = (plan.get("athlete") or "").strip().lower()
+    baza = getattr(_watek, "baza", None)
+    if store.enabled():
+        store.invalidate("training_plans")
+    obecne = sorted(_load_all()["plans"], key=lambda p: p.get("start_date") or "", reverse=True)
+    if baza is not None:
+        _watek.baza = baza                   # `plan` zapisze się względem swojego odczytu, nie tego (SRV-02)
+    return [p for p in [*obecne, *reversed(_kosz_load())] if p.get("share_token") and (p.get("id") == plan.get("id")
+            or kto and (p.get("athlete") or "").strip().lower() == kto and ten_sam_folder(p, plan))]
+
+
 def regenerate_share_token(plan: dict) -> str:
-    """Nowy link — stary przestaje działać. Linki wcześniejszych bloków tej
-    osoby (ta sama nazwa i folder) też: po końcu bloku stary link przenosi
-    na aktualny plan, więc bez tego „nowy link” nikogo nie odcinał (SEC-1)."""
+    """Nowy link — jedyny sposób, żeby stary zgasł. Każdy link osoby, także ze skasowanego planu, prowadzi
+    do jej aktualnego planu, więc gasną wszystkie; inaczej „nowy link” nikogo by nie odciął (SEC-1)."""
+    stare = {p["share_token"] for p in _z_linkiem(plan)} | {plan.get("share_token") or ""} - {""}
     plan["share_token"] = uuid.uuid4().hex + uuid.uuid4().hex[:8]
-    zmienione = [plan]
-    for p in get_plans(plan.get("athlete", "")):
-        # tylko ZAKOŃCZONE — tylko one przenoszą; link trwającego równolegle
-        # planu (np. bieganie obok siłowni) zostaje (weryfikacja V5-04)
-        end = plan_end(p)
-        if (p.get("id") != plan.get("id") and p.get("share_token")
-                and ten_sam_folder(p, plan) and end and end < date.today()
-                and (p.get("start_date") or "") <= (plan.get("start_date") or "")):
-            p["share_token"] = uuid.uuid4().hex + uuid.uuid4().hex[:8]
-            zmienione.append(p)
-    upsert_plans(zmienione)
+    zmienione = [p for p in get_plans(plan.get("athlete", "")) if p.get("id") != plan.get("id") and p.get("share_token") in stare]
+    for p in zmienione:
+        p["share_token"] = plan["share_token"]
+    upsert_plans([plan, *zmienione])
+    kosz = _kosz_load()
+    if any(p.get("share_token") in stare for p in kosz):
+        for p in kosz:
+            p["share_token"] = "" if p.get("share_token") in stare else p.get("share_token") or ""
+        _kosz_save(kosz)
     return plan["share_token"]
 
 
@@ -1440,6 +1509,14 @@ def find_plan_by_token(token: str) -> dict | None:
         if p.get("share_token") == token:
             return p
     return None
+
+
+def osoba_linku(token: str) -> dict | None:
+    """Plan, od którego pochodzi link, także skasowany. Link należy do osoby, nie do planu: kasowanie i podmiana
+    planu go nie gaszą, tylko „Nowy link” (Filip 2026-12-27: „żeby nie rozwalało mu jego linku”)."""
+    token = (token or "").strip()
+    return find_plan_by_token(token) or (next((p for p in reversed(_kosz_load()) if p.get("share_token") == token), None)
+                                         if len(token) >= 20 else None)
 
 
 def ensure_sessions(plan: dict) -> list[dict]:

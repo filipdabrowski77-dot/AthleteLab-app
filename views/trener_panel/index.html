@@ -515,6 +515,13 @@ html.ciemny .kontyt{font-family:var(--waski);font-size:16px;letter-spacing:.08em
   .sh,.sr{gap:4px;grid-template-columns:14px minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr) 44px 44px}
   .strony .sh,.strony .sr{gap:3px;grid-template-columns:12px minmax(0,1fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,.7fr) 38px 38px}
 }
+/* Test w cm (skok w dal): sama odległość, próba po próbie (Filip 2026-12-27) */
+.wcm.wcm .sh,.wcm.wcm .sr{grid-template-columns:18px minmax(0,1fr) 44px 44px}
+.wcm.wcm.strony .sh,.wcm.wcm.strony .sr{grid-template-columns:18px minmax(0,1fr) minmax(0,1fr) 44px 44px}
+.krs.wcm.wcm .sh,.krs.wcm.wcm .sr{grid-template-columns:18px minmax(0,1fr) 44px}
+.krs.wcm.wcm.strony .sh,.krs.wcm.wcm.strony .sr{grid-template-columns:18px minmax(0,1fr) minmax(0,1fr) 44px}
+html.podglad .wcm.wcm .sh,html.podglad .wcm.wcm .sr{grid-template-columns:18px minmax(0,1fr)}
+html.podglad .wcm.wcm.strony .sh,html.podglad .wcm.wcm.strony .sr{grid-template-columns:18px minmax(0,1fr) minmax(0,1fr)}
 </style>
 <!-- wąska czcionka nagłówków: tylko link zawodnika (ciemny motyw włącza ją w skrypcie) -->
 <link id="font_waski" rel="stylesheet" media="not all" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
@@ -547,7 +554,7 @@ let LS = "aph.trk.outbox";
 // wpis ma bazę (co telefon widział), serwer scala pole po polu, więc stary wpis
 // nie kasuje nowszych cudzych serii; 12 h gubiło trening wpisany bez zasięgu
 // i wysłany następnego dnia (audyt KOL-2)
-const TTL = 7 * 24 * 3600 * 1000;
+const TTL = 30 * 24 * 3600 * 1000;
 const PING_MS = 20000;            // świeże dane (wpisy drugiej strony), gdy nic nie czeka
 const MAX_SERII = 20;              // więcej serwer odrzuca w całości (TEL-6)
 const ZAPISANE_MS = 2500;         // jak długo karta pokazuje „✓ zapisane"
@@ -676,6 +683,13 @@ function dzisiaj() {
   const d = new Date(), z = (x) => String(x).padStart(2, "0");
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
 }
+// „Zakończ trening” kliknięte dopiero następnego dnia: data z dnia, w którym powstała większość wpisów
+function dzienTreningu(c) {
+  const ile = {};
+  for (const o of Object.values(S.kolejka))
+    if (o.typ === "cwiczenie" && o.plan_id === c.plan_id && o.sess_id === c.sess_id && +o.wk === +c.wk && o.d) ile[o.d] = (ile[o.d] || 0) + 1;
+  return Object.keys(ile).sort((a, b) => ile[b] - ile[a] || (a < b ? 1 : -1))[0] || dzisiaj();
+}
 function seria(st, si) {
   while (st.serie.length <= si) st.serie.push({ kg: "", kg_l: "", reps: "", rpe: "", stan: "" });
   return st.serie[si];
@@ -796,9 +810,10 @@ function odhacz(k, si) {
   const auto = [];
   if (!txt(s.reps)) { s.reps = zPlanu(k, si, "reps") || repsDoWstawienia(k, si); if (s.reps) auto.push("reps"); }
   if (!txt(s.rpe)) { s.rpe = zPlanu(k, si, "rpe"); if (s.rpe) auto.push("rpe"); }
-  if (!txt(s.kg) && S.rola !== "zawodnik") { s.kg = poprzednia(S.stan[k], si, "kg"); if (s.kg) auto.push("kg"); }
+  const przepisz = S.rola !== "zawodnik" && !(S.meta[k] || {}).cm;
+  if (!txt(s.kg) && przepisz) { s.kg = poprzednia(S.stan[k], si, "kg"); if (s.kg) auto.push("kg"); }
   else if (!txt(s.kg) && ((S.meta[k] || {}).kg_trzeba || [])[si] && poprzednia(S.stan[k], si, "kg") === BW) s.kg = BW;
-  if ((S.meta[k] || {}).strony && !txt(s.kg_l) && S.rola !== "zawodnik") {
+  if ((S.meta[k] || {}).strony && !txt(s.kg_l) && przepisz) {
     s.kg_l = poprzednia(S.stan[k], si, "kg_l"); if (s.kg_l) auto.push("kg_l");
   }
   if (auto.length) s.auto = auto; else delete s.auto;
@@ -809,12 +824,14 @@ const BW = "BW";
 function brakKg(k, si) {
   const s = S.stan[k].serie[si] || {};
   return S.rola === "zawodnik" && !!((S.meta[k] || {}).kg_trzeba || [])[si] && s.stan !== "ok"
-    && !txt(s.kg) && !txt(s.kg_l) && poprzednia(S.stan[k], si, "kg") !== BW;
+    && (S.meta[k].cm && S.meta[k].strony ? !txt(s.kg) || !txt(s.kg_l) : !txt(s.kg) && !txt(s.kg_l))      // skok w dal: obie nogi
+    && poprzednia(S.stan[k], si, "kg") !== BW;
 }
 const opisKg = (p, l) => [l ? p && "P " + p : p, l && "L " + l].filter(Boolean).join(" ");
 const jakNapis = (o) => o + (/\d$/.test(o) ? " kg" : "") + ", jak poprzednio";      // „guma, jak poprzednio”
 function htmlKgPyt(k, si) {
   if (!S.kgPyt || S.kgPyt.k !== k || S.kgPyt.si !== si || !brakKg(k, si)) return "";
+  if (S.meta[k].cm) return `<div class="kgpyt"><span>Wpisz wynik w cm</span></div>`;
   const p = poprzednia(S.stan[k], si, "kg"), l = poprzednia(S.stan[k], si, "kg_l");
   return `<div class="kgpyt"><span>Wpisz ciężar</span><button type="button" data-act="kg_szybko" data-k="${esc(k)}" data-si="${si}">`
     + (p || l ? esc(jakNapis(opisKg(p, l))) : "Bez ciężaru") + `</button></div>`;
@@ -848,7 +865,7 @@ function podpowiedzi(k, si) {
   if (s.stan) return { kg: "", kg_l: "", reps: "", rpe: "" };
   // RPE z rozpiski jako podpowiedź (Filip 2026-09-30) — ✓ go nie wpisuje;
   // u zawodnika bez podpowiedzi ciężaru: „ciężar musi wpisać dana osoba”
-  if (S.rola === "zawodnik") return { kg: "", kg_l: "", reps: repsDoWstawienia(k, si) || hintReps(karta, si), rpe: txt((karta.rpe_plan || [])[si]) };
+  if (S.rola === "zawodnik" || karta.cm) return { kg: "", kg_l: "", reps: repsDoWstawienia(k, si) || hintReps(karta, si), rpe: txt((karta.rpe_plan || [])[si]) };
   return { kg: si === 0 ? txt(karta.kg_hint) : poprzednia(st, si, "kg"),
     kg_l: si === 0 ? txt(karta.kg_hint_l) : poprzednia(st, si, "kg_l"),
     reps: repsDoWstawienia(k, si) || hintReps(karta, si), rpe: txt((karta.rpe_plan || [])[si]) };
@@ -1042,13 +1059,13 @@ const IKONA_KOPIUJ = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none
 // przy ćwiczeniu ze stronami bez przycisku: w wąskiej kolumnie zasłaniał podpowiedź,
 // a ✓ i tak wstawia oba ciężary z poprzedniej serii (tablet 1080 px, 2026-10-15)
 const kgDoKopii = (k, si, s, f = "kg") => si > 0 && !txt(s[f]) && s.stan !== "skip"
-  && !(S.meta[k] || {}).strony ? poprzednia(S.stan[k], si, f) : "";
+  && !(S.meta[k] || {}).strony && !(S.meta[k] || {}).cm ? poprzednia(S.stan[k], si, f) : "";
 const htmlKopiuj = (a, kop, f = "kg") => `<button type="button" class="kopiuj" data-act="kopiuj" data-f="${f}" ${a}`
   + ` aria-label="Ciężar z poprzedniej serii: ${esc(kop)} kg">${IKONA_KOPIUJ}</button>`;
 // f: "kg" (przy ćwiczeniu ze stronami = prawa) albo "kg_l" (lewa); kl: klasa koloru
 function poleKg(k, si, a, s, ph, f = "kg", kl = "") {
   const kop = kgDoKopii(k, si, s, f);
-  const etyk = f === "kg_l" ? "kg lewa" : kl ? "kg prawa" : "kg";
+  const jedn = S.meta[k].cm ? "cm" : "kg", etyk = f === "kg_l" ? jedn + " lewa" : kl ? jedn + " prawa" : jedn;
   return `<span class="kgpole">${pole(a, f, s[f], ph, "decimal", 12, etyk, kl)}${kop ? htmlKopiuj(a, kop, f) : ""}</span>`;
 }
 // w trakcie pisania (bez przerysowania): przycisk pojawia się w kolejnych
@@ -1095,11 +1112,13 @@ function htmlDet(det, tag, kl) {
   }).join("");
   return `<${tag} class="${kl} chipy">${chipy}</${tag}>`;
 }
+const naglSerii = ({ bez_kg, strony, cm }) => (bez_kg ? "" : strony ? `<span class="hp">Prawa${cm ? ", cm" : ""}</span><span class="hl">Lewa${cm ? ", cm" : ""}</span>` : `<span>${cm ? "cm" : "kg"}</span>`)
+  + (cm ? "" : `<span>powt.</span><span>RPE</span>`);
 function htmlSeria(k, si, cel, guziki) {
   const s = S.stan[k].serie[si] || {}, p = podpowiedzi(k, si), a = `data-k="${esc(k)}" data-si="${si}"`, pyt = htmlKgPyt(k, si);
   return `<div class="sr${s.stan ? " " + s.stan : ""}${cel ? " cel" : ""}${pyt ? " brakkg" : ""}"><span class="nr">${si + 1}</span>`
     + (S.meta[k].bez_kg ? "" : S.meta[k].strony ? poleKg(k, si, a, s, p.kg, "kg", "pp") + poleKg(k, si, a, s, p.kg_l, "kg_l", "pl") : poleKg(k, si, a, s, p.kg))
-    + poleZ(k, si, a, s, p, "reps", "numeric", 12, "powtórzenia") + poleZ(k, si, a, s, p, "rpe", "decimal", 5, "RPE")
+    + (S.meta[k].cm ? "" : poleZ(k, si, a, s, p, "reps", "numeric", 12, "powtórzenia") + poleZ(k, si, a, s, p, "rpe", "decimal", 5, "RPE"))
     + guziki(s) + `</div>` + pyt;
 }
 function htmlKarta(k, sek, wZwinietej) {
@@ -1108,7 +1127,7 @@ function htmlKarta(k, sek, wZwinietej) {
   // zawsze dało się wrócić”)
   // obok: Prep zawodnika nie ma serii ani pól, więc notatka stoi obok filmu
   const strony = !!karta.strony, pola = !samaNotatka(k), obok = !pola && S.rola === "zawodnik";
-  let h = `<div class="karta${karta.bez_kg ? " bezkg" : strony ? " strony" : ""}" data-karta="${esc(k)}">`
+  let h = `<div class="karta${karta.bez_kg ? " bezkg" : strony ? " strony" : ""}${karta.cm ? " wcm" : ""}" data-karta="${esc(k)}">`
     + (wZwinietej ? `<button type="button" class="wroc" data-act="zwin" ${dk}>`
       + (szeroki() ? `Zwiń <b>▴</b>` : `<b>‹</b> Wróć`) + `</button>` : "")
     + `<div class="glowa">${htmlSlot(k, sek)}`
@@ -1121,8 +1140,7 @@ function htmlKarta(k, sek, wZwinietej) {
     + (obok ? `<div class="klinki">${htmlFilm(karta)}${htmlHistIkona(k)}${htmlNotatka(k)}</div>` : htmlFilm(karta))
     + `</div><span class="kropka" data-kropka="${esc(k)}"></span></div>` + htmlPoprzedni(k);
   if (pola) h += `<div class="serie"><div class="sh" aria-hidden="true"><span></span>`
-    + (karta.bez_kg ? "" : strony ? `<span class="hp">Prawa</span><span class="hl">Lewa</span>` : `<span>kg</span>`)
-    + `<span>powt.</span><span>RPE</span><span></span><span></span></div>`;
+    + naglSerii(karta) + `<span></span><span></span></div>`;
   for (let si = 0; pola && si < n; si++) {
     const a = `${dk} data-si="${si}"`;
     h += htmlSeria(k, si, S.tr && S.cel && S.cel.k === k && S.cel.si === si, (s) =>
@@ -1482,7 +1500,7 @@ function render() {
 // się kolejność albo przerwa: Main oraz Plyo w superserii (1a 1b) lub z czasem przerwy.
 function calyKrok(k) {
   const karta = S.meta[k] || {}, sek = S.sekcje.find((x) => x.key === karta.section);
-  return !!(sek && sek.zwinieta) && (sek.key === "Prep" || !(/^\d+[a-z]/i.test(txt(karta.slot)) || +karta.przerwa > 0));
+  return !!(sek && sek.zwinieta) && !karta.cm && (sek.key === "Prep" || !(/^\d+[a-z]/i.test(txt(karta.slot)) || +karta.przerwa > 0));
 }
 // krok do zrobienia; ✓ z automatu (Prep i Plyo) czeka w prowadzeniu na „Dalej”
 const krokCzeka = (k, si) => calyKrok(k) ? !si && (!rozstrzygnieta(k) || !!S.autoOk[k]) : !stanW(S.stan[k], si) || !!S.autoOk[k];
@@ -1639,24 +1657,23 @@ function htmlKrok(krok, nastepny) {
   return `<div class="krok${nastepny ? " nast" : ""}">`
     + (nastepny ? `<div class="kdalej">Dalej</div>` : "")
     + `<div class="kgora"><span class="pvslot" style="background:${esc(sek.tint)};color:${esc(sek.acc)}">${esc(karta.slot)}</span>`
-    + (caly ? "" : `<span class="kser">Seria ${si + 1} z ${n}</span>`) + `</div>`
+    + (caly ? "" : `<span class="kser">${karta.cm ? "Próba" : "Seria"} ${si + 1} z ${n}</span>`) + `</div>`
     + `<div class="knazwa">${esc(karta.exercise)}</div>`
     + htmlNazwaWpis(k)
     + `<div class="kdawka">${htmlDawka(karta)}</div>`
     + htmlDet(karta.det, "div", "det")
     + htmlUwagi(karta)
     + `<div class="klinki">${htmlFilm(karta)}${htmlHistIkona(k)}</div>`
-    + (sek.zwinieta ? "" : htmlPoprzedni(k) + htmlSerieKroku(k, si))
-    + `<div class="kprzyciski"><button type="button" class="kok" data-act="ok" ${a}>${caly ? "Dalej" : sek.zwinieta || n < 2 ? "✓ Zrobione" : `✓ Seria ${si + 1} zrobiona`}</button>`
+    + (sek.zwinieta && !karta.cm ? "" : htmlPoprzedni(k) + htmlSerieKroku(k, si))
+    + `<div class="kprzyciski"><button type="button" class="kok" data-act="ok" ${a}>${caly ? "Dalej" : karta.cm ? `✓ Próba ${si + 1} zrobiona` : sek.zwinieta || n < 2 ? "✓ Zrobione" : `✓ Seria ${si + 1} zrobiona`}</button>`
     + `<div class="kdwa"><button type="button" class="knie" data-act="nie" ${a}>Nie zrobiłem</button>${htmlNotatka(k)}</div>${htmlNotaPole(k)}</div></div>`;
 }
 // Main: wszystkie serie ćwiczenia od razu do wpisania (Filip 2026-12-26: „rozpisany jest top set i 3 serie — powinienem
 // mieć 4 serie do wpisania”). ✓ przy podświetlonej = „Seria N zrobiona”, przy innej odhacza ją i zostaje w miejscu.
 function htmlSerieKroku(k, cel) {
-  const { strony, bez_kg } = S.meta[k];
-  let h = `<div class="serie krs${bez_kg ? " bezkg" : strony ? " strony" : ""}"><div class="sh" aria-hidden="true"><span></span>`
-    + (bez_kg ? "" : strony ? `<span class="hp">Prawa</span><span class="hl">Lewa</span>` : `<span>kg</span>`)
-    + `<span>powt.</span><span>RPE</span><span></span></div>`;
+  const { strony, bez_kg, cm } = S.meta[k];
+  let h = `<div class="serie krs${bez_kg ? " bezkg" : strony ? " strony" : ""}${cm ? " wcm" : ""}"><div class="sh" aria-hidden="true"><span></span>`
+    + naglSerii(S.meta[k]) + `<span></span></div>`;
   for (let si = 0, n = ileWierszy(k); si < n; si++) h += htmlSeria(k, si, si === cel, (s) =>
     `<button type="button" class="${s.stan === "skip" ? "btn-nie" : "btn-ok"}" data-act="${si === cel ? "ok" : "ok_w"}" data-k="${esc(k)}" data-si="${si}"`
     + ` aria-pressed="${!!s.stan}" aria-label="Seria ${si + 1} ${s.stan === "skip" ? "niezrobiona" : "zrobiona"}">${s.stan === "skip" ? "✕" : "✓"}</button>`);
@@ -1758,6 +1775,7 @@ const konNiezrobione = () => S.karty.map(kl).filter((k) => S.stan[k] && ileOk(k)
 // główne ćwiczenia zrobione (albo zaraz policzone jako zrobione) z serią bez ciężaru: trzeba go
 // wpisać tutaj, przed wysłaniem (Filip 2026-12-25; akcesoriów i ISO ekran nie wypomina)
 function konSerieBezKg(k) {
+  if ((S.meta[k] || {}).cm) return [];      // skok w dal: jedna liczba nie zastąpi trzech prób
   const kon = S.kon || {}, dolicze = !!kon.odp && !(kon.odp === "nie" && (kon.poz[k] || {}).tak), out = [];
   for (let i = 0, n = ileWierszy(k); i < n; i++) {
     const s = S.stan[k].serie[i] || {};
@@ -2132,7 +2150,7 @@ function autoOdhacz() {
   const zwin = new Set(S.sekcje.filter((x) => x.zwinieta).map((x) => x.key));
   for (const karta of S.karty) {
     const k = kl(karta), st = S.stan[k];
-    if (!zwin.has(karta.section) || !st || S.kolejka["c|" + k] || S.brudne[k] || S.odrz[k]) continue;
+    if (!zwin.has(karta.section) || karta.cm || !st || S.kolejka["c|" + k] || S.brudne[k] || S.odrz[k]) continue;
     if (st.serie.some((x) => x.stan || txt(x.kg) || txt(x.kg_l)) || txt(st.notatka)) continue;
     for (let si = 0, n = ileWierszy(k); si < n; si++) odhacz(k, si);
     S.autoOk[k] = true;
@@ -2613,7 +2631,7 @@ root.addEventListener("click", (e) => {
       const brak = konBrak();
       if (brak) { S.kon.brak = brak; render(); break; }
       nowyWidok();
-      const kon = S.kon;
+      const kon = S.kon, dzien = dzienTreningu(S.ctx);
       // ciężar głównego ćwiczenia wpisany na tym ekranie: do każdej jego serii, która go potrzebuje
       for (const { k: kk, id, serie } of konBezKg()) {
         const st = S.stan[kk], jak = kon.kg[id] === JAK;
@@ -2650,7 +2668,7 @@ root.addEventListener("click", (e) => {
       zapamietajTrening(S.ctx);
       if (S.tr) trWyjdz();
       const c = S.ctx;
-      const op = { id: nowyId(), typ: "koniec", t: Date.now(), d: dzisiaj(),
+      const op = { id: nowyId(), typ: "koniec", t: Date.now(), d: dzien,
         plan_id: c.plan_id, sess_id: c.sess_id, wk: c.wk, raz: c.raz, ocena: kon.ocena, uwaga: txt(kon.uwaga), czas: +txt(kon.czas) || null };
       zegarUstaw(null);
       S.kolejka[miejsceOp(op)] = op;

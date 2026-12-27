@@ -5052,10 +5052,52 @@ def _pt_czeka(name: str, dane: dict) -> list:
         return []
 
 
+_PROB_RECZNIE = 5       # pól na próby w jednym wierszu okna „Wpisz test”
+
+
+@st.dialog("Wpisz test", width="large")
+def _okno_wpisz_test(name: str) -> None:
+    """Skok w dal, próba po próbie. Data z zapisanym już testem wczytuje jego próby do poprawienia."""
+    from vald import testy_reczne
+    dzien = st.date_input("Data testu", value="today", max_value="today", format="DD.MM.YYYY", key="wpisz_test_data")
+    if not dzien:
+        return
+    dzien = dzien.isoformat()
+    byly, pola = testy_reczne.dni(name).get(dzien) or {}, {}
+    uklad = [2] + [1] * _PROB_RECZNIE
+    for k, i in zip(st.columns(uklad)[1:], range(1, _PROB_RECZNIE + 1)):
+        k.markdown(f"Próba {i}")
+    for typ, noga, nazwa in (("BJ", "", "Broad Jump"), ("SLBJ", "L", "SL Broad Jump · lewa"), ("SLBJ", "P", "SL Broad Jump · prawa")):
+        cm = (byly.get(typ) or {}).get(noga) if noga else byly.get(typ)
+        cm = [f"{x:g}".replace(".", ",") for x in cm or []] + [""] * _PROB_RECZNIE
+        kol = st.columns(uklad, vertical_alignment="center")
+        kol[0].markdown(nazwa)
+        pola[typ, noga] = [k.text_input(f"{nazwa}, próba {i + 1}", value=cm[i], placeholder="cm", label_visibility="collapsed",
+                                        key=f"wpisz_test_{dzien}_{typ}{noga}_{i}") for i, k in enumerate(kol[1:])]
+    if st.button("Zapisz", type="primary", key="wpisz_test_zapisz"):
+        try:
+            ile = testy_reczne.wpisz(name, dzien, {"BJ": pola["BJ", ""], "SLBJ": {n: pola["SLBJ", n] for n in "LP"}})
+        except (ValueError, OSError) as e:
+            st.error(f"Nie zapisałem: {e}")
+        else:
+            if ile or byly:                 # wyczyszczone pola usuwają test z tego dnia
+                st.rerun()
+            st.error("Wpisz choć jedną próbę.")
+
+
 def _pt_widok(name: str, trener) -> None:
     """Testy zawodnika (views/pt_panel) — jedyny widok wyników (Filip 2026-12-23)."""
-    from vald import pt_dane, wyglad, zalecenia
+    from vald import pt_dane, testy_reczne, wyglad, zalecenia
     from views.pt_panel import pt_panel
+    reczne = bool(testy_reczne.dni(name))
+    if reczne:                          # testy, które zawodnik wpisał w planie na telefonie
+        try:
+            nowe = testy_reczne.z_planu(name, get_all_plans())
+        except Exception:               # bez sieci zostaje to, co już jest w bibliotece
+            nowe = 0
+            logging.getLogger("vald.pt").exception("testy z planu: %s", name)
+        if nowe:
+            st.rerun()                  # nagłówek strony ma już datę nowego testu
     try:
         sex = _current_athlete_sex()
         dane = pt_dane.zbuduj(
@@ -5111,6 +5153,8 @@ def _pt_widok(name: str, trener) -> None:
     # zalecenia z testów: przycisk obok imienia i nazwiska (Filip 2026-12-25)
     if any(dane["trener"].values()) and trener.button("Dla trenera", key="btn_dla_trenera"):
         st.session_state["_pt_start"] = (name, "#/trener", str(time.time_ns()))
+    if reczne and trener.button("Wpisz test", key="btn_wpisz_test"):
+        _okno_wpisz_test(name)
     start = st.session_state.get("_pt_start") or ("", None, "")
     start = start if start[0] == name else ("", None, "")
     # pasek przewijania zawsze na miejscu: gdy raz był, a raz nie, panel przy oknie ~880 px przełączał układ w kółko

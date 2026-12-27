@@ -10,7 +10,7 @@ Wywołanie z pliku danych:
 
 Plik danych definiuje DNI i L. Struktura dnia:
     {'nr','tytul'?,'wstep'?,'legenda'?, 'bloki':[{'t', 'prosty'?, 'w':[
-        {'nr','cw','uw','tempo'?,'tyg':[t1,t2,t3,t4],'rest'}]}]}
+        {'nr','cw','uw','tempo'?,'tyg':[t1,t2,t3,t4]}]}]}
 Blok z 'prosty': True dostaje układ Ćwiczenie | Serie × powtórzenia | Film
 (gdy wiersze mają 'dawka': Ćwiczenie | Serie × powtórzenia | Uwagi | Film).
 Kolumna TEMPO pojawia się tylko w blokach, w których któryś wiersz ją ma.
@@ -101,7 +101,6 @@ class Style:
         self.hdr_l = ParagraphStyle('hl', parent=self.hdr, alignment=0)
         self.srodek = ParagraphStyle('c', parent=self.tekst, alignment=1)
         self.nr = ParagraphStyle('n', parent=self.cw, alignment=1)
-        self.rest = ParagraphStyle('r', parent=self.uw, alignment=1)
         self.wstep = ps('w', F, 7.6, 10.4, colors.HexColor('#333333'))
         self.film = ps('f', FB, 7.2, 9, ZIELEN_CIEMNA, alignment=1)
         self.dzien = ps('d', FB, 21, 24, CZERN)
@@ -335,7 +334,7 @@ def _elementy_dnia(d, W, linki, S):
         return Paragraph(f'<link href="{url}"><u>FILM</u></link>', S.film)
 
     zwykle = [x for b in d['bloki'] if not b.get('prosty') for x in b['w']]
-    kolumny_dnia = (any(x.get('tempo') for x in zwykle), any(x.get('rest') for x in zwykle))
+    ma_tempo = any(x.get('tempo') for x in zwykle)
 
     def na_jeden_tydzien():
         """Kolumny kartki na jeden tydzień: na miarę treści, nie całej strony
@@ -346,7 +345,6 @@ def _elementy_dnia(d, W, linki, S):
             return max([pdfmetrics.stringWidth(
                 re.sub(r'<[^>]+>', '', re.sub(r'&\w+;', 'x', x.get(pole) or '')),
                 styl.fontName, styl.fontSize) + 11 for x in wiersze] or [0])
-        ma_tempo, ma_rest = kolumny_dnia
         proste = [x for b in d['bloki'] if b.get('prosty') for x in b['w']]
         tempo = W * .13 if ma_tempo else 0
         # blok bez tempa (Plyo) ma na uwagi także miejsce kolumny TEMPO
@@ -355,7 +353,7 @@ def _elementy_dnia(d, W, linki, S):
             for b in d['bloki'] if not b.get('prosty')])
         glowne = [W * .035, min(W * .30, max(W * .175, naj(zwykle, 'cw', S.cw))), uwagi]
         glowne += ([tempo] if ma_tempo else []) + [W * .17]
-        glowne += ([W * .075] if ma_rest else []) + [W * .055]
+        glowne += [W * .055]
         prep = [min(W * .30, max(W * .21, naj(proste, 'cw', S.cw))),
                 min(W * .20, max(W * .125, naj(proste, 'dawka', S.uw))),
                 max(W * .075, naj(proste, 'uw', S.uw)), W * .055]
@@ -400,10 +398,9 @@ def _elementy_dnia(d, W, linki, S):
                 typy.append('tresc')
             return dane, typy, kol, [], None
 
-        # Obecność kolumn TEMPO/REST liczona dla całego dnia, nie bloku —
+        # Obecność kolumny TEMPO liczona dla całego dnia, nie bloku —
         # inaczej tygodnie rozjeżdżają się między blokami na tej samej stronie.
-        ma_tempo, ma_rest = kolumny_dnia
-        szer_cw, szer_uw = (.15, .205) if ma_tempo else (.20, .18)
+        szer_cw, szer_uw = (.15, .195) if ma_tempo else (.20, .18)
         kol = [W * .035, W * szer_cw, W * szer_uw]
         gl = [Paragraph('#', S.hdr), Paragraph('ĆWICZENIE', S.hdr_l), Paragraph('UWAGI', S.hdr_l)]
         i_tempo = None
@@ -413,12 +410,12 @@ def _elementy_dnia(d, W, linki, S):
         tempo_tu = ma_tempo and any(x.get('tempo') for x in wiersze)
         spans = []
         if ma_tempo:
-            kol.append(W * .095)
+            kol.append(W * .07)
             gl.append(Paragraph('TEMPO' if tempo_tu else '', S.hdr_l))
             i_tempo = len(kol) - 1
             if not tempo_tu:
                 spans.append(((2, 0), (i_tempo, 0)))
-        reszta = 1 - sum(kol) / W - (.075 if ma_rest else 0) - .055
+        reszta = 1 - sum(kol) / W - .055
         n_t = max(1, int(getattr(S, 'n_tyg', 4)))
         # kolumna tygodnia nie szersza niż przy 4 tygodniach — przy 1–2
         # tygodniach rozciągała się na pół strony (Filip 2026-10-10); nadmiar
@@ -435,9 +432,6 @@ def _elementy_dnia(d, W, linki, S):
             # plan jednotygodniowy: bez „WEEK 1" — sama rozpiska
             gl.append(Paragraph('SERIE × POWTÓRZENIA' if n_t == 1
                                 else f'WEEK {i + getattr(S, "od_tyg", 1) - 1}', S.hdr))
-        if ma_rest:
-            kol.append(W * .075)
-            gl.append(Paragraph('REST', S.hdr))
         kol.append(W * .055)
         gl.append(Paragraph('FILM', S.hdr))
         if waskie:
@@ -483,12 +477,6 @@ def _elementy_dnia(d, W, linki, S):
             # dawka w KAŻDYM tygodniu, także identyczna (Filip 2026-10-11:
             # „week to week rozpisujesz te serie i powtórzenia, a nie dajesz jedną”)
             r += [Paragraph(przy_plusie(t, W * szer_t), S.srodek) for t in _tyg]
-            if ma_rest:
-                # sama liczba w REST to sekundy — dopisujemy jednostkę
-                rest = (x.get('rest') or '').strip()
-                if rest and re.fullmatch(r'[\d\s\-–]+', rest):
-                    rest = f'{rest} sec'
-                r.append(Paragraph(rest, S.rest))
             r.append(film(x['cw'], x.get('link')))
             dane.append(r)
             typy.append('tresc')
@@ -592,10 +580,12 @@ def buduj(dni, linki, wyjscie, zawodnik='', okres='', start=None,
     # Czytelny druk jest ważniejszy niż powietrze w tabeli.
     SKALE = [1.0, .98, .96, .94, .92, .90, .88, .86, .84, .82, .80, .78, .76, .74,
              .72, .70, .67, .64, .61, .58, .54]
-    UKLADY = [(True, 4), (False, 4), (False, 3)]
+    UKLADY = [(True, 4), (False, 4), (False, 3.5)]
+    # przy wybranym piśmie dzień bierze też wolne miejsce ze swojej strony: „rozciągnij trochę” (Filip 2026-12-27)
+    LUZ = [(True, 8), (True, 7), (True, 6), (False, 8), (False, 7), (False, 6)]
 
-    def dzien(d, s):
-        for rowne, pad in UKLADY:
+    def dzien(d, s, uklady=UKLADY):
+        for rowne, pad in uklady:
             S = styl(s)
             S.rowne, S.pad = rowne, max(1.5, pad * s)
             el = _elementy_dnia(d, W, linki, S)
@@ -607,7 +597,7 @@ def buduj(dni, linki, wyjscie, zawodnik='', okres='', start=None,
         warstwy = [dzien(d, uzyta) for d in dni]
         if all(ok for _, ok in warstwy):
             break
-    warstwy = [el for el, _ in warstwy]
+    warstwy = [dzien(d, uzyta, LUZ + UKLADY)[0] for d in dni]
 
     flow = []
     for indeks, el in enumerate(warstwy):
