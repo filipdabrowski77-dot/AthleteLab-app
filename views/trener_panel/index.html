@@ -1414,7 +1414,7 @@ function render() {
     const wsz = S.karty.map(kl), zr = wsz.filter(rozstrzygnieta).length;
     if (wsz.some((k) => !S.autoOk[k] && rozstrzygnieta(k))) h += `<div class="postep"><div class="ptor"><i style="width:${Math.round(100 * zr / wsz.length)}%"></i></div>`
       + `<span>${zr} z ${wsz.length} ćwiczeń</span></div>`;
-    h += zegar() ? `<div class="trwa"><span class="zegar" role="timer" aria-label="Czas treningu">${zegarTxt(zegar())}</span><button type="button" data-act="start">Krok po kroku</button></div>`
+    if (S.prowadzenie) h += zegar() ? `<div class="trwa"><span class="zegar" role="timer" aria-label="Czas treningu">${zegarTxt(zegar())}</span><button type="button" data-act="start">Krok po kroku</button></div>`
       : `<button type="button" class="start" data-act="start">▶︎ Rozpocznij trening</button>`;
   }
   const rozmiar = {}, szer = szeroki();
@@ -2266,6 +2266,9 @@ window.addEventListener("message", (ev) => {
     if (S.gotowy && oczekujace()) SEND();
   }
   ustawOffline(!!d.disabled);
+  // „Rozpocznij trening” i prowadzenie krok po kroku wyłączone (Filip 2026-12-28: „wywal ten przycisk, bez tego i tak
+  // dobrze to śmiga”): wpisuje się z listy. Kod zostaje, wraca argumentem `prowadzenie`
+  S.prowadzenie = !!a.prowadzenie;
   // stary plan do obejrzenia (link zawodnika → „Poprzednie plany”)
   if (S.podglad !== !!a.podglad) {
     S.podglad = !!a.podglad; S.fp = null;
@@ -2299,7 +2302,7 @@ window.addEventListener("message", (ev) => {
   if (!czekam) S.czekaWybor = null;
   if (S.rola === "zawodnik" && a.ctx && !czekam) {
     if (S.tr && ctxKlucz(a.ctx) !== S.trCtx) { trWyjdz(); render(); }
-    else if (!S.tr && !S.trSprawdzony) {
+    else if (S.prowadzenie && !S.tr && !S.trSprawdzony) {
       S.trSprawdzony = true;          // przeładowanie w trakcie treningu — tryb wraca
       try {
         const z = JSON.parse(localStorage.getItem(trLS()) || "null");
