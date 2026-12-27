@@ -75,6 +75,7 @@ _ISO = {
     "pfbw": "Peak Vertical Force / BW",
     "f100": "Force at 100ms",
     "f150": "Force at 150ms",
+    "przed": "Baseline Force",                          # tuż przed startem, patrz _zly_start
 }
 KOLUMNY = {
     "CMJ": {
@@ -115,9 +116,10 @@ KOLUMNY = {
         "skrzynia": "Drop Height",
         "spad": "Effective Drop",
     },
-    "IMTP": {**{k: _ISO[k] for k in ("pfn", "pfbw", "f100")}, "f200": "Force at 200ms"},
+    "IMTP": {**{k: _ISO[k] for k in ("pfn", "pfbw", "f100", "przed")}, "f200": "Force at 200ms"},
     **{typ: {                                           # ponad ciężar nogi na platformie
         "pfn": "Net Peak Vertical Force",
+        "f50": "Net Force at 50ms",
         "f100": "Net Force at 100ms",
         "f150": "Net Force at 150ms",
         "f200": "Net Force at 200ms",
@@ -263,6 +265,7 @@ KOL_OPIS = {
     "pfbw": ("Peak Force", "× m.c.", 2),
     "pfkg": ("Peak Force", "N/kg", 2),
     "rfd100": ("RFD 100 ms", "N/s", 0),
+    "f50": ("Force at 50 ms", "N", 0),
     "f100": ("Force at 100 ms", "N", 0),
     "f150": ("Force at 150 ms", "N", 0),
     "f200": ("Force at 200 ms", "N", 0),
@@ -296,7 +299,18 @@ KWADRANT = {"x": 4.25, "y": 70}
 # ASH: Peak Force w N/kg wg Ashwortha (Sportsmith 2023), tabela z „badanie barku v2.pdf”, str. 2:
 # Excellent powyżej, Good powyżej, Poor poniżej; wynik równy progowi zostaje klasę niżej
 _ASH = {"SHLDISOI": (2.10, 1.85, 1.47), "SHLDISOY": (1.76, 1.60, 1.25), "SHLDISOT": (1.58, 1.40, 1.15)}
-_ASH_RFD = {"cel": 500, "udzial": 0.93}      # N/s; RFD tylko z prób o sile ≥ 93 % najlepszej (Filip)
+_CEL_RFD = 500                               # ASH, N/s (Filip)
+# Jedna zasada wyboru prób we wszystkich testach siły (Filip 2026-12-26): Peak Force z najlepszej próby nogi albo ręki,
+# a siła w 50–200 ms i RFD najwyższe z prób o sile ≥ 90 % najlepszej. ASH zostaje przy swoich 93 % (Filip 2026-12-26)
+_MOCNA, _MOCNA_ASH = 0.9, 0.93
+_MOCNA_T, _MOCNA_ASH_T = f"{_MOCNA * 100:.0f} %", f"{_MOCNA_ASH * 100:.0f} %"
+_NAJ, _Z_MOCNYCH = "najlepsza próba", f"maks. z prób ≥ {_MOCNA_T} Peak Force"
+_Z_MOCNYCH_ASH = _Z_MOCNYCH.replace(_MOCNA_T, _MOCNA_ASH_T)
+SZYBKA = re.compile(r"(Net )?Force at \d+ms|RFD - \d")      # kolumny VALD, których ta zasada dotyczy
+# Na stojąco próba ze złym startem daje tylko Peak Force. Siła tuż przed startem w × masy ciała: poniżej 0,9 VALD złapał
+# start przy wchodzeniu na platformę, powyżej 1,5 pchanie ruszyło wcześniej i podnosi siłę w 100 ms. Górna granica jest
+# robocza, z rozkładu prób w bibliotece; VALD zaleca napięcie do 100 N ponad masę, Natera 2,5 % masy
+_START = (0.9, 1.5)
 # na platformie leży noga albo ręka, ktoś jest w podporze albo stoi ze sztangą: to nie jest masa ciała
 _BEZ_MASY = ("SLHNTI", "SLHNNI", *_ASH, *_LOADED, "PPU", "SLSB", "SLSBZ", "SEICR", "SLSEICR")
 _DIP_MAX = 5                                 # % masy ciała; większy spadek przed wybiciem = dip
@@ -630,7 +644,7 @@ def _test(typ: str, D: dict, pola: tuple, wiersze: list, kafel: list, bez_kolumn
         v = q["x"][k]
         return v if k == "n" else _fl(abs(v) if v is not None and k in ("cmd", "epv") else v)
 
-    def proba(q):
+    def proba(q, proby):
         p = {"nr": q["nr"], "id": q["id"], "noga": q["noga"],
              "liczona": q["liczona"], "powod": q["powod"],
              "w": {k: pole(q, k) for k in (*pola, *bez_kolumny)},
@@ -640,12 +654,14 @@ def _test(typ: str, D: dict, pola: tuple, wiersze: list, kafel: list, bez_kolumn
             p["f"] = {k: _fl(v) for k, v in q["f"].items()}
         if q.get("rozg"):
             p["rozg"] = True
+        if typ in _SILOWE and q["liczona"] and (czemu := _tylko_pf(proby, q, _prog(typ))):
+            p["pf"] = czemu
         return p
 
     jest = {w["id"] for w in wiersze}
     return dict(
         nazwa=nazwa, skrot=skrot, pl=pl, rodzina=rodzina, dni=list(D), wiersze=wiersze,
-        proby={d: [proba(q) for q in proby] for d, proby in D.items()} if pola else {},
+        proby={d: [proba(q, proby) for q in proby] for d, proby in D.items()} if pola else {},
         proba_nazwa=proba_nazwa,
         kolumny=[dict(zip(("k", "nazwa", "j", "dec"), (k, *KOL_OPIS[k]))) for k in pola],
         kafel=[k for k in kafel if k in jest], **kw)
@@ -907,6 +923,15 @@ def _slhj(D: dict, lot_cmj: float | None) -> dict:
     return _test("SLHJ", D, _POLA_SERII, wiersze, ["rsi"], naj=_naj_lp(D, "rsi5"))
 
 
+def wpisana_skrzynia(wys: float | None, spad: float | None) -> float | None:
+    """Wysokość skrzyni w cm albo None, gdy w teście nikt jej nie podał."""
+    if (wys or 0) < 1:
+        return None   # ułamki centymetra = nikt nie podał wysokości
+    if spad is not None and abs(wys - spad) < 1e-6:
+        return None   # nikt nie wpisał skrzyni: VALD powtarza tu Effective Drop każdej próby
+    return wys
+
+
 def _skrzynie(D: dict) -> tuple:
     """Czas kontaktu w ms, skrzynia dnia [najniższa, najwyższa] i czy dwa dni były z tej samej wysokości."""
     skrzynia = {}
@@ -914,10 +939,7 @@ def _skrzynie(D: dict) -> tuple:
         for q in proby:
             if q["x"]["ctk"] is not None:
                 q["x"]["ctk"] *= 1000   # s → ms
-            if (q["x"]["skrzynia"] or 0) < 1:
-                q["x"]["skrzynia"] = None   # ułamki centymetra = nikt nie podał wysokości
-            elif q["x"]["spad"] is not None and abs(q["x"]["skrzynia"] - q["x"]["spad"]) < .01:
-                q["x"]["skrzynia"] = None   # nikt nie wpisał skrzyni: VALD powtarza tu Effective Drop każdej próby
+            q["x"]["skrzynia"] = wpisana_skrzynia(q["x"]["skrzynia"], q["x"]["spad"])
         h = _ok(q["x"]["skrzynia"] for q in proby if q["liczona"])
         skrzynia[d] = [_rnd(min(h), 0), _rnd(max(h), 0)] if h else None
 
@@ -978,29 +1000,60 @@ def _dj(D: dict) -> dict:
                  wiecej=[_w_asym("Peak Drive-Off Force", _asym(D, "Peak Drive-Off Force"))])
 
 
-def _najmocniejsze(proby: list, noga: str, ile: int) -> list:
+def _najmocniejsze(proby: list, noga: str) -> list:
     """Pola liczonych prób nogi, od najwyższego Peak Force."""
     return sorted((q["x"] for q in proby
                    if q["liczona"] and q["noga"] == noga and q["x"]["pfn"] is not None),
-                  key=lambda x: -x["pfn"])[:ile]
+                  key=lambda x: -x["pfn"])
+
+
+def _zly_start(x: dict) -> str:
+    """Co było nie tak tuż przed startem próby na stojąco; pusto, gdy start jest dobry."""
+    ciezar = (x["bw"] or 0) * G
+    if not ciezar or x.get("przed") is None:
+        return ""
+    r = x["przed"] / ciezar
+    return "start przy wejściu" if r < _START[0] else "napięcie przed startem" if r > _START[1] else ""
+
+
+def _prog(typ: str) -> float:
+    return _MOCNA_ASH if typ in _ASH else _MOCNA
+
+
+def _szybkie(proby: list, noga: str, prog: float = _MOCNA) -> list:
+    """Próby nogi, z których jest siła w 50–200 ms i RFD."""
+    x = _najmocniejsze(proby, noga)
+    return [q for q in x if q["pfn"] >= prog * x[0]["pfn"] and not _zly_start(q)]
+
+
+def _tylko_pf(proby: list, q: dict, prog: float = _MOCNA) -> str:
+    """Czemu z liczonej próby jest tylko Peak Force; pusto, gdy liczy się też jej siła w 50–200 ms i RFD."""
+    if any(q["x"] is x for x in _szybkie(proby, q["noga"], prog)):
+        return ""
+    return _zly_start(q["x"]) or f"poniżej {prog * 100:.0f} %"
+
+
+def _wynik_sily(D: dict, pole: str, noga: str = "Both", prog: float = _MOCNA) -> dict:
+    """{dzień: wynik} testu siły wg jednej zasady."""
+    ktore = (lambda proby: _najmocniejsze(proby, noga)[:1]) if pole.startswith("pf") else lambda proby: _szybkie(proby, noga, prog)
+    return {d: _fl(_max([x[pole] for x in ktore(proby)])) for d, proby in D.items()}
+
+
+def _sila_lp(D: dict, pole: str, prog: float = _MOCNA) -> dict:
+    return {"L": _wynik_sily(D, pole, "Left", prog), "P": _wynik_sily(D, pole, "Right", prog)}
 
 
 def _imtp(D: dict, typ: str = "IMTP") -> dict:
-    """Peak Force, Force at 100 i 200 ms z jednej próby — tej o najwyższym Peak Force."""
-    naj = {d: next(iter(_najmocniejsze(proby, "Both", 1)), None) for d, proby in D.items()}
     for x in (q["x"] for proby in D.values() for q in proby):
         ciezar = (x["bw"] or 0) * G
         for k in ("f100", "f200"):
             x["x" + k] = x[k] / ciezar if ciezar and x[k] is not None else None
 
-    def z_najlepszej(id_, nazwa, pole, n):
-        return _w(id_, nazwa, "× masa ciała", 2, "wynik", 1, "najlepsza próba",
-                  v={d: _fl(x[pole]) if x else None for d, x in naj.items()},
-                  n={d: _fl(x[n]) if x else None for d, x in naj.items()})
+    def w_x(id_, nazwa, pole, n, regula=_Z_MOCNYCH):
+        return _w(id_, nazwa, "× masa ciała", 2, "wynik", 1, regula, v=_wynik_sily(D, pole), n=_wynik_sily(D, n))
 
-    def w_n(id_, nazwa, pole):
-        return _w(id_, nazwa, "N", 0, "wynik", 1, "najlepsza próba",
-                  v={d: _fl(x[pole]) if x else None for d, x in naj.items()})
+    def w_n(id_, nazwa, regula=_Z_MOCNYCH):
+        return _w(id_, nazwa, "N", 0, "wynik", 1, regula, v=_wynik_sily(D, id_))
 
     def noga(i):      # siła lewej i prawej w N: średnia z tych samych prób, z których jest asymetria
         m = "Peak Vertical Force"
@@ -1009,34 +1062,28 @@ def _imtp(D: dict, typ: str = "IMTP") -> dict:
                 for d, proby in D.items()}
 
     wiersze = [
-        z_najlepszej("pfbw", "Peak Force", "pfbw", "pfn"),
-        z_najlepszej("f100", "Force at 100 ms", "xf100", "f100"),
-        z_najlepszej("f200", "Force at 200 ms", "xf200", "f200"),
+        w_x("pfbw", "Peak Force", "pfbw", "pfn", _NAJ),
+        w_x("f100", "Force at 100 ms", "xf100", "f100"),
+        w_x("f200", "Force at 200 ms", "xf200", "f200"),
         dict(_w_asym("Peak Force", _asym(D, "Peak Vertical Force")), L=noga(0), P=noga(1)),
     ]
-    przeglad = [w_n("pfn", "Peak Force", "pfn"),
-                _w("pfbw", "Peak Force / BW", "× masa ciała", 2, "wynik", 1, "najlepsza próba", v=wiersze[0]["v"]),
-                w_n("f100", "Force at 100 ms", "f100"), w_n("f200", "Force at 200 ms", "f200")]
+    przeglad = [w_n("pfn", "Peak Force", _NAJ),
+                _w("pfbw", "Peak Force / BW", "× masa ciała", 2, "wynik", 1, _NAJ, v=wiersze[0]["v"]),
+                w_n("f100", "Force at 100 ms"), w_n("f200", "Force at 200 ms")]
+    mocne = {d: [q for q in proby if q["liczona"] and not _tylko_pf(proby, q)] for d, proby in D.items()}
     return _test(typ, D, ("pfn", "pfbw", "f100", "f200"), wiersze, ["pfbw", "a:Peak Force"],
                  bez_kolumny=("xf100", "xf200"), przeglad=przeglad,
-                 wiecej=[_w_asym(nazwa, _asym(D, m)) for nazwa, m in _IMTP_ASYM2.items()],
+                 wiecej=[_w_asym(nazwa, _asym(mocne, m), regula=f"średnia z prób ≥ {_MOCNA_T} Peak Force")
+                         for nazwa, m in _IMTP_ASYM2.items()],
                  naj=_naj(D, "pfn"))
 
 
 def _slhnti(typ: str, D: dict) -> dict:
-    """Wszystko z najlepszej próby nogi (najwyższy Peak Force netto)."""
-    naj = {(s, d): _najmocniejsze(proby, noga, 1) for d, proby in D.items()
-           for s, noga in (("L", "Left"), ("P", "Right"))}
-
-    def lp(pole):
-        return {s: {d: _fl(naj[s, d][0][pole]) if naj[s, d] else None for d in D} for s in "LP"}
-
-    wiersze = [
-        _w("pfmax", "Peak Force netto", "N", 0, "lp", 1, "najlepsza próba", **lp("pfn")),
-        _w("f100", "Force at 100 ms", "N", 0, "lp", 1, "najlepsza próba", **lp("f100")),
-        _w("f150", "Force at 150 ms", "N", 0, "lp", 1, "najlepsza próba", **lp("f150")),
-    ]
-    t = _test(typ, D, ("pfn", "f100", "f150", "f200"), wiersze, ["pfmax"], naj=_naj_lp(D, "pfn"))
+    """Siły netto, ponad ciężar nogi. 50 i 200 ms są w wierszach tylko do asymetrii (Filip 2026-12-26)."""
+    wiersze = [_w("pfmax", "Peak Force netto", "N", 0, "lp", 1, _NAJ, **_sila_lp(D, "pfn"))] + [
+        _w(f"f{ms}", f"Force at {ms} ms", "N", 0, "lp", 1, _Z_MOCNYCH, **_sila_lp(D, f"f{ms}"),
+           **({"tylko": "asymetria"} if ms in (50, 200) else {})) for ms in (50, 100, 150, 200)]
+    t = _test(typ, D, ("pfn", "f50", "f100", "f150", "f200"), wiersze, ["pfmax"], naj=_naj_lp(D, "pfn"))
     t["kolumny"][0]["nazwa"] = "Peak Force netto"
     return t
 
@@ -1096,40 +1143,26 @@ def podpisy_progow(w: dict, nazwy: bool = True) -> list:
 
 
 def _iso(typ: str, D: dict, plec: str | None = None) -> dict:
-    """RSAIP / RSKIP: na nogę maksimum każdej wielkości z 4 prób o najwyższym
-    Peak Force; siła w 100 i 150 ms w × masy ciała z testu. Cel w RSAIP zależy od płci
-    (Natera)."""
+    """RSAIP / RSKIP: siła w × masy ciała z testu, obok w N. Cel w RSAIP zależy od płci (Natera)."""
     natera = NATERA.get(plec) if typ == "RSAIP" else None
     poziomy = _strefy_natery(plec) if natera else []
     cel, cel100 = (natera[0], natera[2]) if natera else (_CEL.get(typ), None if typ == "RSAIP" else _CEL["f100"])
-    top4 = {}
-    for d, proby in D.items():
-        for q in proby:
-            ciezar = (q["x"]["bw"] or 0) * G
-            for k in ("f100", "f150"):
-                jest = ciezar > 0 and q["x"][k] is not None
-                q["x"]["x" + k] = q["x"][k] / ciezar if jest else None
-        for s, noga in (("L", "Left"), ("P", "Right")):
-            top4[s, d] = sorted(
-                (q["x"] for q in proby
-                 if q["liczona"] and q["noga"] == noga and q["x"]["pfbw"] is not None),
-                key=lambda x: -x["pfbw"])[:4]
-
-    def lp(pole):
-        return {s: {d: _fl(_max([x[pole] for x in top4[s, d]])) for d in D} for s in "LP"}
+    for x in (q["x"] for proby in D.values() for q in proby):
+        ciezar = (x["bw"] or 0) * G
+        for k in ("f100", "f150"):
+            x["x" + k] = x[k] / ciezar if ciezar > 0 and x[k] is not None else None
+    wiersze = [
+        _w("pfbw", "Peak Force", "× masa ciała", 2, "lp", 1, _NAJ, cel=cel, n=_sila_lp(D, "pfn"),
+           **({"cele": _linie(poziomy[1:3])} if natera else {}), **_sila_lp(D, "pfbw")),
+        _w("f100", "Force at 100 ms", "× masa ciała", 2, "lp", 1, _Z_MOCNYCH, cel=cel100, n=_sila_lp(D, "f100"),
+           **({"cele": _linie(poziomy[3:])} if natera else {}), **_sila_lp(D, "xf100")),
+        _w("f150", "Force at 150 ms", "× masa ciała", 2, "lp", 1, _Z_MOCNYCH, n=_sila_lp(D, "f150"), **_sila_lp(D, "xf150")),
+    ]
 
     def udzial(s, d):                           # siła w 100 ms w % Peak Force nogi
-        f, sto = (_max([x[k] for x in top4[s, d]]) for k in ("f100", "pfn"))
+        sto, f = (w["n"][s][d] for w in wiersze[:2])
         return f / sto * 100 if f is not None and sto else None
 
-    wiersze = [
-        _w("pfbw", "Peak Force", "× masa ciała", 2, "lp", 1, "maks.",
-           cel=cel, n=lp("pfn"), **({"cele": _linie(poziomy[1:3])} if natera else {}), **lp("pfbw")),
-        _w("f100", "Force at 100 ms", "× masa ciała", 2, "lp", 1, "maks.",
-           cel=cel100, n=lp("f100"), **({"cele": _linie(poziomy[3:])} if natera else {}), **lp("xf100")),
-        _w("f150", "Force at 150 ms", "× masa ciała", 2, "lp", 1, "maks.",
-           n=lp("f150"), **lp("xf150")),
-    ]
     if natera:                                  # poziom nogi; osoby: słabszej z nóg
         sila, szybkosc, nazwy = wiersze[0], wiersze[1], [z["name"] for z in poziomy]
         nogi = {s: {d: _poziom_natery(sila[s][d], szybkosc[s][d], natera) for d in D if sila[s][d] is not None} for s in "LP"}
@@ -1151,31 +1184,22 @@ def _strefy_ash(typ: str) -> list:
 
 
 def _ash(typ: str, D: dict, masy: dict) -> dict:
-    """Jedna litera testu ASH. Peak Force ręki z najlepszej próby, na kg masy z testu
-    na stojąco; RFD 100 najwyższe z prób o sile ≥ 93 % najlepszej — słaba próba
-    (np. rozgrzewkowa) z wysokim RFD się nie liczy."""
+    """Jedna litera testu ASH; Peak Force na kg masy z testu na stojąco. Kto nie ma żadnej masy, ma go w N i bez norm."""
+    kg = any(masy.values())
     for d, proby in D.items():
         for q in proby:
-            q["x"]["pfkg"] = q["x"]["pfn"] / masy[d] if q["x"]["pfn"] is not None and masy.get(d) else None
+            n = q["x"]["pfn"]
+            q["x"]["pfkg"] = n if not kg else n / masy[d] if n is not None and masy.get(d) else None
 
-    def lp(f):
-        return {s: {d: _fl(f(_najmocniejsze(proby, noga, len(proby)))) for d, proby in D.items()}
-                for s, noga in (("L", "Left"), ("P", "Right"))}
-
-    def rfd(proby):
-        return _max([x["rfd100"] for x in proby if x["pfn"] >= _ASH_RFD["udzial"] * proby[0]["pfn"]])
-
-    def pole(k):
-        return lambda proby: proby[0][k] if proby else None
-
-    sila = _w("pfkg", "Peak Force", "N/kg", 2, "lp", 1, "najlepsza próba",
-              strefy=typ, cele=_linie(_strefy_ash(typ)[2::-1]), n=lp(pole("pfn")), **lp(pole("pfkg")))
+    normy = dict(strefy=typ, cele=_linie(_strefy_ash(typ)[2::-1]), n=_sila_lp(D, "pfn")) if kg else {}
     wiersze = [
-        sila,
-        _w("rfd100", "RFD 100 ms", "N/s", 0, "lp", 1, "najwyższe z prób o sile ≥ 93 % najlepszej",
-           cel=_ASH_RFD["cel"], **lp(rfd)),
+        _w("pfkg", "Peak Force", *(("N/kg", 2) if kg else ("N", 0)), "lp", 1, _NAJ, **normy, **_sila_lp(D, "pfkg")),
+        _w("rfd100", "RFD 100 ms", "N/s", 0, "lp", 1, _Z_MOCNYCH_ASH, cel=_CEL_RFD, **_sila_lp(D, "rfd100", _MOCNA_ASH)),
     ]
-    return _test(typ, D, ("pfn", "pfkg", "rfd100"), wiersze, ["pfkg", "rfd100"], naj=_naj_lp(D, "pfn"))
+    t = _test(typ, D, ("pfn", "pfkg", "rfd100") if kg else ("pfkg", "rfd100"), wiersze, ["pfkg", "rfd100"], naj=_naj_lp(D, "pfn"))
+    if not kg:
+        t["kolumny"][0].update(j="N", dec=0)
+    return t
 
 
 def _sqt(D: dict) -> dict:
@@ -1208,8 +1232,8 @@ _INNE = {
     "LAH": ("średnia dnia", (("tts", 0), ("pdl", 0)), ["tts", "pdl"]),
     "SLSQT": ("średnia z powtórzeń dnia", (("gl", 0), ("epv", 0), ("cpv", 0), ("ei", 0), ("ci", 0)), ["gl", "epv"]),
     "SLSB": ("średnia dnia", (("cop", 0), ("ml", 0), ("ap", 0), ("vel", 0)), ["cop", "vel"]),
-    "SEICR": ("najlepsza próba", (("pfn", 1), ("f100", 1), ("rfd100", 1)), ["pfn", "f100"]),
-    "SLSEICR": ("najlepsza próba", (("pfn", 1), ("f100", 1), ("rfd100", 1)), ["pfn", "f100"]),
+    "SEICR": (_NAJ, (("pfn", 1), ("f100", 1), ("rfd100", 1)), ["pfn", "f100"]),
+    "SLSEICR": (_NAJ, (("pfn", 1), ("f100", 1), ("rfd100", 1)), ["pfn", "f100"]),
 }
 
 _INNE["SLSBZ"] = _INNE["SLSB"]
@@ -1220,8 +1244,6 @@ def _inny(typ: str, D: dict) -> dict:
     lp, f = NAZWY[typ][2].endswith("_lp"), _max if typ == "PPU" else _sr
 
     def zrodlo(proby, noga):         # wartości, z których jest wynik dnia
-        if typ in _SILOWE:
-            return _najmocniejsze(proby, noga, 1)
         q = [q for q in proby if q["liczona"] and q["noga"] == noga]
         return [p["x"] for q in q for p in q["powt"]]
 
@@ -1230,9 +1252,12 @@ def _inny(typ: str, D: dict) -> dict:
             x["epv"] = None if x["epv"] is None else abs(x["epv"])
 
     def dni(pole, noga="Both"):
+        if typ in _SILOWE:
+            return _wynik_sily(D, pole, noga)
         return {d: _fl(f([x[pole] for x in zrodlo(proby, noga)])) for d, proby in D.items()}
 
-    wiersze = [_w(k, *KOL_OPIS[k], "lp" if lp else "wynik" if kier else "strategia", kier, regula,
+    wiersze = [_w(k, *KOL_OPIS[k], "lp" if lp else "wynik" if kier else "strategia", kier,
+                  _Z_MOCNYCH if typ in _SILOWE and k != "pfn" else regula,
                   **({"L": dni(k, "Left"), "P": dni(k, "Right")} if lp else {"v": dni(k)})) for k, kier in pola]
     if typ in ("SLSB", "SLSBZ"):     # progi asymetrii są dla sił i impulsów; dla wychyleń nie ma źródła, więc bez kolorów
         for w in wiersze:
@@ -1279,18 +1304,13 @@ _REGULY = {
     "DJ": ("średnia z 3 najlepszych prób", "najlepsza próba"),
     "HJ": ("średnia z 5 najlepszych skoków", "najlepszy skok"),
     "SLHJ": ("średnia z 5 najlepszych skoków", ""),
-    "IMTP": ("najlepsza próba", ""),
-    "SLHNTI": ("najlepsza próba", ""),
-    "SLHNNI": ("najlepsza próba", ""),
-    "RSAIP": ("najmocniejsza próba", "maks. z 4 najmocniejszych prób"),
-    "RSKIP": ("najmocniejsza próba", "maks. z 4 najmocniejszych prób"),
-    **{typ: ("najmocniejsza próba", "najwyższe z prób o sile ≥ 93 % najlepszej") for typ in _ASH},
     "SQT": ("średnia z powtórzeń dnia", ""),
     **{typ: (regula, "") for typ, (regula, _, _) in _INNE.items()},
     "PPU": ("średnia dnia", "najlepszy wynik dnia"),
+    **dict.fromkeys(_SILOWE, (_NAJ, _Z_MOCNYCH)), **dict.fromkeys(_ASH, (_NAJ, _Z_MOCNYCH_ASH)),
 }
 _REGULY.update({typ: _REGULY["CMJ"] for typ in ("ABCMJ", *_LOADED)})
-_REGULY["SLDJ"], _REGULY["ISOSQT"] = _REGULY["DJ"], _REGULY["IMTP"]
+_REGULY["SLDJ"] = _REGULY["DJ"]
 
 
 def _z_dnia(typ: str, proby: list, noga: str, naj) -> tuple[list, list, list]:
@@ -1309,10 +1329,7 @@ def _z_dnia(typ: str, proby: list, noga: str, naj) -> tuple[list, list, list]:
         return [w["i"] for w in x[:3]] if len(x) > 2 else [], [w["i"] for w in x], []
     if typ in ("SQT", "SLSQT", "LAH", "SLSB", "SLSBZ"):
         return [i for w in x for i in w.get("top", [])], [], []
-    pole = "pfbw" if typ in ("RSAIP", "RSKIP") else "pfn"
-    x = sorted((w for w in x if w[pole] is not None), key=lambda w: -w[pole])
-    mocne = [w for w in x if w[pole] >= _ASH_RFD["udzial"] * x[0][pole]] if typ in _ASH else x[:4]
-    return [w["i"] for w in x[:1]], [w["i"] for w in mocne], []
+    return [w["i"] for w in _najmocniejsze(proby, noga)[:1]], [w["i"] for w in _szybkie(proby, noga, _prog(typ))], []
 
 
 def _katalog(typ: str, t: pd.DataFrame, D: dict, test: dict, masy: dict) -> list:
@@ -1364,7 +1381,8 @@ def _katalog(typ: str, t: pd.DataFrame, D: dict, test: dict, masy: dict) -> list
         seria |= ~np.isfinite(X[~kolejny]).any(axis=0)
     sila_serii = np.array([p[0] == "Mean Peak Force" for p in poz])
     naj = np.array([bool(_REGULY[typ][1]) and p[4] != "Landing" and (
-        p[3] == 1 if typ not in _NAJLEPSZE else (p[0] + " ").startswith(_NAJLEPSZE[typ])) for p in poz])
+        p[3] == 1 and not p[0].startswith("Peak Vertical Force") if typ not in _NAJLEPSZE
+        else (p[0] + " ").startswith(_NAJLEPSZE[typ])) for p in poz])
 
     def srednia(x):
         n = np.isfinite(x).sum(axis=0)
@@ -1392,6 +1410,8 @@ def _katalog(typ: str, t: pd.DataFrame, D: dict, test: dict, masy: dict) -> list
         a = srednia(A[[w["x"]["i"] for w in q if not w["x"].get("zlaczone")]])
         if typ == "HJ":
             a = np.where(seria, a, srednia(A[_z_dnia(typ, D[d], "Both", None)[0]]))
+        if typ in _SILOWE:
+            a = np.where(naj, srednia(A[_z_dnia(typ, D[d], "Both", None)[1]]), a)
         return a
 
     W = {s: np.array([wynik(d, noga) for d in dni]) for s, noga in
@@ -1501,7 +1521,7 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
         if not w:
             continue
         q["k"] = "k_" + q["id"]
-        krzywe[q["k"]] = {k: v for k, v in w.items() if k != "dip"}
+        krzywe[q["k"]] = {k: v for k, v in w.items() if k not in ("dip", "start")}
         if typ in Z_KRZYWA:
             krzywe[q["k"]]["masa"] = _fl(q["x"].get("mc"), 2)
         if zle := rozjazdy(w, z_vald.loc[q["tid"]], typ):   # przy próbie stanie „!”
@@ -1512,8 +1532,10 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
             krzywe[q["k"]]["pct"] = {f: _fl(v[2]) for f, v in lp.items()}
             krzywe[q["k"]]["lp"] = {f: [_fl(v[0]), _fl(v[1])] for f, v in lp.items()}
 
-    # ASH nie waży człowieka: masa z testu na stojąco tego dnia, a bez niego — z najbliższego
-    wazenia = {d: m for d, x in df.groupby("_dzien") if (m := _masa_dnia(x))}
+    # ASH nie waży człowieka: masa z testu na stojąco tego dnia, a bez niego — z najbliższego;
+    # kto ma same ASH, ma masę podaną przez trenera (pole „masa” we wpisie osoby)
+    wazenia = ({d: m for d, x in df.groupby("_dzien") if (m := _masa_dnia(x))}
+               or ({df["_dzien"].min(): wpis["masa"]} if wpis.get("masa") else {}))
 
     def masa_ciala(typ):
         z = {d: min(wazenia, key=lambda c: (abs(pd.Timestamp(c) - pd.Timestamp(d)), c)) for d in P[typ] if wazenia}
@@ -1604,16 +1626,27 @@ def zbuduj(nazwa: str, *, strefy_rsi: list, strefy_eur: list, strefy_dsi: list |
     return dane
 
 
-def do_wydruku(nazwa: str) -> tuple[set, dict]:
-    """Dla „Drukuj PDF": (próby, których panel nie liczy decyzją trenera; {próba, z której
-    jest wynik SJ: czy bez dipu, None = nie ma krzywej})."""
+def do_wydruku(nazwa: str) -> tuple[set, dict, set]:
+    """Dla „Drukuj PDF" i norm: (próby, których panel nie liczy: decyzją trenera, a w testach siły też
+    rozgrzewka; {próba, z której jest wynik SJ: czy bez dipu, None = nie ma krzywej}; próby testów siły,
+    z których jest tylko Peak Force)."""
     wpis, df = _wpis(nazwa), _wczytaj(nazwa)
     nie = {t for t, v in (wpis.get("proby") or {}).items() if (v or {}).get("liczona") is False}
-    sj = zbuduj(nazwa, strefy_rsi=[], strefy_eur=[])["testy"].get("SJ") or {}
+    testy = zbuduj(nazwa, strefy_rsi=[], strefy_eur=[])["testy"]
+    sj, trial = testy.get("SJ") or {}, df["TrialId"].unique()
     czysty = next((w["czysty"] for w in sj.get("wiersze") or [] if w["id"] == "jh"), {})
     naj = {i: czysty.get(d) for d, i in (sj.get("naj") or {}).items() if i}
-    return (nie | set(df.loc[_pominiete(df, wpis), "TrialId"]),
-            {t: naj[t[:8]] for t in df["TrialId"].unique() if t[:8] in naj})
+    sila = [q for typ in _SILOWE for proby in (testy.get(typ) or {}).get("proby", {}).values() for q in proby]
+    poza, tylko_pf = {q["id"] for q in sila if not q["liczona"]}, {q["id"] for q in sila if q.get("pf")}
+    return (nie | set(df.loc[_pominiete(df, wpis), "TrialId"]) | {t for t in trial if t[:8] in poza},
+            {t: naj[t[:8]] for t in trial if t[:8] in naj}, {t for t in trial if t[:8] in tylko_pf})
+
+
+def bez_slabych(df: pd.DataFrame, tylko_pf: set) -> pd.DataFrame:
+    """Te same próby, ale siła w 50–200 ms i RFD zostają tylko przy tych, z których się je bierze."""
+    df = df.copy()
+    df.loc[df["TrialId"].isin(tylko_pf), [k for k in df.columns if SZYBKA.match(str(k))]] = np.nan
+    return df
 
 
 def id_testow(nazwa: str) -> set:
@@ -1728,7 +1761,7 @@ def _zapisz_osoby(stan: dict) -> None:
 # 9 %), na jednej nodze do 17 %; wysokość z lotu mieści się 4 cm od tego, co jest zwykłe u danej osoby,
 # a lądowanie w 99 na 100 skoków do 62 punktów od jej zwykłej asymetrii.
 OBUNOZ, JEDNONOZ, LOT_CM, LADOWANIE, DZIEN = 1.10, 1.20, 4, 60, 1.20
-GLOWNE = ("jh", "rsi", "pf", "pfkg")
+GLOWNE = ("jh", "rsi", "pfn", "pfkg")
 
 
 def _pl(x: float) -> str:
@@ -1738,6 +1771,7 @@ def _pl(x: float) -> str:
 def odstaje(d: dict, wpis: dict, df) -> list[tuple]:
     """[(dzień, zdanie)] — próby, które robią wynik dnia, a nie pasują do reszty."""
     u = []
+    wyrzucone = {q[:8] for q, v in (wpis.get("proby") or {}).items() if v.get("liczona") is False}
     for t, x in d["testy"].items():
         nazwy = {k["k"]: k["nazwa"] for k in x["kolumny"]}
         zestawy = []                                   # (dzień, noga, pole, [(wartość, która próba)])
@@ -1748,8 +1782,11 @@ def odstaje(d: dict, wpis: dict, df) -> list[tuple]:
         else:
             for dz, proby in x["proby"].items():
                 zestawy += [(dz, noga, k, [(q["w"].get(k), f"próba {q['nr']}") for q in proby
-                                           if q["liczona"] and q["noga"] == noga])
-                            for noga in sorted({q["noga"] for q in proby}) for k in GLOWNE if k in nazwy]
+                                           if q["noga"] == noga and (q["liczona"] or (
+                                               # gdy jedna próba siły odjeżdża reszcie, reszta wypada jako rozgrzewka
+                                               k in ("pfn", "pfkg") and q["powod"] == "rozgrzewka" and q["id"] not in wyrzucone))])
+                            for noga in sorted({q["noga"] for q in proby}) for k in GLOWNE if k in nazwy
+                            and not (k == "pfn" and "pfkg" in nazwy)]      # w ASH ta sama siła jest już na kg
         for dz, noga, k, w in zestawy:
             w = sorted((v for v in w if v[0]), reverse=True)
             if len(w) > 1 and w[0][0] > w[1][0] * (OBUNOZ if noga == "Both" else JEDNONOZ):
@@ -1764,14 +1801,13 @@ def odstaje(d: dict, wpis: dict, df) -> list[tuple]:
                                                                    _liczby(s, "Jump Height (Imp-Mom) [cm] "))]
             lad = _liczby(s, "Peak Landing Force % (Asym) (%)") if t != "SLJ" else []
             for v, prog, co in ((lot, LOT_CM, "wysokość z lotu minus z impulsu, cm"), (lad, LADOWANIE, "asymetria lądowania, %")):
-                if not any(a is not None for a in v):
-                    continue
-                zwykle, dziwne = statistics.median(a for a in v if a is not None), {}
-                for dz, nr, a in zip(s["_dzien"], s["_nr"], v):
-                    if a is not None and abs(a - zwykle) > prog:
-                        dziwne.setdefault(dz, []).append((int(nr), a))
-                u += [(dz, f"{t} {dz}: {'próby' if len(w) > 1 else 'próba'} {', '.join(str(nr) for nr, _ in w)} — {co}: "
-                           f"{', '.join(f'{a:.0f}' for _, a in w)} (zwykle {zwykle:.0f})") for dz, w in dziwne.items()]
+                q = [(dz, int(nr), a) for dz, nr, a in zip(s["_dzien"], s["_nr"], v) if a is not None]
+                for dz in sorted({x[0] for x in q}):
+                    # zwykłe liczę z testów do tego dnia: późniejszy test nie zdejmie z linku dnia, który już tam był
+                    zwykle = statistics.median(a for dn, _, a in q if dn <= dz)
+                    if w := [(nr, a) for dn, nr, a in q if dn == dz and abs(a - zwykle) > prog]:
+                        u.append((dz, f"{t} {dz}: {'próby' if len(w) > 1 else 'próba'} {', '.join(str(nr) for nr, _ in w)} — {co}: "
+                                      f"{', '.join(f'{a:.0f}' for _, a in w)} (zwykle {zwykle:.0f})"))
         w = x["wiersze"][0]
         for strona, v in ((", lewa", w["L"]), (", prawa", w["P"])) if w["typ"] == "lp" else (("", w["v"]),):
             dni = [dz for dz in x["dni"] if v.get(dz)]

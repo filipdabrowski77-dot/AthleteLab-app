@@ -31,13 +31,15 @@ RSI_MOD_DESC = ("Wskaźnik, który bierze pod uwagę wysokość i szybkość ca�
 
 # ── formatowanie ──────────────────────────────────────────────────────────────
 def num(x: float, dec: int) -> str:
+    if x != x:           # bez wyniku
+        return "—"
     # połówki od zera, jak na stronie: 726,5 ms → 727 (samo formatowanie dawało 726)
     x = math.copysign(math.floor(abs(x) * 10 ** dec + 0.5 + 1e-9) / 10 ** dec, x)
     return f"{x:.{dec}f}".replace(".", ",").replace("-", "−")
 
 
 def pct(new: float, old: float, dec: int) -> str:
-    if not old:
+    if not old or new != new or old != old:
         return "—"
     # (nowa − stara) / |stara|: przy liczbach ujemnych znak zmiany jak na wykresie;
     # te same liczby na wykresie = bez zmiany, jak w wierszu Δ %
@@ -264,8 +266,8 @@ def bars(days, vals, ylim, *, w=330, h=230, pad_top=18, pad_bot=26, pad_x=14,
 def chart_lr(days, lv, rv, dec, *, w=330, h=220, pad_top=26, pad_bot=30, pad_x=26) -> str:
     """Dwie serie: lewa (niebieska) i prawa (pomarańczowa) noga."""
     n = len(days)
-    lo, hi = min(min(lv), min(rv)), max(max(lv), max(rv))
-    lo, hi = _zakres(lo, hi)
+    sa = [v for v in lv + rv if v == v]          # noga może nie mieć wyniku w danym dniu
+    lo, hi = _zakres(min(sa), max(sa))
     span = hi - lo
     lo, hi = lo - span * 0.25, hi + span * 0.25
     xs = [pad_x + (w - 2 * pad_x) * (i / (n - 1) if n > 1 else 0.5) for i in range(n)]
@@ -277,13 +279,17 @@ def chart_lr(days, lv, rv, dec, *, w=330, h=220, pad_top=26, pad_bot=30, pad_x=2
     parts = [f'<svg viewBox="0 0 {w} {h}" width="100%" class="chart">',
              f'<line x1="{pad_x - 12}" y1="{base_y}" x2="{w - pad_x + 12}" y2="{base_y}" class="axis"/>']
     for vals, col in ((lv, L_COLOR), (rv, R_COLOR)):
-        parts.append(f'<path d="{smooth_path(xs, [Y(v) for v in vals])}" fill="none" stroke="{col}" '
-                     f'stroke-width="2.5" stroke-linecap="round"/>')
+        x_y = [(x, Y(v)) for x, v in zip(xs, vals) if v == v]
+        if x_y:
+            parts.append(f'<path d="{smooth_path(*map(list, zip(*x_y)))}" fill="none" stroke="{col}" '
+                         f'stroke-width="2.5" stroke-linecap="round"/>')
     for i, x in enumerate(xs):
         for vals, other, col in ((lv, rv, L_COLOR), (rv, lv, R_COLOR)):
             v = vals[i]
+            if v != v:
+                continue
             y = Y(v)
-            ty = y - 10 if v >= other[i] else y + 19
+            ty = y + 19 if v < other[i] else y - 10
             last = " last" if i == n - 1 else ""
             parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.5" fill="{col}" stroke="#fff" stroke-width="2"/>')
             parts.append(f'<text x="{x:.1f}" y="{ty:.1f}" text-anchor="middle" class="val{last}">{num(v, dec)}</text>')
@@ -323,13 +329,22 @@ def card_line(title, desc, s: pd.Series, unit, ids: _Ids, *, dec=None, neutral=F
 
 
 def card_lr(title, sl: pd.Series, sr: pd.Series, unit, *, dec=None) -> str:
-    both = pd.concat({"L": sl, "R": sr}, axis=1).dropna()
+    both = pd.concat({"L": sl, "R": sr}, axis=1).dropna(how="all")
     if both.empty:
         return ""
     days, lv, rv = list(both.index), list(both["L"]), list(both["R"])
-    dec = auto_dec(lv + rv) if dec is None else dec
-    od = (f' · od {dm(days[-2])}: lewa <b>{pct(lv[-1], lv[-2], dec)}</b> · prawa <b>{pct(rv[-1], rv[-2], dec)}</b>'
-          if len(days) > 1 else " · pierwszy test")
+    dec = auto_dec([v for v in lv + rv if v == v]) if dec is None else dec
+
+    def zmiana(v):       # od poprzedniego dnia, w którym ta noga miała wynik, jak na stronie
+        i = next((j for j in range(len(v) - 2, -1, -1) if v[j] == v[j]), None)
+        return (None, "—") if i is None or v[-1] != v[-1] else (days[i], pct(v[-1], v[i], dec))
+    (dl, zl), (dr, zr) = zmiana(lv), zmiana(rv)
+    if len(days) < 2:
+        od = " · pierwszy test"
+    elif dl and dr and dl != dr:
+        od = f" · lewa <b>{zl}</b> od {dm(dl)} · prawa <b>{zr}</b> od {dm(dr)}"
+    else:
+        od = f" · od {dm(dl or dr or days[-2])}: lewa <b>{zl}</b> · prawa <b>{zr}</b>"
     return f"""
     <div class="card">
       <div class="ctitle">{_esc(title)}</div>
@@ -426,7 +441,7 @@ def _bloki_sekcji(sec: dict, ids: _Ids, ylim: float) -> list[list[tuple[float, s
     się na jednej stronie (asymetrie na osobnej stronie jak w PDF-ach)."""
     out: list[tuple[float, str]] = []
     lines = [x for x in sec.get("lines", []) if len(x["s"])]
-    lrs = [x for x in sec.get("lr", []) if len(x["l"]) and len(x["r"])]
+    lrs = [x for x in sec.get("lr", []) if len(x["l"]) or len(x["r"])]
     asyms = [x for x in sec.get("asyms", []) if len(x["s"])]
     h2 = f'<h2>{_esc(sec["title"])}<span>{_esc(sec.get("sub", ""))}</span></h2>'
     if lines:

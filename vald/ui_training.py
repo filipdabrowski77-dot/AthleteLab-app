@@ -18,6 +18,7 @@ from .dyktando import TYLKO_DZIEN as _TR_DZIEN
 from .library import get_athletes_summary
 from .profiles import list_profile_names
 from .training import (
+    _POLA_TYGODNI,
     copy_plan_to_athlete,
     current_week as current_week_of,
     dopasuj_wiersze,
@@ -28,6 +29,7 @@ from .training import (
     is_current,
     item_weeks,
     litera_treningu as _tr_litera_treningu,
+    ma_cwiczenia,
     nazwa_dnia as _tr_nazwa_dnia,
     plan_end,
     upsert_plan,
@@ -104,6 +106,7 @@ main
 
 
 _DYKT_NOWE = "➕ nowe ćwiczenie"
+_DYKT_WYBIERZ = "— wybierz —"
 
 
 def _odmiana(n: int, poj: str, kilka: str, wiele: str) -> str:
@@ -249,7 +252,8 @@ def _tr_dyktando_dialog() -> None:
         # „(high)” z dyktanda ma każda nazwa na liście, nie tylko trzy pierwsze
         nawias = dk.intensywnosc(nazwa)[1]
         reszta = [f"{dk.intensywnosc(n)[0]} {nawias}" for n in nazwy] if nawias else nazwy
-        opcje = list(dict.fromkeys(kand + reszta)) + [_DYKT_NOWE]
+        # z góry wybrane podobne, kliknięte bez patrzenia, szło do planu i do aliasów (2026-12-27)
+        opcje = [_DYKT_WYBIERZ] * bool(kand) + list(dict.fromkeys(kand + reszta)) + [_DYKT_NOWE]
         # bez kandydatów domyślny wybór to „nowe ćwiczenie”, nie pierwsze
         # alfabetycznie z Bazy (kliknięte bez patrzenia szło do planu i do aliasów)
         domyslny = 0 if kand else len(opcje) - 1
@@ -264,8 +268,11 @@ def _tr_dyktando_dialog() -> None:
         st.code(dk.raport(dane), language=None)
     # nowe pytanie = nowy przycisk: kliknięcie sprzed pokazania pytania (dopisana linia i od
     # razu „Utwórz plan”) zapisywało podpowiedź, której nikt nie widział (2026-12-24)
-    if st.button("Utwórz plan", type="primary", use_container_width=True,
-                 key=f"dykt_utworz{len(wybory) or ''}"):
+    czeka = any(it["_wybor"] == _DYKT_WYBIERZ for it in niepewne)
+    if czeka:                 # styl apki maluje zablokowany przycisk tak samo jak aktywny
+        st.html("<style>[data-testid='stDialog'] button:disabled{opacity:.45}</style>")
+    if st.button("Utwórz plan", type="primary", use_container_width=True, disabled=czeka,
+                 key=f"dykt_utworz{len(wybory) or ''}") and not czeka:
         for it in niepewne:
             if it.get("_wybor") == _DYKT_NOWE:
                 it["nowe"] = True
@@ -548,7 +555,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
             nowa.pop("removed_items")
         # started_weeks razem z done_weeks — bez tego po usunieciu tygodnia
         # „w toku" zostawalo na starym numerze (tydzien, ktorego nikt nie zaczal)
-        for _k in ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks"):
+        for _k in _POLA_TYGODNI:
             if ops and nowa.get(_k):
                 nowa[_k] = _pp_shift(nowa[_k], ops)
         sessions[idx] = nowa
@@ -558,7 +565,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                     r["wk"] = int(next(iter(_pp_shift({str(r["wk"]): 1}, ops)), 0))
                     for x in r["items"] + r["removed_items"]:
                         x["weeks"] = _pp_shift(x["weeks"], ops)
-                    for _k in ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks"):
+                    for _k in _POLA_TYGODNI:
                         if r.get(_k):
                             r[_k] = _pp_shift(r[_k], ops)
                 if s_.get("powtorki"):
@@ -570,7 +577,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                 for it in (s_.get("items") or []) + (s_.get("removed_items") or []):
                     if isinstance(it.get("weeks"), dict):
                         it["weeks"] = _pp_shift(it["weeks"], ops)
-                for _k in ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks"):
+                for _k in _POLA_TYGODNI:
                     if s_.get(_k):
                         s_[_k] = _pp_shift(s_[_k], ops)
         plan["weeks"] = int(_wk.get("weeks") or plan.get("weeks", 4))
@@ -1054,7 +1061,7 @@ def _render_plan_workout_body(plan: dict, sub: str,
             # najpierw zaczęty i niezakończony (zawodnik po przeładowaniu
             # wracał do A zamiast do B, który robił — ZAW-06), potem pierwszy
             # niezakończony z ćwiczeniami (pusty A zasłaniał B — ZAW-12)
-            _otw = [s for s in sessions if s.get("items")
+            _otw = [s for s in sessions if ma_cwiczenia(s, wk)
                     and str(wk) not in (s.get("done_weeks") or {})]
             _nz = next((s["id"] for s in _otw
                         if str(wk) in (s.get("started_weeks") or {})),
@@ -1081,7 +1088,7 @@ def _render_plan_workout_body(plan: dict, sub: str,
             lbl = f"Week {t}" + (f"\n{_d}" if _d else "")
             # zawodnik: ✓ przy tygodniu, w którym zrobił wszystkie treningi (2026-10-10)
             if prowadzony and not trener and all(
-                    str(t) in (s_.get("done_weeks") or {}) for s_ in sessions if s_.get("items")) \
+                    str(t) in (s_.get("done_weeks") or {}) for s_ in sessions if ma_cwiczenia(s_, t)) \
                     and any(s_.get("items") for s_ in sessions):
                 lbl = f"Week {t} ✓"
             if col.button(lbl, key=f"gymwk_{plan['id']}_{t}",
@@ -1927,8 +1934,9 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
             "sekcje": sekcje, "karty": karty, "nazwy": [] if zawodnik else _trk_nazwy(),
             "status": {"stan": _pv_status(sess, wk), "data": data,
                        "tytul": _tr_nazwa_dnia(sess, next((i for i, x in enumerate(_ss) if x is sess), 0)),
-                       # ocena ciężkości i uwaga zawodnika z „Zakończ trening”
+                       # ocena ciężkości, czas w minutach i uwaga zawodnika z „Zakończ trening”
                        "ocena": (sess.get("ocena_weeks") or {}).get(str(wk)) or 0,
+                       "czas": (sess.get("czas_weeks") or {}).get(str(wk)) or 0,
                        "uwaga": str((sess.get("uwaga_weeks") or {}).get(str(wk)) or "")}}
 
 
@@ -2060,8 +2068,8 @@ def _trk_miejsce(sess: dict, wk: int, op: dict, i: int) -> int:
 def _trk_op_koniec(plan: dict, sess: dict, wk: int, op: dict) -> str:
     from .training import oznacz_koniec, ustaw_ocene
     oznacz_koniec(plan, sess["id"], wk, str(op.get("d") or ""))
-    # ocena sesji 1–10 i uwaga z ekranu „Zakończ trening” (link zawodnika)
-    ustaw_ocene(plan, sess["id"], wk, op.get("ocena"), op.get("uwaga"))
+    # ocena sesji 1–10, uwaga i czas z ekranu „Zakończ trening” (link zawodnika)
+    ustaw_ocene(plan, sess["id"], wk, op.get("ocena"), op.get("uwaga"), op.get("czas"))
     return ""
 
 

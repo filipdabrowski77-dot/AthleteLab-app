@@ -123,7 +123,7 @@ html [data-baseweb="tag"] *{color:var(--aph-ink)!important}
 .stApp .aph-v2-athlete-name{font-family:var(--aph-text);font-size:14px;font-weight:650;line-height:1.3;letter-spacing:0;white-space:normal}
 .stApp .aph-v2-athlete-name small{display:block;font-size:12.5px;font-weight:400;color:var(--aph-dim)!important}
 .stApp .aph-v2-athlete-chevron{color:var(--aph-faint)!important}
-.stApp .aphx-meta,.stApp .st-key-pt_wczytaj p,.stApp [data-testid="stMain"] .stButton button p,.stApp [data-testid="stMain"] [data-testid="stPopover"] button p,
+.stApp .aphx-meta,.stApp :is(.st-key-pt_wczytaj,.st-key-pt_czeka) p,.stApp [data-testid="stMain"] .stButton button p,.stApp [data-testid="stMain"] [data-testid="stPopover"] button p,
 html :is([data-testid="stAlert"],[data-testid="stToast"],[data-baseweb="tooltip"],[data-baseweb="popover"]) :is(p,p :not([role="img"])){font-family:var(--aph-text)!important}
 body:has([data-testid="stPopover"] [aria-expanded="true"]:hover) [data-baseweb="tooltip"]{display:none}      /* dymek przycisku zasłaniał pierwszą pozycję otwartego menu */
 .stApp .aph-roster-title{font-family:var(--aph-text);font-size:30px;font-weight:800;letter-spacing:-.015em;line-height:1.1}

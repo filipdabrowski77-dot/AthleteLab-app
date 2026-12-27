@@ -3866,7 +3866,7 @@ def _report_day_value_series(sub: pd.DataFrame, col: str, date_col: str,
 def _report_dialog(name: str) -> None:
     """Wybór testów + metryk → PDF „Testy” w stylu zaakceptowanym przez
     Filipa (bez imienia na stronie, krzywe, asymetrie w słupkach)."""
-    from vald import testy_pdf as _tp
+    from vald import pt_dane, testy_pdf as _tp
     if st.session_state.get("_rpt_for") != name:   # plik poprzedniego zawodnika
         for k in ("_rpt_pdf", "_rpt_html", "_rpt_fname", "_rpt_sig", "_rpt_druk"):
             st.session_state.pop(k, None)
@@ -3879,11 +3879,10 @@ def _report_dialog(name: str) -> None:
     if not date_col:
         st.info("Brak dat w danych.")
         return
-    nie, sj_naj = set(), {}
+    nie, sj_naj, tylko_pf = set(), {}, set()
     if "TrialId" in df.columns:        # wydruk liczy te same próby co ekran
         try:
-            from vald import pt_dane
-            nie, sj_naj = pt_dane.do_wydruku(name)
+            nie, sj_naj, tylko_pf = pt_dane.do_wydruku(name)
         except Exception:
             logging.getLogger("vald.pt").exception("wydruk: %s", name)
             st.error("Nie udało się przygotować wydruku.")
@@ -3891,6 +3890,8 @@ def _report_dialog(name: str) -> None:
     pelne = detect_test_type_df(df)    # lista metryk ze wszystkich prób, wartości bez „nie licz”
     if nie:
         df = df[~df["TrialId"].isin(nie)]
+    if tylko_pf:
+        df = pt_dane.bez_slabych(df, tylko_pf)
     # ta sama detekcja co zakładki strony (w bibliotece hop ma Test Type „HJ”,
     # porównanie z „HOP” gubiło 10/5 Hop Test — przegląd 2026-10-25);
     # SL CMJ bez wydruku (L/P z jednego dnia, inny układ)
@@ -3964,7 +3965,7 @@ def _report_dialog(name: str) -> None:
     # podpis wyboru: plik/wydruk pokazujemy tylko dla zestawu, z którego powstał
     # (przegląd 2026-10-25: po zmianie metryk albo „Pomiń dni” zostawał stary PDF)
     sig = repr((name, sel_tests, {t: (v["lines"], v["asym"]) for t, v in selections.items()},
-                sorted(pomin), sorted(nie), sorted(sj_naj.items()), st.session_state.get("_pt_odcisk")))
+                sorted(pomin), sorted(nie), sorted(sj_naj.items()), sorted(tylko_pf), st.session_state.get("_pt_odcisk")))
     if st.button("Drukuj PDF", type="primary", key="rpt_generate",
                  use_container_width=True):
         with st.spinner("Buduję PDF…"):
@@ -3984,6 +3985,7 @@ def _report_dialog(name: str) -> None:
                 elif tt == "IMTP":
                     primary_col = "Peak Vertical Force"
                 srednie: list[str] = []
+                z_mocnych: list[str] = []      # siła w 50–200 ms i RFD: nie z próby o najwyższym Peak Force, patrz pt_dane._MOCNA
 
                 for lbl in sel["lines"]:
                     if tt == "DJ":
@@ -4012,13 +4014,15 @@ def _report_dialog(name: str) -> None:
                             (c, u, d) for c, l, u, d in RSAIP_TILE_METRICS
                             if l == lbl
                         )
+                        szybka = bool(pt_dane.SZYBKA.match(col))
+                        z_mocnych += [lbl] * szybka
                         sl = _report_day_best_series(
                             sub[sub.get("TrialLimb") == "Left"], tt, col,
-                            date_col, by_col="Peak Vertical Force",
+                            date_col, by_col=None if szybka else "Peak Vertical Force",
                         )
                         sr = _report_day_best_series(
                             sub[sub.get("TrialLimb") == "Right"], tt, col,
-                            date_col, by_col="Peak Vertical Force",
+                            date_col, by_col=None if szybka else "Peak Vertical Force",
                         )
                         lrs.append({"title": lbl, "unit": unit, "dec": _dec, "l": sl, "r": sr})
                     elif lbl in sel["extras"]:
@@ -4055,9 +4059,11 @@ def _report_dialog(name: str) -> None:
                             if how == "mean":
                                 srednie.append(_TESTY_PL.get(lbl, lbl))
                         else:
+                            szybka = tt == "IMTP" and bool(pt_dane.SZYBKA.match(mcol))
+                            z_mocnych += [lbl] * szybka
                             s = _report_day_best_series(
                                 sub, tt, mcol, date_col, by_col=primary_col
-                                if primary_col in sub.columns else None,
+                                if primary_col in sub.columns and not szybka else None,
                             )
                         if not s.empty:
                             lines.append({
@@ -4091,7 +4097,8 @@ def _report_dialog(name: str) -> None:
                             continue
                         signed = _signed_asym_mean_per_day(sub, pair[1], date_col)
                         if not signed.empty:
-                            asyms.append({"title": pair[0].name, "s": signed})
+                            asyms.append({"title": pair[0].name, "s": signed, "sub": f"z prób ≥ {pt_dane._MOCNA_T} Peak Force"
+                                          if tt == "IMTP" and pt_dane.SZYBKA.match(pair[1]) else ""})
 
                 if lines or lrs or asyms:
                     if tt in ("CMJ", "SJ"):
@@ -4107,6 +4114,8 @@ def _report_dialog(name: str) -> None:
                             opis += " · " + ", ".join(srednie) + ": średnia dnia"
                     else:
                         opis = "najlepsza próba dnia"
+                        if z_mocnych:
+                            opis += f" · {', '.join(z_mocnych)}: {pt_dane._Z_MOCNYCH}"
                     asym_sub = ("średnia ze skoków dnia" if tt in ("CMJ", "SJ")
                                 else "najlepsza próba każdej nogi" if tt in ("RSAIP", "RSKIP")
                                 else "średnia prób dnia")
@@ -4118,7 +4127,7 @@ def _report_dialog(name: str) -> None:
 
             dni = [d for sec in sections
                    for x in sec["lines"] + sec["asyms"] for d in x["s"].index]
-            dni += [d for sec in sections for x in sec["lr"] for d in x["l"].index]
+            dni += [d for sec in sections for x in sec["lr"] for d in (*x["l"].index, *x["r"].index)]
             if not dni:
                 st.warning("Brak danych dla wybranych metryk.")
                 return
@@ -5032,6 +5041,17 @@ def _pt_nowsze(name: str) -> str | None:
         return None
 
 
+def _pt_czeka(name: str, dane: dict) -> list:
+    """Dni z próbą, która odstaje: na link podopiecznego wchodzą dopiero po przeglądzie na czacie
+    (tools/pt_osoba.py --nowe … --przejrzane). Bez tej informacji nikt by nie wiedział, że czekają."""
+    from vald import library, pt_dane
+    try:
+        return sorted(pt_dane.do_sprawdzenia(name, dane)) if library.LIBRARY_DIR == library._LOCAL_DIR else []
+    except Exception:                  # panel rysuję i tak
+        logging.getLogger("vald.pt").exception("dni do sprawdzenia: %s", name)
+        return []
+
+
 def _pt_widok(name: str, trener) -> None:
     """Testy zawodnika (views/pt_panel) — jedyny widok wyników (Filip 2026-12-23)."""
     from vald import pt_dane, wyglad, zalecenia
@@ -5074,6 +5094,11 @@ def _pt_widok(name: str, trener) -> None:
             st.error("Nie udało się wczytać testów.")
             with st.expander("Log"):
                 st.code(log or "(brak outputu)", language="text")
+
+    if czeka := _pt_czeka(name, dane):
+        with st.container(key="pt_czeka"):
+            st.markdown("Do sprawdzenia na czacie: testy z " + ", ".join(f"{d[8:10]}.{d[5:7]}" for d in czeka)
+                        + ". Na linku jeszcze ich nie ma.")
 
     if not dane["testy"]:
         st.info("Brak testów.")
@@ -5430,7 +5455,9 @@ def _dj_height_series(df: pd.DataFrame) -> pd.Series:
     RSI z różnych wysokości NIE jest porównywalne — stąd grupowanie."""
     if DJ_DROP_HEIGHT_COL not in df.columns:
         return pd.Series(index=df.index, dtype=float)
-    s = pd.to_numeric(df[DJ_DROP_HEIGHT_COL], errors="coerce")
+    from vald import pt_dane                    # ta sama reguła co w panelu
+    s = pd.Series([pt_dane.wpisana_skrzynia(h, spad) for h, spad in zip(
+        pt_dane._liczby(df, DJ_DROP_HEIGHT_COL), pt_dane._liczby(df, "Effective Drop"))], index=df.index, dtype=float)
     return s.where(s >= 5).round()
 
 
@@ -6384,16 +6411,23 @@ def _athlete_profile_view_dialog(sections: list[str]) -> None:
 
 
 def _normy_proby(name: str, splits: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """Próby, które liczy panel: bez „nie licz” i rozgrzewki, SJ według reguły dipu."""
+    """Próby, które liczy panel: bez „nie licz” i rozgrzewki, SJ według reguły dipu, z Hop Test najlepsza seria dnia."""
     from vald import pt_dane
     try:
-        nie, sj = pt_dane.do_wydruku(name)
+        nie, sj, tylko_pf = pt_dane.do_wydruku(name)
+        hj = pt_dane.zbuduj(name, strefy_rsi=[], strefy_eur=[])["testy"].get("HJ")
     except Exception:
         logging.getLogger("vald.pt").exception("normy: %s", name)
         return splits
-    w = {t: d[~d["TrialId"].isin(nie)] if "TrialId" in d.columns else d for t, d in splits.items()}
+    w = {t: pt_dane.bez_slabych(d[~d["TrialId"].isin(nie)], tylko_pf) if "TrialId" in d.columns else d for t, d in splits.items()}
     if sj and "TrialId" in w.get("SJ", pd.DataFrame()).columns:
         w["SJ"] = w["SJ"][w["SJ"]["TrialId"].isin(sj)]
+    if hj and "TrialId" in w.get("HOP", pd.DataFrame()).columns:
+        w["HOP"] = w["HOP"][w["HOP"]["TrialId"].str[:8].isin(set(hj["naj"].values()))]
+        # hop dłużej w powietrzu niż najlepszy CMJ to dwa hopy złączone w nagraniu (pt_dane._serie)
+        lot = pd.to_numeric(w["CMJ"]["Flight Time"], errors="coerce").max() if "Flight Time" in w.get("CMJ", pd.DataFrame()).columns else None
+        if pd.notna(lot):
+            w["HOP"] = w["HOP"][pd.to_numeric(w["HOP"]["Flight Time"], errors="coerce") <= lot]
     return w
 
 

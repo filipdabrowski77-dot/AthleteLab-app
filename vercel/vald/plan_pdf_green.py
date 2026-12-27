@@ -337,6 +337,35 @@ def _elementy_dnia(d, W, linki, S):
     zwykle = [x for b in d['bloki'] if not b.get('prosty') for x in b['w']]
     kolumny_dnia = (any(x.get('tempo') for x in zwykle), any(x.get('rest') for x in zwykle))
 
+    def na_jeden_tydzien():
+        """Kolumny kartki na jeden tydzień: na miarę treści, nie całej strony
+        (Filip 2026-12-27: „żeby nie była taka szeroka, bo jest dużo przestrzeni
+        wolnej"). Bloki dnia kończą się w tym samym miejscu, a uwaga, która nie
+        mieści się na stronie, łamie się jak dotąd. Zwraca (Main i Plyo, prep)."""
+        def naj(wiersze, pole, styl):
+            return max([pdfmetrics.stringWidth(
+                re.sub(r'<[^>]+>', '', re.sub(r'&\w+;', 'x', x.get(pole) or '')),
+                styl.fontName, styl.fontSize) + 11 for x in wiersze] or [0])
+        ma_tempo, ma_rest = kolumny_dnia
+        proste = [x for b in d['bloki'] if b.get('prosty') for x in b['w']]
+        tempo = W * .13 if ma_tempo else 0
+        # blok bez tempa (Plyo) ma na uwagi także miejsce kolumny TEMPO
+        uwagi = max([W * .075] + [
+            naj(b['w'], 'uw', S.uw) - (0 if any(x.get('tempo') for x in b['w']) else tempo)
+            for b in d['bloki'] if not b.get('prosty')])
+        glowne = [W * .035, min(W * .30, max(W * .175, naj(zwykle, 'cw', S.cw))), uwagi]
+        glowne += ([tempo] if ma_tempo else []) + [W * .17]
+        glowne += ([W * .075] if ma_rest else []) + [W * .055]
+        prep = [min(W * .30, max(W * .21, naj(proste, 'cw', S.cw))),
+                min(W * .20, max(W * .125, naj(proste, 'dawka', S.uw))),
+                max(W * .075, naj(proste, 'uw', S.uw)), W * .055]
+        razem = min(W, max(sum(glowne) if zwykle else 0, sum(prep) if proste else 0))
+        for kol in (glowne, prep):
+            kol[2] += razem - sum(kol)
+        return glowne, prep
+
+    waskie = na_jeden_tydzien() if S.n_tyg == 1 else None
+
     def zawartosc(b):
         """Wiersze bloku + ich typy ('hdr' / 'tresc' / 'sep') + szerokości kolumn."""
         wiersze = b['w']
@@ -345,7 +374,7 @@ def _elementy_dnia(d, W, linki, S):
             # (Filip 2026-11-13); dane bez 'dawka' (dawka w 'uw') — 3 kolumny
             z_uwagami = any('dawka' in x for x in wiersze)
             if z_uwagami:
-                kol = [W * .26, W * .14, W * .38, W * .08]
+                kol = waskie[1] if waskie else [W * .26, W * .14, W * .38, W * .08]
                 dane = [[Paragraph('ĆWICZENIE', S.hdr_l), Paragraph('SERIE × POWTÓRZENIA', S.hdr_l),
                          Paragraph('UWAGI', S.hdr_l), Paragraph('FILM', S.hdr)]]
             else:
@@ -411,6 +440,8 @@ def _elementy_dnia(d, W, linki, S):
             gl.append(Paragraph('REST', S.hdr))
         kol.append(W * .055)
         gl.append(Paragraph('FILM', S.hdr))
+        if waskie:
+            kol, szer_t = waskie[0], .17
 
         dane, typy = [gl], ['hdr']
         # Odstęp między grupami superserii: 1a/1b | 2a/2b | 3 — żeby było widać,

@@ -20,13 +20,13 @@
   --akt:#1c1b18;--akt-l:#1c1b18;--aL:var(--L);--aP:var(--P);   /* wybrany dzień i skok: tło, krawędź, tło dla nóg */
   --na:#fff;--naL:#fff;--naP:#1c1b18;--nad:#d8d5cc;--zpt:#6b4d10;--jas:rgba(255,255,255,.6);   /* napis na zaznaczonym znaczniku, napis na żółtym tle, najechana zakładka */
   --srod:#4a473f;--zero:#b9b7af;--fzv:#11807f;
-  --zlt:#8a6b14;--czr:#a5483d;   /* napisy grup testów: skok i siła */
   --tf-Eccentric:#6a4fb8;--tf-FZV:#0e7474;--tf-Concentric:#b0335f;--tf-Flight:#66635b;--tf-Landing:#7c5f00;   /* nazwy faz i metryk z tych faz: odcień pasma z wykresu siły */
   --tl:rgba(59,111,176,.06);--tl2:rgba(59,111,176,.15);--tp:rgba(224,138,43,.075);--tp2:rgba(224,138,43,.22);   /* kolumny lewej i prawej nogi */
   --rowek:var(--fill);--wyb:var(--card);   /* pasek zakładek i wybrana zakładka */
   --pole:#f4f3ee;--tr:#2a78d6;--tr2:#104281;   /* linia trendu i ostatni punkt — jak w „Drukuj PDF” */
   --f1:.27;--f2:.145;   /* krycie pasm faz: jeden skok, dwa osobne */
-  --sz:color-mix(in srgb,var(--zz) 45%,var(--pole));--sp:color-mix(in srgb,var(--zp) 42%,var(--pole));--sc:color-mix(in srgb,var(--zc) 42%,var(--pole));   /* strefy asymetrii pod słupkami: prześwit koloru (Filip 2026-12-25) */
+  --sz:color-mix(in srgb,var(--zz) 76%,var(--pole));--sp:color-mix(in srgb,var(--zp) 70%,var(--pole));--sc:color-mix(in srgb,var(--zc) 62%,var(--pole));   /* strefy asymetrii pod słupkami: pełny kolor był za mocny (Filip 25.12), niecała połowa za słaba (26.12) */
+  --szm:color-mix(in srgb,var(--strefa) 32%,var(--fill));   /* zielona strefa w szarym pasku */
   --cien:0 1px 2px rgba(28,27,24,.05),0 9px 16px -11px rgba(28,27,24,.3);
   --cien2:0 2px 4px rgba(28,27,24,.07),0 18px 26px -15px rgba(28,27,24,.42);
 }
@@ -40,7 +40,6 @@ html[data-tryb=ciemny]{
   --akt:#4a5160;--akt-l:#8b93a3;--aL:#3570c2;--aP:#a95c16;   /* bez białych plam: wybrane jest jaśniejszym grafitem (Filip 24.12) */
   --na:#fff;--naL:#fff;--naP:#fff;--nad:#dddad3;--zpt:#f6da95;--jas:rgba(255,255,255,.06);
   --srod:#cfccc4;--zero:#5e636d;--fzv:#63cbc5;
-  --zlt:#d6bd74;--czr:#e0958c;
   --tf-Eccentric:#c3b1ea;--tf-FZV:#6fd0cb;--tf-Concentric:#f0a9c0;--tf-Flight:#c3bfb5;--tf-Landing:#e8d384;
   --tl:rgba(111,168,243,.08);--tl2:rgba(111,168,243,.2);--tp:rgba(240,154,64,.08);--tp2:rgba(240,154,64,.22);
   --rowek:#17191e;--wyb:#3a3f4a;
@@ -68,27 +67,23 @@ small{font-size:12px}
 .reg{display:block;color:var(--dim);font-size:12px;line-height:1.35}
 .podl{text-align:right;margin-top:2px}
 
-/* zakładki: Overview, testy skoku i testy siły pod swoimi napisami (Filip 26.12) */
+/* zakładki: Overview, potem testy */
 #app>nav{margin-bottom:14px}
-.moc{--gk:var(--zlt)}.sila{--gk:var(--czr)}
-.grt{flex:1 1 auto}
-.grt>p{margin:0 1px 4px;padding:0 10px;border-radius:7px;background:color-mix(in srgb,var(--gk) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gk) 32%,transparent);color:var(--gk);font-weight:600;font-size:12px;line-height:20px;white-space:nowrap;text-align:center}
-.grt>div{display:flex;gap:2px;justify-content:center}
-.zakl{display:flex;gap:8px;padding:5px;background:var(--rowek);border:1px solid var(--line2);border-radius:var(--r-lg)}
+.zakl{display:flex;gap:2px;padding:5px;background:var(--rowek);border:1px solid var(--line2);border-radius:var(--r-lg)}
 .zakl a,.zakl button{flex:1 1 auto;min-height:40px;min-width:44px;padding:0 6px;display:flex;align-items:center;justify-content:center;border-radius:var(--r-md);font-weight:600;font-size:13.5px;color:var(--txt);white-space:nowrap}
 .zakl a:hover,.zakl button:hover{background:var(--jas)}
 .zakl [aria-current]{background:var(--wyb);color:var(--ink);box-shadow:0 1px 2px rgba(28,27,24,.1),0 0 0 1px var(--line2)}
-.zakl>.ov{flex:0 0 auto;padding:0 14px;color:var(--ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 38%,transparent),0 2px 8px rgba(0,0,0,.3)}
+.zakl>.ov{flex:0 0 auto;margin-right:6px;padding:0 14px;color:var(--ink);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 38%,transparent),0 2px 8px rgba(0,0,0,.3)}
 .menu{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:0 16px;background:var(--fill);border:1px solid var(--line2);border-radius:var(--r-lg);font-weight:700;font-size:16px;text-align:left}
 .zakl button:after{content:"";width:6px;height:6px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-3px 0 0 8px;flex:none}
 .zakl [aria-expanded=true]:after{transform:rotate(-135deg);margin-top:3px}
-#app>.pod{gap:2px;margin-top:-8px;flex-wrap:wrap;justify-content:flex-end}
+#app>.pod{margin-top:-8px;flex-wrap:wrap;justify-content:flex-end}
 .pod a{flex:0 0 auto;padding:0 14px}
 .menu:after{content:"";width:8px;height:8px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 2px 0 auto;flex:none}
 .menu[aria-expanded=true]:after{transform:rotate(-135deg);margin-top:4px}
 .menu-l{display:grid;margin-top:6px;padding:4px;background:var(--card);border:1px solid var(--line2);border-radius:var(--r-lg);box-shadow:0 6px 18px rgba(28,27,24,.08)}
 .menu-l a{min-height:46px;padding:6px 12px;display:flex;align-items:center;gap:4px 10px;border-radius:var(--r-md);font-weight:600;font-size:15px}
-.menu-l p{--t:var(--gk,var(--dim));margin:6px 4px 3px;border-radius:7px;background:color-mix(in srgb,var(--t) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--t) 32%,transparent);color:var(--t);font-size:12px;font-weight:600;line-height:24px;text-align:center}
+.menu-l p{margin:6px 12px 2px;color:var(--dim);font-size:12px}
 .menu-l a small{margin-left:auto;color:var(--dim);font-weight:400;text-align:right;line-height:1.25}
 .menu-l a[aria-current]{background:var(--fill)}
 
@@ -100,6 +95,7 @@ small{font-size:12px}
 .tyt b,.dgl span b,.dd span b{color:var(--ink);font-weight:600}
 .tyt .im,.kafel h3 .im{margin-left:8px;padding:2px 9px;border-radius:var(--r-pill);background:var(--zp);color:var(--zpt);font-weight:600;font-size:12.5px}
 .pasek{display:flex;align-items:flex-end;justify-content:space-between;gap:0 20px;flex-wrap:wrap;border-bottom:1px solid var(--line2);margin-bottom:14px}
+.pasek.cia{gap:0 12px}
 .czesci{display:flex}
 .czesci a{min-height:var(--h-touch);min-width:44px;padding:0 14px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14.5px;color:var(--dim);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .czesci a:hover{color:var(--ink)}
@@ -108,6 +104,18 @@ small{font-size:12px}
 .wm{align-self:center;gap:9px}
 .wm:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-4px}
 .wm[aria-expanded=true]:after{transform:rotate(-135deg);margin-top:4px}
+/* „Wybierz dzień testowy”: lista dni testu; wybrany otwiera się w części „Dzień testowy” (Filip 27.12) */
+.wd{align-self:center;gap:9px;margin-left:auto}
+.wd:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-4px}
+.wd[aria-expanded=true]:after{transform:rotate(-135deg);margin-top:4px}
+.wd+.wm{margin-left:-10px}
+.kdz{margin-bottom:16px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--cien)}
+.kdz>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:0 10px;overflow-y:auto;overscroll-behavior:contain}
+.kdz a,.kdz button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:38px;padding:5px 10px;border-radius:9px;color:var(--txt);font-size:13.5px;font-weight:600;line-height:1.25;text-align:left}
+.kdz a:hover,.kdz a:focus-visible,.kdz button:hover,.kdz button:focus-visible{background:var(--fill);color:var(--ink)}
+.kdz a[aria-current],.kdz button[aria-pressed=true]{background:var(--wyb);color:var(--ink)}
+.kdz small{color:var(--dim);font-size:12.5px;font-weight:400;white-space:nowrap}
+.kdz small b{color:var(--txt);font-weight:600}
 .kat{margin-bottom:16px;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--cien)}
 .kat input{display:block;width:100%;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--rowek);color:var(--ink);font:inherit;font-size:16px}
 .kat>div{overflow-y:auto;overscroll-behavior:contain;margin-top:4px;padding-right:6px}
@@ -165,6 +173,7 @@ a.kafel,a.kdn,.obok>a{transition:transform .14s,box-shadow .14s}
 .ka>header{align-items:center;margin-bottom:4px}
 .ka .as1{font-size:20px}
 .ka h3 .reg{font-weight:400}
+.reg.bzw{margin-top:8px}
 .ka.s3>header{display:block}
 .ka.s3 .as1{margin-top:3px}
 .ka.s3 .as1[data-strefa]>.asy{margin:0 0 0 -6px}
@@ -176,7 +185,10 @@ a.kafel,a.kdn,.obok>a{transition:transform .14s,box-shadow .14s}
 .kdn small b{color:var(--ink);font-weight:600}
 .tr{margin-top:auto}
 .karta>.hw{display:block}
-.karta>.hw.lp{display:flex}
+.karta>.hw.lp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px}
+.hw.lp>.naz{display:contents}
+.hw.lp .reg{grid-area:2/1/3/-1}   /* z czego jest liczba: cała szerokość karty, pod asymetrią */
+.hw.lp>.as1{grid-area:1/2}
 .naz{min-width:0}
 .war{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;margin:5px 0 6px;line-height:1.15}
 .war b{font-weight:700;font-size:24px;letter-spacing:-.015em}
@@ -518,6 +530,12 @@ html[data-tryb=ciemny] .tlo>div{background:rgba(6,7,9,.74)}
 .lr.dec>span{display:none}
 .lr.dec>div{display:flex;align-items:center;gap:8px}
 .lr.dec i{font-weight:700}
+/* „Dzień testowy”: słupki skok po skoku; kliknięty skok ma pod nimi krzywą i liczby, na dole tabela dnia */
+.sdn header{margin-bottom:6px}
+.wybr{fill:color-mix(in srgb,var(--ink) 9%,transparent);stroke:color-mix(in srgb,var(--ink) 42%,transparent);stroke-width:1.2}
+.gwz{fill:var(--zloto)}
+.nrw text{fill:var(--ink);font-weight:700}
+.dzs>.uklad{margin-bottom:14px}
 .sk path{fill:none;stroke-linejoin:round;stroke-width:2.6}
 .sk.r1{opacity:.5}.sk.r2{opacity:.34}.sk.r3{opacity:.24}
 .sk.r1 path{stroke-width:2.1}.sk.r2 path,.sk.r3 path{stroke-width:1.7}
@@ -580,8 +598,7 @@ html[data-tryb=ciemny] .tlo>div{background:rgba(6,7,9,.74)}
 .wn .lp3>span:first-child{font-size:13px}
 .lp3:has(>.ka1),.lp3.nag:has(+.lp3>.ka1){grid-template-columns:minmax(0,1fr) 84px 84px 0}
 
-/* testy izometryczne: początek próby i cała próba obok siebie */
-.isk{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:14px 22px}
+/* testy izometryczne: cała próba */
 .isk h4{font-size:13px;font-weight:600;color:var(--txt);height:20px;line-height:20px;margin-bottom:-20px}
 .isk.por h4{margin-bottom:0}   /* z poprzednim testem legenda ma własny wiersz */
 .lnS{stroke:var(--ink);stroke-width:2.2}.pkS{fill:var(--ink)}.bS{background:var(--ink)}
@@ -590,7 +607,6 @@ html[data-tryb=ciemny] .tlo>div{background:rgba(6,7,9,.74)}
 text.kS2{fill:var(--dim)}text.kL2{fill:var(--L);opacity:.8}text.kP2{fill:var(--Pt);opacity:.8}
 tr[data-h]{cursor:pointer}
 @media (hover:hover){tr[data-h]:hover td{background-color:var(--tint)}}
-@media (max-width:759.98px){.isk{grid-template-columns:minmax(0,1fr)}}
 
 /* tabele prób */
 .dwie{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;margin-bottom:14px}
@@ -610,6 +626,7 @@ td .powod{display:block;white-space:normal;font-weight:400;font-size:12px}
 td b{font-weight:500}
 .nl td b{font-weight:400;color:var(--dim)}
 .nl td:first-child{font-weight:500;color:var(--dim)}
+td.nf b,tr.akt td.nf b{font-weight:400;color:var(--dim)}
 html[data-tryb=ciemny] .nl [data-strefa=pomaranczowa] b,html[data-tryb=ciemny] .nl [data-strefa=czerwona] b{color:var(--txt)}
 tr.akt td{background-color:var(--tint)}
 tr.akt td b{font-weight:700}
@@ -722,6 +739,7 @@ text.kL{fill:var(--L)}text.kP{fill:var(--Pt)}text.k0{fill:var(--dim)}text.cel{fi
   .pasek{margin-bottom:10px}
   .czesci{flex:1 1 100%}
   .czesci a{flex:1 1 auto;padding:0 4px}
+  .czesci.ciasne a{padding:0 2px;font-size:13.5px}
   .dni,.krok{flex:1 1 100%}
   .dni a{flex:1 1 0}
   .krok{padding:6px 0}
@@ -751,6 +769,9 @@ text.kL{fill:var(--L)}text.kP{fill:var(--Pt)}text.k0{fill:var(--dim)}text.cel{fi
   .gn{margin:4px 2px 8px}
   .wm{width:100%;min-height:var(--h-touch);margin:6px 0 10px}
   .kat button{min-height:44px}
+  .wd{width:100%;min-height:var(--h-touch);margin:6px 0 10px}
+  .wd+.wm{margin:-2px 0 10px}
+  .kdz a,.kdz button{min-height:44px}
   .sg{gap:8px 6px;margin-bottom:10px;align-items:center}
   .segm.cala{display:flex;flex:1 1 100%}
   .segm.cala>*{flex:1 1 0}
@@ -817,7 +838,7 @@ const DANE = /*__DANE__*/null;
 
   let D = null, T = {}, KOL = [], POZA = [], FOLD = [], DNI = [], DZ = {}, KRZ = {}, STREFY = {}, LATA = false;
   let STAN = { w: 'przeglad' }, W = 0, WYK = [], UI = {};
-  const uiPusty = () => ({ menu: false, dni: false, obok: false, odb: false, noga: 'L', nal: {}, kat: false, kol: 0, gr: 0, dzien: null, wyb: {}, dz: null, cicho: null, ukr: {}, odrz: {}, pow: null });   // wyb: oglądany skok dnia; dz: dzień wybrany przez trenera; cicho: znacznik, który przed chwilą kliknął; ukr: kafle ukryte albo przywrócone, zanim apka to zapisze
+  const uiPusty = () => ({ menu: false, dni: false, obok: false, odb: false, noga: 'L', nal: {}, kat: false, kdz: false, kol: 0, gr: 0, dzien: null, wyb: {}, dz: null, cicho: null, ukr: {}, odrz: {}, pow: null });   // wyb: oglądany skok dnia; dz: dzień wybrany przez trenera; cicho: znacznik, który przed chwilą kliknął; ukr: kafle ukryte albo przywrócone, zanim apka to zapisze
 
   /* ---------- pisma i pomiar napisów ---------- */
   const PISMA = { os: '400 11px', osb: '700 11px', w: '600 12px', wb: '700 13px', zm: '600 11px', faza: '500 12px', fzv: '600 12px', pct: '700 13px', zakl: '600 13.5px', dz: '600 13px', th: '600 12px', td: '500 14px', cz: '600 14.5px' };
@@ -896,15 +917,18 @@ const DANE = /*__DANE__*/null;
   const dniKrz = t => t.dni.filter(d => proby(t, d).some(q => krz(q) && q.liczona));   // dni do porównania: mają krzywą liczonego skoku
   const silaT = t => /^iso/.test(t.rodzina || '');   // testy siły: słupki 3D w czasie, pod nimi próba po próbie (Filip 26.12)
   const wieleD = t => t.dni.length > 1 || silaT(t);   // strona z trendami; testy siły także przy jednym dniu, bo mają wyglądać tak samo
+  const dniZP = t => t.dni.filter(d => proby(t, d).length);
+  const dzienT = t => /^(skok|hop)/.test(t.rodzina || '') && dniZP(t).length > 0;   // testy skokowe mają część „Dzień testowy”: wszystkie skoki jednego dnia naraz (Filip 27.12)
   function czesci(t) {   // przy jednym dniu „Wyniki” mają od razu asymetrie; osobna część jest po to, żeby zmieniać dni
     const w = t.wiersze || [], o = [];
     if (w.length) o.push('wyniki');
+    if (dzienT(t)) o.push('dzien');
     if (wieleD(t) && w.some(r => r.typ === 'asym' || r.typ === 'lp')) o.push('asymetria');
     if (t.dni.some(d => proby(t, d).length)) o.push('skoki');
     if ((t.wiecej || []).length) o.push('wiecej');
     return o.length ? o : ['wyniki'];
   }
-  const nazCz = (c, t) => c === 'wyniki' ? wieleD(t) ? 'Trendy' : 'Wyniki' : c === 'asymetria' ? 'Asymetria' : c === 'wiecej' ? 'Więcej' : skokT(t) || t.dni.some(d => isoK(t, d)) ? 'Analiza krzywej' : MNOGA[t.proba_nazwa] || 'Próby';
+  const nazCz = (c, t) => c === 'wyniki' ? wieleD(t) ? 'Trendy' : 'Wyniki' : c === 'dzien' ? W < 560 ? 'Dzień' : 'Dzień testowy' : c === 'asymetria' ? 'Asymetria' : c === 'wiecej' ? 'Więcej' : skokT(t) || t.dni.some(d => isoK(t, d)) ? 'Analiza krzywej' : MNOGA[t.proba_nazwa] || 'Próby';
   const bezDnia = (t, cz) => wieleD(t) && (cz === 'wyniki' || cz === 'wiecej');   // Trendy i Więcej pokazują wszystkie dni naraz (Filip 2026-12-23: najpierw trendy, potem dzień, potem skok)
   const czD = (t, d) => proby(t, d).length ? 'skoki' : czesci(t).indexOf('asymetria') >= 0 ? 'asymetria' : czesci(t)[0];   // część, która pokazuje jeden dzień
   const adresD = (k, d) => adres({ w: 'test', T: k, cz: czD(T[k], d), d: d });
@@ -915,7 +939,8 @@ const DANE = /*__DANE__*/null;
   const jestNaj = (t, d, q) => { const n = (t.naj || {})[d]; return !!n && (n === q.id || n.L === q.id || n.P === q.id); };
   const nrE = (t, d, q) => t.rodzina === 'skok_lp' || t.rodzina === 'hop_lp' ? wszP(t, d).filter(e => nogaZ(e) === nogaZ(q)).indexOf(q) + 1 : q.nr;   // SL CMJ i SL Hop Test: na ekranie numer w obrębie nogi, jak w PDF; trasa ma numer wspólny
   const dipW = (r, d) => !r.czysty || !jest((r.v || {})[d]) || r.czysty[d] ? '' : r.czysty[d] === false ? 'najmniejszy dip' : 'dip niesprawdzony';   // SJ: skąd wynik, gdy nie jest to skok bez dipu
-  const powodT = q => q.liczona ? (q.rozg ? 'rozgrzewka?' : '') : String(q.powod || '');
+  const powodT = q => String(q.liczona ? q.rozg ? 'rozgrzewka?' : q.pf || '' : q.powod || '');
+  const bezF = (q, k) => !!q.pf && /^x?(f|rfd)\d/.test(k);   // z tej próby liczy się tylko Peak Force (Filip 26.12)
   function masaT(k, d) {   // masa z ważenia w tym teście; bez niej — z tego dnia
     const m = (T[k].masa || {})[d], x = (DZ[d] || {}).masa;
     return jest(m) ? num(m, 1, sc('testy', k, 'masa', d)) + ' kg' : jest(x) ? num(x, 1, sc('dni', d, 'masa')) + ' kg' : '';
@@ -939,12 +964,15 @@ const DANE = /*__DANE__*/null;
     if (s.w === 'trener') return '#/trener';
     if (s.w === 'folder') return '#/folder/' + s.f;
     if (s.w !== 'test') return '#/przeglad';
-    let a = '#/test/' + s.T + '/' + s.cz + (!bezDnia(T[s.T], s.cz) && (s.cz === 'skoki' || s.d !== ost(T[s.T].dni)) ? '/' + s.d : '');
+    let a = '#/test/' + s.T + '/' + s.cz + (!bezDnia(T[s.T], s.cz) && (s.cz === 'skoki' || s.cz === 'dzien' || s.d !== ost(T[s.T].dni)) ? '/' + s.d : '');
     if (s.cz === 'skoki') {
       if (s.tryb === 'naloz') a += '/naloz';
       else if (s.tryb === 'por') a += '/porownaj' + (s.a ? '/' + s.a.d + '/' + s.a.nr + '/' + s.nr : '');
       else if (s.tryb === 'dni') a += '/dni/' + s.uklad;
       else if (s.nrL != null || s.nrP != null) a += '/' + (s.nrL || 0) + '+' + (s.nrP || 0);
+      else if (s.nr != null) a += '/' + s.nr;
+    } else if (s.cz === 'dzien') {   // kliknięty skok dnia; bez niego same słupki i tabela
+      if (s.nrL != null || s.nrP != null) a += '/' + (s.nrL || 0) + '+' + (s.nrP || 0);
       else if (s.nr != null) a += '/' + s.nr;
     }
     return a;
@@ -959,6 +987,13 @@ const DANE = /*__DANE__*/null;
     if (p[0] === 'dzien' && DNI.length) return { w: 'dzien', d: dzienZ(p[1], DNI) };
     if (p[0] !== 'test' || KOL.indexOf(p[1]) < 0) return { w: 'przeglad' };
     const k = p[1], t = T[k], cz = czesci(t), s = { w: 'test', T: k, cz: cz.indexOf(p[2]) >= 0 ? p[2] : cz[0], d: dzienZ(p[3], t.dni) };
+    if (s.cz === 'dzien') {
+      if (!proby(t, s.d).length) s.d = ost(dniZP(t));
+      if (!wybD(t)) return s;
+      const pr = proby(t, s.d), zn = (nr, noga) => { const q = pr.find(e => (!noga || nogaZ(e) === noga) && String(e.nr) === nr); return q ? q.nr : null; };
+      if (lpT(t)) { const m = (p[4] || '').split('+'); s.nrL = zn(m[0], 'L'); s.nrP = zn(m[1], 'P'); } else s.nr = zn(p[4] || '');
+      return s;
+    }
     if (s.cz !== 'skoki') return s;
     if (!proby(t, s.d).length) s.d = ost(t.dni.filter(d => proby(t, d).length));
     const pr = proby(t, s.d), x = p[4] || '';
@@ -1051,7 +1086,7 @@ const DANE = /*__DANE__*/null;
     if (o.duzy && krok < 12) return wierszeDni(w, o);
     const val = (s, i) => i < 0 || i >= n ? null : s.v[dni[i]];
     const zmT = d => { const v = o.zm && (o.zm.v || {})[d]; return jest(v) ? fmt(Math.abs(v), 1) : ''; }, asT = d => { const v = o.as && (o.as.v || {})[d]; return jest(v) ? pct(v) + (bok(v) ? NB + bok(v) : '') : ''; };
-    const rzad = (f, dod) => n > 1 && dni.some(d => f(d)) && dni.concat('').every(d => szer(d ? f(d) : '00,0', 'zm') + dod <= krok), maZm = rzad(zmT, 15), maAs = !maZm && rzad(asT, 7);   // rząd pod datami tylko wtedy, gdy mieści się przy każdej
+    const rzad = (f, dod) => dni.some(d => f(d)) && dni.concat('').every(d => szer(d ? f(d) : '00,0', 'zm') + dod <= krok), maZm = rzad(zmT, 15), maAs = !maZm && rzad(asT, 7);   // rząd pod datami tylko wtedy, gdy mieści się przy każdej
     const lab = o.mini ? 20 : 21, mB = 21 + (o.skr ? 16 : 0) + (maZm || maAs ? 16 : 0), os = H - mB + 4, pl = { W: w, x0: 4, x1: w - 4, z: [], dol: os - 3 };   // cyfry nie dotykają krawędzi pola
     let lo = Infinity, hi = -Infinity;
     se.forEach(s => dni.forEach((d, i) => { const v = val(s, i); if (jest(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
@@ -1209,7 +1244,7 @@ const DANE = /*__DANE__*/null;
   }
   function torMini(w, o) {   // kafel i pojedynczy skok: tylko zielona strefa; wszystkie strefy pokazuje Asymetria
     const S = o.S, X = v => w / 2 + Math.max(-S, Math.min(S, v)) / S * w / 2, h = 10, g = Math.min(S, o.p.zielona);
-    return svg(w, h, '<rect fill="var(--fill)" x="0" y="0" width="' + w + '" height="' + h + '" rx="3"/><rect fill="var(--sz)" x="' + f1(X(-g)) + '" y="0" width="' + f1(X(g) - X(-g)) + '" height="' + h + '"/>' + slupekPoz(o.v, o.src, X, 2, h - 4) + (Math.abs(o.v) > S ? '<path d="M' + f1(X(o.v) + (o.v < 0 ? 8 : -5)) + ' 0l-3 10" stroke="var(--card)" stroke-width="2"/>' : '') + srodek(X(0), -1, h + 1), ' data-os="poziom"');
+    return svg(w, h, '<rect fill="var(--fill)" x="0" y="0" width="' + w + '" height="' + h + '" rx="3"/><rect fill="var(--szm)" x="' + f1(X(-g)) + '" y="0" width="' + f1(X(g) - X(-g)) + '" height="' + h + '"/>' + slupekPoz(o.v, o.src, X, 2, h - 4) + (Math.abs(o.v) > S ? '<path d="M' + f1(X(o.v) + (o.v < 0 ? 8 : -5)) + ' 0l-3 10" stroke="var(--card)" stroke-width="2"/>' : '') + srodek(X(0), -1, h + 1), ' data-os="poziom"');
   }
   function slupkiDni(w, o) {   // jedna metryka w czasie: w górę lewa, w dół prawa; o.px: tyle samo pikseli na procent w całym teście (o.H: karta sama w swojej skali); o.sel: oglądany dzień — wtedy widać wszystkie strefy
     const dni = o.dni, n = dni.length, pl = { W: w, z: [] }, mB = 21, lew = 15, st = Math.min((w - lew - 2) / n, (w - lew - szer(fdk(ost(dni)), 'osb') / 2) / (n - .5)), gesto = st < szer('00,0', 'osb') + 3, lab = 15, X = i => lew + (i + .5) * st, xs = dni.map((d, i) => X(i));
@@ -1219,7 +1254,7 @@ const DANE = /*__DANE__*/null;
     const pas = (z, a, k, kol) => { const kon = (z > 0 ? o.gora : o.dol) + lab / px; k = k == null ? kon : Math.min(k, kon); return k > a ? '<rect fill="var(' + kol + ')" x="' + lew + '" y="' + f1(z > 0 ? y0 - k * px : y0 + a * px) + '" width="' + f1(w - lew) + '" height="' + f1((k - a) * px) + '"/>' : ''; }, zi = o.p.zielona, po = o.p.pomaranczowa;
     s += pole(lew, 0, w - lew, H - mB);
     if (o.sel) s += [1, -1].map(z => pas(z, 0, zi, '--sz') + pas(z, zi, po, '--sp') + (po == null ? '' : pas(z, po, null, '--sc'))).join('');
-    else s += '<rect fill="var(--strefa)" opacity=".2" x="' + lew + '" y="' + f1(y0 - zi * px) + '" width="' + f1(w - lew) + '" height="' + f1(2 * zi * px) + '"/>' + [1, -1].map(z => '<line x1="' + lew + '" x2="' + w + '" y1="' + f1(y0 - z * zi * px) + '" y2="' + f1(y0 - z * zi * px) + '" stroke="var(--strefa)" stroke-opacity=".75" stroke-dasharray="1.5 2.5"/>').join('');
+    else s += '<rect fill="var(--strefa)" opacity=".27" x="' + lew + '" y="' + f1(y0 - zi * px) + '" width="' + f1(w - lew) + '" height="' + f1(2 * zi * px) + '"/>' + [1, -1].map(z => '<line x1="' + lew + '" x2="' + w + '" y1="' + f1(y0 - z * zi * px) + '" y2="' + f1(y0 - z * zi * px) + '" stroke="var(--strefa)" stroke-opacity=".75" stroke-dasharray="1.5 2.5"/>').join('');
     s += '<rect class="hov" fill="var(--ink)" fill-opacity=".07" opacity="0" y="0" width="' + f1(hw) + '" height="' + H + '" rx="8"/>';
     const kol = [iW]; for (let i = n - 1; i >= 0; i--) if (i !== iW) kol.push(i);
     dni.forEach((d, i) => {
@@ -1432,38 +1467,39 @@ const DANE = /*__DANE__*/null;
 
   /* ---------- nawigacja ---------- */
   const akt = (x, r) => x ? ' aria-current="' + (r || 'page') + '"' : '';
-  const GRT = [['Power & Reactivity Tests', 'moc'], ['Strength Tests', 'sila']];
   function nawigacja(s) {
     const poz = [{ h: '#/przeglad', n: 'Overview', kl: 'ov', a: s.w === 'przeglad' || s.w === 'dzien' }], link = p => '<a' + (p.kl ? ' class="' + p.kl + '"' : '') + (p.f ? ' data-f="' + p.f + '"' : '') + ' href="' + p.h + '"' + akt(p.a) + '><span data-nb>' + esc(p.n) + '</span>';
-    const test1 = k => ({ h: adresTestu(k), n: T[k].skrot || k, d: T[k].nazwa, a: s.w === 'test' && s.T === k, g: /^iso/.test(T[k].rodzina || '') ? 1 : 0 });
+    const test1 = k => ({ h: adresTestu(k), n: T[k].skrot || k, d: T[k].nazwa, a: s.w === 'test' && s.T === k });
     KOL.forEach(k => {   // folder to jedna zakładka dla kilku testów, tam, gdzie jego pierwszy test: Loaded Jump otwiera kafle, More tests rozwija drugi pasek (Filip 25.12)
       const f = FOLD.find(f => f.testy.indexOf(k) >= 0), t = f ? f.testy : [k];
-      if (t[0] === k) poz.push(!f ? test1(k) : Object.assign(test1(k), { n: f.nazwa, l: f.lista && t.map(test1), g: f.lista ? null : 0, a: s.w === 'test' && t.indexOf(s.T) >= 0 || s.w === 'folder' && s.f === f.id }, t.length > 1 && { h: '#/folder/' + f.id, d: '' }));
+      if (t[0] === k) poz.push(!f ? test1(k) : Object.assign(test1(k), { n: f.nazwa, l: f.lista && t.map(test1), a: s.w === 'test' && t.indexOf(s.T) >= 0 || s.w === 'folder' && s.f === f.id }, t.length > 1 && { h: '#/folder/' + f.id, d: '' }));
     });
     // „Dla trenera” otwiera przycisk obok imienia i nazwiska (Filip 25.12)
-    const wg = GRT.map((g, i) => ({ g: g, t: poz.filter(p => p.g === i) })).filter(g => g.t.length), szP = l => l.reduce((a, p) => a + Math.max(44, szer(p.n, 'zakl') + (p.l ? 32 : p.kl ? 30 : 14)) + 2, -2);
-    if (12 + szP(poz.slice(0, 1)) + wg.reduce((a, g) => a + 8 + Math.max(szP(g.t), szer(g.g[0], 'w') + 14), 0) + poz.filter(p => p.l).reduce((a, p) => a + 8 + szP([p]), 0) <= W) {
-      const w = poz.find(p => p.l), otw = w && UI.menu !== w.a, a1 = p => link(Object.assign({ f: 't' + poz.indexOf(p) }, p)) + '</a>';   // w teście z listy pasek stoi otwarty, żeby przejść do następnego jednym kliknięciem
-      return '<nav class="zakl" aria-label="Testy">' + a1(poz[0]) + wg.map(g => '<div class="grt ' + g.g[1] + '" style="flex-grow:' + g.t.length + '"><p data-nb>' + esc(g.g[0]) + '</p><div>' + g.t.map(a1).join('') + '</div></div>').join('') + (w ? '<button type="button" data-a="menu" data-f="menu" aria-expanded="' + otw + '"' + akt(w.a) + '><span data-nb>' + esc(w.n) + '</span></button>' : '') + '</nav>' +
+    if (poz.reduce((a, p) => a + Math.max(44, szer(p.n, 'zakl') + (p.l ? 32 : p.kl ? 36 : 14)) + 2, 10) <= W) {
+      const w = poz.find(p => p.l), otw = w && UI.menu !== w.a;   // w teście z listy pasek stoi otwarty, żeby przejść do następnego jednym kliknięciem
+      return '<nav class="zakl" aria-label="Testy">' + poz.map((p, i) => p.l ? '<button type="button" data-a="menu" data-f="menu" aria-expanded="' + otw + '"' + akt(p.a) + '><span data-nb>' + esc(p.n) + '</span></button>' : link(Object.assign({ f: 't' + i }, p)) + '</a>').join('') + '</nav>' +
         (otw ? '<nav class="zakl pod" aria-label="' + esc(w.n) + '">' + w.l.map((p, i) => link(Object.assign({ f: 'w' + i }, p)) + '</a>').join('') + '</nav>' : '');
     }
-    const l = [].concat.apply([], poz.map((p, i) => p.l ? [{ g: p.n }].concat(p.l) : jest(p.g) && p.g !== poz[i - 1].g ? [{ g: GRT[p.g][0], kl: GRT[p.g][1] }, p] : [p]));
+    const l = [].concat.apply([], poz.map(p => p.l ? [{ g: p.n }].concat(p.l) : [p]));
     return '<nav aria-label="Testy"><button class="menu" data-a="menu" data-f="menu" aria-expanded="' + UI.menu + '"><span data-nb>' + esc((l.find(p => p.a) || { n: 'Dla trenera' }).n) + '</span></button>' +
-      (UI.menu ? '<div class="menu-l">' + l.map(p => !p.h ? '<p' + (p.kl ? ' class="' + p.kl + '"' : '') + ' data-nb>' + esc(p.g) + '</p>' : link(p) + (p.d && p.d !== p.n ? '<small data-nb>' + esc(p.d) + '</small>' : '') + '</a>').join('') + '</div>' : '') + '</nav>';
+      (UI.menu ? '<div class="menu-l">' + l.map(p => p.g ? '<p data-nb>' + esc(p.g) + '</p>' : link(p) + (p.d && p.d !== p.n ? '<small data-nb>' + esc(p.d) + '</small>' : '') + '</a>').join('') + '</div>' : '') + '</nav>';
   }
   function strzalka(h, n, f, op) { return h ? '<a class="str' + (n ? ' n' : '') + '" href="' + h + '" data-f="' + f + '" aria-label="' + op + '"></a>' : '<span class="str off' + (n ? ' n' : '') + '" aria-hidden="true"></span>'; }
   function glowaTestu(s) {
-    const t = T[s.T], cz = czesci(t), wsz = bezDnia(t, s.cz), dn = s.tryb === 'por' ? [] : s.cz === 'skoki' ? t.dni.filter(d => proby(t, d).length) : t.dni, n = dn.length, dz = !wsz ? s.d : t.dni.indexOf(UI.dz) >= 0 ? UI.dz : dzienO(t);   // dz: dzień, na który przechodzą Asymetria i Skoki
+    const t = T[s.T], cz = czesci(t), wsz = bezDnia(t, s.cz), dn = s.tryb === 'por' ? [] : s.cz === 'skoki' || s.cz === 'dzien' ? dniZP(t) : t.dni, n = dn.length, dz = !wsz ? s.d : t.dni.indexOf(UI.dz) >= 0 ? UI.dz : dzienO(t);   // dz: dzień, na który przechodzą Asymetria i Skoki
     const ad = d => adres(Object.assign({}, s, { d: d, nr: null, nrL: null, nrP: null }));
-    const czSz = cz.reduce((a, c) => a + Math.max(44, szer(nazCz(c, t), 'cz') + 28), 0), lista = s.cz === 'wyniki' && (t.katalog || []).length, dzSz = lista ? szer(WYBIERZ, 'dz') + 50 : wsz ? 0 : dn.reduce((a, d) => a + Math.max(44, szer(fdk(d).replace(/\d/g, '0'), 'dz') + 20) + 1, 0);   // cyfry w pasku są równej szerokości, a płótno mierzy „1” jako węższe
-    let wyb = lista ? '<button type="button" class="przyc wm" data-a="kat" data-f="kat" aria-expanded="' + UI.kat + '">' + WYBIERZ + '</button>' : '';
+    const szDn = l => l.reduce((a, d) => a + Math.max(44, szer(fdk(d).replace(/\d/g, '0'), 'dz') + 20) + 1, 0), szCz = f => cz.reduce((a, c) => a + Math.max(44, szer(f(c), 'cz') + 28), 0), nazK = c => c === 'dzien' ? 'Dzień' : nazCz(c, t);
+    // „Dzień testowy” wydłuża pasek części. Gdy przez to pasek dni spadłby pod spód, a z krótką nazwą mieści się obok, część nazywa się „Dzień” — w każdej części testu tak samo, żeby zakładki nie skakały
+    const cia = W >= 560 && cz.indexOf('dzien') >= 0 && [t.dni, dniZP(t)].some(l => { const x = szDn(l); return l.length > 1 && x <= W && szCz(c => nazCz(c, t)) + x + 20 > W - 2 && szCz(nazK) + x + 12 <= W - 4; }), naz = cia ? nazK : c => nazCz(c, t);
+    const czSz = szCz(naz), lista = s.cz === 'wyniki' && (t.katalog || []).length, ldz = s.cz === 'wyniki' && (dzienT(t) || silaT(t)) && dniZP(t).length > 1, dzSz = lista || ldz ? (lista ? szer(WYBIERZ, 'dz') + 50 : 0) + (ldz ? szer(WYBIERZ_D, 'dz') + 50 : 0) + (lista && ldz ? 10 : 0) : wsz ? 0 : szDn(dn);   // cyfry w pasku są równej szerokości, a płótno mierzy „1” jako węższe
+    let wyb = (ldz ? '<button type="button" class="przyc wd" data-a="kdz" data-f="kdz" aria-expanded="' + UI.kdz + '">' + WYBIERZ_D + '</button>' : '') + (lista ? '<button type="button" class="przyc wm" data-a="kat" data-f="kat" aria-expanded="' + UI.kat + '">' + WYBIERZ + '</button>' : '');
     if (!wsz && n > 1 && dzSz <= W) wyb = '<div class="dni" role="group" aria-label="Dzień testu">' + dn.map(d => '<a href="' + ad(d) + '"' + akt(d === s.d, 'date') + '><span data-nb>' + fdk(d) + '</span></a>').join('') + '</div>';
     else if (!wsz && n > 1) { const i = dn.indexOf(s.d); wyb = '<div class="krok" data-nb>' + strzalka(i > 0 && ad(dn[i - 1]), 0, 'd-', 'poprzedni dzień') + '<select data-a="dzien" data-f="dzien" aria-label="Dzień testu">' + dn.slice().reverse().map(d => '<option value="' + ad(d) + '"' + (d === s.d ? ' selected' : '') + '>' + fd(d, 1) + '</option>').join('') + '</select>' + strzalka(i < n - 1 && ad(dn[i + 1]), 1, 'd+', 'następny dzień') + '</div>'; }
     const por = s.tryb === 'por', inna = (t.inna_masa || []).filter(d => wsz ? dzienL(t, d) : d === s.d || por && d === s.a.d), im = inna.length ? ' <span class="im" data-nb>inna masa' + (wsz || por ? ': ' + inna.map(fdk).join(', ') : '') + '</span>' : '';
     const op = W < 560 && t.nazwa === t.skrot && t.pl, ma = (s.tryb === 'por' ? '' : !wsz || t.dni.length < 2 ? masaT(s.T, s.d) : [masaT(s.T, t.dni[0]), masaT(s.T, ost(t.dni))].filter(Boolean).map((x, i, l) => i < l.length - 1 ? x.replace(' kg', '') : x).join(' → ')) + im;
     const kiedy = por ? (s.a.d === s.d ? fd(s.d, 1) : [s.a.d, s.d].map(fdk).join(' i ')) : wsz && t.dni.length > 1 ? fd(t.dni[0], t.dni[0].slice(0, 4) === ost(t.dni).slice(0, 4) ? 0 : 1) + ' – ' + fd(ost(t.dni), 1) : n > 1 ? '' : fd(s.d, 1);
     return '<div class="tyt"><h2 data-nb' + (op ? ' class="op"' : '') + '>' + esc(op ? t.pl : t.nazwa) + '</h2>' + (t.pl ? '<span class="pl" data-nb>' + esc(t.pl) + '</span>' : '') + '<span class="dm nw">' + (kiedy ? '<span data-nb>' + kiedy + '</span>' + (ma ? ' · ' : '') : '') + ma + '</span></div>' +
-      '<div class="pasek' + (czSz + dzSz + 20 > W ? ' dwa' : '') + '"><nav class="czesci" aria-label="Części testu">' + cz.map(c => '<a data-f="cz-' + c + '" href="' + adres(Object.assign({ w: 'test', T: s.T, cz: c, d: dz }, wybS({ T: s.T, d: dz }))) + '"' + akt(c === s.cz) + '>' + nazCz(c, t) + '</a>').join('') + '</nav>' + wyb + '</div>';
+      '<div class="pasek' + (cia ? ' cia' : '') + (czSz + dzSz + (cia ? 12 : 20) > W ? ' dwa' : '') + '"><nav class="czesci' + (W < 560 && cz.reduce((a, c) => a + szer(nazCz(c, t), 'cz') + 8, 0) > W - 2 ? ' ciasne' : '') + '" aria-label="Części testu">' + cz.map(c => '<a data-f="cz-' + c + '" href="' + adres(Object.assign({ w: 'test', T: s.T, cz: c, d: dz }, c === 'dzien' ? null : wybS({ T: s.T, d: dz }))) + '"' + akt(c === s.cz) + '>' + naz(c) + '</a>').join('') + '</nav>' + wyb + '</div>';
   }
 
   /* ---------- „Wybierz metrykę”: każda metryka VALD testu w czasie (Filip 25.12) ---------- */
@@ -1474,6 +1510,18 @@ const DANE = /*__DANE__*/null;
     (T[k].katalog || []).forEach(m => { const g = ost(gr); if (g && g.n === m.gr) g.m.push(m); else gr.push({ n: m.gr, m: [m] }); });
     return '<div class="kat"><input type="search" data-f="szukaj" placeholder="Szukaj metryki" aria-label="Szukaj metryki" autocomplete="off" spellcheck="false"><div style="max-height:' + Math.max(240, Math.min(520, oknoH() - (W < 560 ? 330 : 380))) + 'px">' + gr.map(g => '<section><h4>' + esc(g.n) + '</h4><div>' +
       g.m.map(m => '<button type="button" data-a="metryka" data-id="' + esc(m.id) + '" aria-pressed="' + (w.indexOf(m.id) >= 0) + '"><span>' + esc(m.id) + '</span><small>' + esc(m.id === 'RSI-modified' ? 'z czasu lotu' : m.j) + '</small></button>').join('') + '</div></section>').join('') + '<p hidden>Nie ma takiej metryki</p></div></div>';
+  }
+  const WYBIERZ_D = 'Wybierz dzień testowy';   // Filip 27.12: przycisk z listą dni; wybrany dzień otwiera się skok po skoku
+  function wynikD(k, d) {   // przy dacie wynik dnia: pierwsza metryka z kafla testu; przy RSI czas kontaktu i wysokość tego skoku
+    const t = T[k], ma = x => x && x.typ !== 'asym' && maW(x, d), r = (t.kafel || []).map(id => (t.wiersze || []).find(x => x.id === id)).find(ma) || (t.wiersze || []).find(ma); if (!r) return '';
+    const sr = srW(k, r), lp = r.typ === 'lp', n = r.j ? '' : esc(r.nazwa) + ' ', j = r.j ? NB + esc(r.j) : '';
+    return n + (lp ? ['L', 'P'].filter(g => jest((r[g] || {})[d])).map(g => '<span class="nw k' + g + '" data-noga="' + g + '">' + g + NB + num(r[g][d], r.dec, sr(g, d)) + '</span>').join(' · ') : num(r.v[d], r.dec, sr('v', d))) + j +
+      (!lp && r.skok ? tenSkok(r, sr, d).map(a => ' · <span class="nw">' + a.h + '</span>').join('') : '');
+  }
+  function listaD(k) {   // dni od najnowszego; w skokach dzień otwiera się w części „Dzień testowy”, w testach siły w „Próba po próbie” na tej samej stronie
+    if (!UI.kdz) return ''; const t = T[k], sila = silaT(t), wybr = sila ? dzienP(t) : UI.dz, sr = d => '<span data-nb>' + fd(d, 1) + '</span><small>' + wynikD(k, d) + '</small>';
+    return '<div class="kdz"><div style="max-height:' + Math.max(240, Math.min(520, oknoH() - (W < 560 ? 330 : 380))) + 'px">' + dniZP(t).reverse().map(d => sila ? '<button type="button" data-a="dzienS" data-d="' + d + '" data-f="kd' + d + '" aria-pressed="' + (d === wybr) + '">' + sr(d) + '</button>' :
+      '<a href="' + adres({ w: 'test', T: k, cz: 'dzien', d: d }) + '" data-f="kd' + d + '"' + akt(d === wybr, 'date') + '>' + sr(d) + '</a>').join('') + '</div></div>';
   }
   function szukajM(q) {   // każde wpisane słowo musi być w nazwie, w dowolnej kolejności
     const l = q.toLowerCase().split(/\s+/).filter(Boolean); let jest = 0;
@@ -1515,17 +1563,23 @@ const DANE = /*__DANE__*/null;
     return ['ms', 'cm'].map((j, i) => jest(q[i]) && { t: fmt(q[i], i) + ' ' + j, html: '<tspan' + atr(s(i), i) + '>' + fmt(q[i], i) + '</tspan> ' + j, h: num(q[i], i, s(i)) + NB + j }).filter(Boolean);
   }
   const skokW = (r, sr, d, ng) => { const l = tenSkok(r, sr, d, ng); return l.length ? '<small class="sk1">' + l.map(a => '<span class="nw">' + a.h + '</span>').join(' · ') + '</small>' : ''; };
-  function kartaW(r, s, sz, gl, podpis, ik) {   // jedna metryka: ostatni wynik, zmiana od poprzedniego testu (Filip 24.12), wynik w czasie; test z jednym dniem — sama liczba i słupki nóg; sz: szerokość w dwunastych
+  const rowno = (x, obok) => x || (obok && W >= 560 ? '<p class="reg bzw">' + NB + '</p>' : '');   // dopisek pod jedną kartą: wykresy w rzędzie dalej równej wysokości
+  function bezWyniku(t, r) {   // testy siły: dni, z których jest tylko Peak Force, bo wszystkie mocne próby miały zły start
+    const g = {}, nogi = r.typ === 'lp' ? ['L', 'P'] : ['']; if (!silaT(t) || !bezF({ pf: 1 }, r.id)) return '';
+    t.dni.forEach(d => { const br = nogi.map(n => [n, naj(t, d, n)]).filter(q => q[1] && q[1].pf && !jest(((q[0] ? r[q[0]] : r.v) || {})[d])); if (br.length) (g[br[0][1].pf] = g[br[0][1].pf] || []).push(fdk(d) + (maW(r, d) ? br[0][0] === 'L' ? ' lewa' : ' prawa' : '')); });
+    return Object.keys(g).map(x => '<p class="reg bzw">' + g[x].join(', ') + ' bez wyniku: ' + esc(x) + '</p>').join('');
+  }
+  function kartaW(r, s, sz, gl, podpis, ik) {   // jedna metryka: ostatni wynik, zmiana od poprzedniego testu (Filip 24.12), wynik w czasie; na stronie testu z jednym dniem — sama liczba i słupki nóg; sz: szerokość w dwunastych
     const t = T[s.T], sr = srW(s.T, r), lp = r.typ === 'lp', dw = t.dni.filter(x => maW(r, x)), d = ost(dw) || ost(t.dni), st = strefaZ(r, d), sD = (t.wiersze || []).find(x => x.skrzynia), poz = sz === 12 && W >= 560; let w, wy = '';
     const naz = '<div class="naz"><h3 data-nb>' + esc(r.nazwa) + '</h3>' + (podpis ? '<span class="reg">' + podpis + '</span>' : regula(r, { d: d }, sr, lp)) + '</div>';
     if (lp) w = '<header class="hw lp">' + naz + '<div class="as1"' + wStrefie(r, (r.as || {})[d], sr('as', d)) + '>' + asy((r.as || {})[d], sr('as', d)) + '</div></header><div class="lp2">' + ['L', 'P'].map(n => { const nn = r.n && r.n[n]; return '<div><span class="k' + n + '" data-noga="' + n + '"><i>' + n + '</i>' + num((r[n] || {})[d], r.dec, sr(n, d)) + '</span>' + (nn && jest(nn[d]) ? '<small>' + num(nn[d], 0, sr('n', n, d)) + ' N</small>' : '') + skokW(r, sr, d, n) + (jest((r['zm' + n] || {})[d]) ? '<span class="zm">' + zmiana(r['zm' + n][d], sr('zm' + n, d), r.kier, 'c') + odD(popD(t, r, d, n)) + '</span>' : '') + '</div>'; }).join('') + '</div>';
     else w = '<header class="hw">' + naz + '<div class="war">' + num((r.v || {})[d], r.dec, sr('v', d)) + (r.j ? '<span>' + esc(r.j) + '</span>' : '') + (r.n && jest(r.n[d]) ? '<small>' + num(r.n[d], 0, sr('n', d)) + ' ' + (r.jn || 'N') + '</small>' : '') + skokW(r, sr, d) + odPop(t, r, d, sr, 'zm') + '</div></header>';
     if (silaT(t) && s.cz === 'wyniki' && !r.kat && maW(r, d)) wy = wykres(Object.assign({ kl: 'tr', fn: slupy3d, H: W < 560 ? 190 : 214, dni: dw, src: (x, n) => sr(n || 'v', x), dec: r.dec, progi: progiS(r), n: r.n, srN: (x, n) => n ? sr('n', n, x) : sr('n', x), sel: dw.length > 1 ? dzienP(t) : null, klik: (x, o) => otworzDzien(dw[najblizszy(o.xs, x)]) },
       lp ? { L: r.L || {}, P: r.P || {}, as: { v: r.as || {}, src: x => sr('as', x) } } : { v: x => wart(r, x), zm: { v: r.zm, src: x => sr('zm', x), kier: r.kier } }));
-    else if (dw.length > 1) wy = wykres({ kl: 'tr', fn: trend, H: r.id === 'mc' ? 122 : W < 560 ? 148 + 8 * Math.max(0, Math.min(11, dw.length - 8)) : gl || poz ? 196 : 166, dni: dw, serie: serieW(r, sr), dec: r.dec, cel: r.cel, celJ: celJ(r), przy: !lp && r.skok && (x => tenSkok(r, sr, x)), skr: sD && { v: sD.skrzynia, src: (x, i) => srW(s.T, sD)('skrzynia', x, i) }, zm: lp ? null : { v: r.zm, src: x => sr('zm', x), kier: r.kier }, as: lp ? { v: r.as, src: x => sr('as', x) } : null, klik: (x, o) => idz(adresD(s.T, dw[najblizszy(o.xs, x)])) });
+    else if (dw.length > 1 || ik) wy = wykres({ kl: 'tr', fn: trend, H: r.id === 'mc' || dw.length < 2 ? 122 : W < 560 ? 148 + 8 * Math.max(0, Math.min(11, dw.length - 8)) : gl || poz ? 196 : 166, dni: dw, serie: serieW(r, sr), dec: r.dec, cel: r.cel, celJ: celJ(r), przy: !lp && r.skok && (x => tenSkok(r, sr, x)), skr: sD && { v: sD.skrzynia, src: (x, i) => srW(s.T, sD)('skrzynia', x, i) }, zm: lp ? null : { v: r.zm, src: x => sr('zm', x), kier: r.kier }, as: lp ? { v: r.as, src: x => sr('as', x) } : null, klik: (x, o) => idz(adresD(s.T, dw[najblizszy(o.xs, x)])) });
     else if (lp && jest((r.L || {})[d]) && jest((r.P || {})[d])) wy = wykres({ kl: 'tr', fn: slupkiNog, L: r.L[d], P: r.P[d], cel: r.cel, celJ: celJ(r) });
     const ps = r.strefy && STREFY[r.strefy] && jest((r.v || {})[d]) ? '<div class="psk">' + znakStrefy(st) + '</div>' : '';   // cała tabela stref stoi pod kartami
-    return '<section class="karta s' + sz + (gl ? ' gl' : '') + (poz && wy ? ' poz' + (silaT(t) ? ' sl' : '') : '') + '">' + w + ps + wy + (ik || '') + '</section>';
+    return '<section class="karta s' + sz + (gl ? ' gl' : '') + (poz && wy ? ' poz' + (silaT(t) ? ' sl' : '') : '') + '">' + w + ps + wy + rowno(bezWyniku(t, r), (t.wiersze || []).some(q => bezWyniku(t, q))) + (ik || '') + '</section>';
   }
   function rzedyK(u) { let sz = 0, rz = 0; return u.map(k => { if (sz + k > 12) { rz++; sz = 0; } sz += k; return rz; }); }
   const sia = (x, k) => x.length ? '<div class="siatka"' + (k && k < 12 ? ' style="--k:' + k + '"' : '') + '>' + x.join('') + '</div>' : '';
@@ -1567,10 +1621,10 @@ const DANE = /*__DANE__*/null;
   function strefyA(s, wier) {   // oglądany dzień: słupek od środka na pasmach stref; na szerokim ekranie dwie kolumny
     const t = T[s.T], S = skalaA(t, wier), g = wGrupach(wier), dwie = W >= 1000 && wier.length > 3;
     const karta = l => {   // l: [{n: nagłówek albo '', w: wiersze}]
-      const reg = [].concat.apply([], l.map(q => q.w)).map(r => r.regula || ''), jedna = reg.every(x => x === reg[0]);
-      return '<section class="karta asb"><div class="aw nag"><span class="reg" data-nb>' + (jedna ? esc(reg[0]) : '') + '</span><div><b class="kL" data-noga="L">L</b><b class="kP" data-noga="P">P</b></div></div>' + l.map(q => (q.n ? nagG(q.n) : '') + q.w.map(r => {
+      const reg = [].concat.apply([], l.map(q => q.w)).map(r => r.regula || ''), ile = x => reg.filter(y => y === x).length, wsp = reg.reduce((a, b) => ile(b) > ile(a) ? b : a);   // reguła większości wierszy raz w nagłówku, inna pod swoim
+      return '<section class="karta asb"><div class="aw nag"><span class="reg" data-nb>' + esc(wsp) + '</span><div><b class="kL" data-noga="L">L</b><b class="kP" data-noga="P">P</b></div></div>' + l.map(q => (q.n ? nagG(q.n) : '') + q.w.map(r => {
         const sr = srW(s.T, r), lp = r.typ === 'lp', v = wart(r, s.d), src = sr(lp ? 'as' : 'v', s.d);
-        return '<div class="aw"' + wStrefie(r, v, src) + '><span>' + (lp ? '<span data-nb>' + esc(r.nazwa) + '</span>' : nazA(r.nazwa)) + (jedna ? '' : '<small class="reg" data-nb>' + esc(r.regula) + '</small>') + (r.nota ? '<small class="reg" data-nb>' + esc(r.nota) + '</small>' : '') + '</span>' + wykres({ fn: torA, v: v, src: src, S: S, p: progi(r) }) + asy(v, src) + '</div>';
+        return '<div class="aw"' + wStrefie(r, v, src) + '><span>' + (lp ? '<span data-nb>' + esc(r.nazwa) + '</span>' : nazA(r.nazwa)) + ((r.regula || '') === wsp ? '' : '<small class="reg" data-nb>' + esc(r.regula) + '</small>') + (r.nota ? '<small class="reg" data-nb>' + esc(r.nota) + '</small>' : '') + '</span>' + wykres({ fn: torA, v: v, src: src, S: S, p: progi(r) }) + asy(v, src) + '</div>';
       }).join('')).join('') + '</section>';
     };
     if (g.length < 2) { const l = g[0].w, n = dwie ? Math.ceil(l.length / 2) : l.length; return dwie ? '<div class="dwie rown">' + karta([{ n: '', w: l.slice(0, n) }]) + karta([{ n: '', w: l.slice(n) }]) + '</div>' : karta([{ n: '', w: l }]); }
@@ -1589,19 +1643,20 @@ const DANE = /*__DANE__*/null;
     const st = w / (pr.length + od), a = Math.min(o.duzy ? 36 : 21, st * .37), b = a * .42, os = o.H - 17, y0 = os - b - 7, pi = pr.some(q => szer(fmt(v(q), o.k.dec), 'wb') + 2 > st) ? 'os' : 'wb', maN = o.n && pi === 'wb' && pr.every(q => jest(q.w[o.n]) && szer(fmt(q.w[o.n], 0), 'os') + 3 <= st) ? 13 : 0;
     const pc = o.progi || [], hM = y0 - b - 20 - maN, mx = Math.max.apply(null, pr.map(v).concat(pc.map(c => c.v))), pl = { W: w, z: [] }, yC = pc.map(c => Object.assign({ y: y0 - c.v / mx * hM }, c)), yL = yC.map(c => c.y), sl = [], src = (q, k) => srP(o.T, o.d, q)('w', k); let s = pole(0, 0, w, os), et = '', i = 0; o.xs = []; o.kol = pr;
     l.forEach((x, g) => x.forEach(q => {
-      const c = (i++ + g * od + .5) * st, ng = nogaZ(q), yg = y0 - v(q) / mx * hM, w1 = o.wynik(q), y = nadCel(yg - b - 5, maN + 10, yL), at = ' data-noga="' + ng + '"'; o.xs.push(c); sl.push({ x: c, a: a, v: zaok(v(q), o.k.dec) });
-      s += '<g class="s3' + (ng ? ' s3' + ng : '') + (w1 ? '' : ' st') + '" data-proba="' + q.id + '"' + (ng && at) + (q.liczona ? '' : ' opacity=".35"') + '>' + bryla(c, a, b, yg, y0) + '</g>';
-      et += tekst(pl, c, y - maN, fmt(v(q), o.k.dec), pi === 'wb' && !w1 ? 'w' : pi, { ods: 0, wymus: true, kl: 'halo' + (!q.liczona ? ' bl' : ng ? ' k' + ng : ''), at: atr(src(q, o.k.k), o.k.dec, q.liczona ? at : '') }) + (maN ? tekst(pl, c, y, fmt(q.w[o.n], 0), 'os', { ods: 0, wymus: true, kl: 'halo', at: atr(src(q, o.n), 0, q.liczona ? at : '') }) : '') + '<g data-nb>' + tekst(pl, c, o.H - 4, String(q.nr), 'os', { wymus: true }) + '</g>';
+      const c = (i++ + g * od + .5) * st, ng = nogaZ(q), lb = q.liczona && !bezF(q, o.k.k), yg = y0 - v(q) / mx * hM, w1 = o.wynik(q), y = nadCel(yg - b - 5, maN + 10, yL), at = ' data-noga="' + ng + '"'; o.xs.push(c); sl.push({ x: c, a: a, v: zaok(v(q), o.k.dec) });
+      s += '<g class="s3' + (ng ? ' s3' + ng : '') + (w1 ? '' : ' st') + '" data-proba="' + q.id + '"' + (ng && at) + (lb ? '' : ' opacity=".35"') + '>' + bryla(c, a, b, yg, y0) + '</g>';
+      et += tekst(pl, c, y - maN, fmt(v(q), o.k.dec), pi === 'wb' && !w1 ? 'w' : pi, { ods: 0, wymus: true, kl: 'halo' + (!lb ? ' bl' : ng ? ' k' + ng : ''), at: atr(src(q, o.k.k), o.k.dec, lb ? at : '') }) + (maN ? tekst(pl, c, y, fmt(q.w[o.n], 0), 'os', { ods: 0, wymus: true, kl: 'halo', at: atr(src(q, o.n), 0, lb ? at : '') }) : '') + '<g data-nb>' + tekst(pl, c, o.H - 4, String(q.nr), 'os', { wymus: true }) + '</g>';
     }));
     return svg(w, o.H, s + linieC(yC, 0, w, sl, b) + et);
   }
   function probaPoProbie(s) {   // próby wybranego dnia, lewa i prawa obok siebie, w tych samych kolumnach co słupki w czasie (Filip 26.12); klik w słupek otwiera krzywą tej próby
     const t = T[s.T], dn = t.dni.filter(d => proby(t, d).length), d = dzienP(t); if (!d) return '';
-    const pr = proby(t, d), wszK = t.kolumny || [], bw = wszK.find(k => /^pf(bw|kg)$/.test(k.k)), kol = wszK.filter(k => !(bw && k.k === 'pfn') && pr.some(q => jest((q.w || {})[k.k]))).slice(0, 3).map(k => pr.some(q => jest(q.w['x' + k.k])) ? { k: 'x' + k.k, id: k.k, nazwa: k.nazwa, j: bw.j, dec: bw.dec, n: k.k } : k === bw ? Object.assign({ id: k.k, n: 'pfn' }, k) : Object.assign({ id: k.k }, k)), u = uklad(kol.length);   // jak na kartach wyżej: × masy ciała, pod spodem N
+    const pr = proby(t, d), wszK = t.kolumny || [], bw = wszK.find(k => /^pf(bw|kg)$/.test(k.k)), kol = wszK.filter(k => !(bw && k.k === 'pfn') && !(t.wiersze || []).some(r => r.id === k.k && r.tylko) && pr.some(q => jest((q.w || {})[k.k]))).slice(0, 3).map(k => pr.some(q => jest(q.w['x' + k.k])) ? { k: 'x' + k.k, id: k.k, nazwa: k.nazwa, j: bw.j, dec: bw.dec, n: k.k } : k === bw ? Object.assign({ id: k.k, n: 'pfn' }, k) : Object.assign({ id: k.k }, k)), u = uklad(kol.length);   // jak na kartach wyżej: × masy ciała, pod spodem N
+    const zlyStart = k => { const g = {}; pr.filter(q => bezF(q, k) && !/^poniżej/.test(q.pf)).forEach(q => (g[q.pf] = g[q.pf] || []).push(q.nr)); return Object.keys(g).map(x => g[x].join(', ') + ': ' + esc(x)).join(' · '); };
     const karta = (k, i) => {
-      const r = (t.wiersze || []).find(x => x.id === k.id) || (k.k === 'pfn' && (t.wiersze || []).find(x => /^pf/.test(x.id))) || {}, pc = r.dec === k.dec ? progiS(r) : [], ws = ng => (ng ? [r[ng], (r.n || {})[ng]] : [r.v, r.n]).map(x => (x || {})[d]);
+      const zs = zlyStart(k.k), r = (t.wiersze || []).find(x => x.id === k.id) || (k.k === 'pfn' && (t.wiersze || []).find(x => /^pf/.test(x.id))) || {}, pc = r.dec === k.dec ? progiS(r) : [], ws = ng => (ng ? [r[ng], (r.n || {})[ng]] : [r.v, r.n]).map(x => (x || {})[d]);
       return '<section class="karta prb s' + u[i] + '"><header><h3 data-nb>' + esc(k.nazwa) + '<small class="dim">, ' + esc(k.j) + pc.map(c => ' · <b class="nw cel"' + kolP(c, 'color') + '>' + esc(c.t) + '</b>').join('') + '</small></h3></header>' + wykres({ kl: 'tr', fn: slupkiProb, H: W < 560 ? 160 : 172, pr: pr, k: k, n: k.n, T: s.T, d: d, progi: pc, wynik: q => q.liczona && ws(nogaZ(q)).indexOf(q.w[k.k]) >= 0,
-        klik: (x, q) => { const p = q.kol[najblizszy(q.xs, x)], c = Object.assign({ w: 'test', T: s.T, cz: 'skoki', d: d }, wybS({ T: s.T, d: d })); c['nr' + nogaZ(p)] = p.nr; idz(adres(c)); } }) + '</section>';
+        klik: (x, q) => { const p = q.kol[najblizszy(q.xs, x)], c = Object.assign({ w: 'test', T: s.T, cz: 'skoki', d: d }, wybS({ T: s.T, d: d })); c['nr' + nogaZ(p)] = p.nr; idz(adres(c)); } }) + rowno(zs && '<p class="reg bzw">' + zs + '</p>', kol.some(q => zlyStart(q.k))) + '</section>';
     };
     const sz = dn.reduce((a, x) => a + Math.max(44, szer(fdk(x).replace(/\d/g, '0'), 'dz') + 20) + 1, 0), wyb = dn.length < 2 ? '' : sz <= W - 190 ? '<div class="dni" role="group" aria-label="Dzień testu">' + dn.map(x => '<button type="button" data-a="dzienP" data-f="dp' + x + '" data-d="' + x + '" aria-pressed="' + (x === d) + '"><span data-nb>' + fdk(x) + '</span></button>').join('') + '</div>' :
       '<div class="krok" data-nb><select data-a="dzienP" data-f="dzienP" aria-label="Dzień testu">' + dn.slice().reverse().map(x => '<option value="' + x + '"' + (x === d ? ' selected' : '') + '>' + fd(x, 1) + '</option>').join('') + '</select></div>';
@@ -1609,17 +1664,17 @@ const DANE = /*__DANE__*/null;
   }
 
   /* ---------- skoki ---------- */
-  const GWIAZDKA = '<svg viewBox="0 0 12 12" aria-label="skok dnia"><path d="M6 .6l1.65 3.45 3.75.5-2.75 2.6.7 3.75L6 9.05 2.65 10.9l.7-3.75L.6 4.55l3.75-.5z"/></svg>';
+  const GW_D = 'M6 .6l1.65 3.45 3.75.5-2.75 2.6.7 3.75L6 9.05 2.65 10.9l.7-3.75L.6 4.55l3.75-.5z', GWIAZDKA = '<svg viewBox="0 0 12 12" aria-label="skok dnia"><path d="' + GW_D + '"/></svg>';
   const k0 = t => (t.kolumny || [])[0] || { k: '', dec: 0 };
   const kR = t => (t.kolumny || []).find(k => k.k === 'rsimod');   // CMJ i SL CMJ: skok dnia ma najwyższy RSI-mod (Filip 2026-12-23), reszta — najwyższy wynik
   const srP = (k, d, q) => (...p) => sc('testy', k, 'proby', d, q.id, ...p);
   function znacznik(s, t, q, o) {   // „2 · 47,6”; o: {h: trasa} albo przełącznik w „Nałóż”: {akt: narysowany, brak: bez krzywej}
     const k = k0(t), ng = nogaZ(q), kl = 'zn' + (o.akt ? ' akt' : '') + (q.liczona ? '' : ' nl'), n = ng ? ' data-noga="' + ng + '"' : '';
-    const tr = '<span data-nb>' + nrE(t, s.d, q) + '</span>' + num((q.w || {})[k.k], k.dec, srP(s.T, s.d, q)('w', k.k)) + ((q.w || {}).dip > STREFY.dip ? '<small>dip</small>' : '') + (kR(t) ? '<small>' + num((q.w || {}).rsimod, kR(t).dec, srP(s.T, s.d, q)('w', 'rsimod')) + '</small>' : '') + (jestNaj(t, s.d, q) ? GWIAZDKA : '');
+    const tr = '<span data-nb>' + nrE(t, s.d, q) + '</span>' + num((q.w || {})[k.k], k.dec, srP(s.T, s.d, q)('w', k.k)) + ((q.w || {}).dip > STREFY.dip ? '<small>dip</small>' : '') + (kR(t) ? '<small>' + num((q.w || {}).rsimod, kR(t).dec, srP(s.T, s.d, q)('w', 'rsimod')) + '</small>' : '') + (silaT(t) && W >= 560 ? '<small>N</small>' : '') + (jestNaj(t, s.d, q) ? GWIAZDKA : '');
     return o.h ? '<a class="' + kl + '"' + n + ' href="' + o.h + '"' + akt(o.akt, 'true') + '>' + tr + '</a>' : '<button class="' + kl + '"' + n + ' data-a="nal" data-f="n' + q.nr + '" data-nr="' + q.nr + '" aria-pressed="' + !!o.akt + '"' + (o.brak ? ' disabled' : '') + '>' + tr + '</button>';
   }
   function znaki(s, t, pr, op) {
-    if (t.rodzina !== 'skok_lp') return '<div class="znaki">' + pr.map(q => znacznik(s, t, q, op(q))).join('') + '</div>';
+    if (!lpT(t)) return '<div class="znaki">' + pr.map(q => znacznik(s, t, q, op(q))).join('') + '</div>';
     return '<div class="nogi">' + [['L', 'Lewa'], ['P', 'Prawa']].filter(n => pr.some(q => nogaZ(q) === n[0])).map(n => '<div><i class="k' + n[0] + '" data-noga="' + n[0] + '">' + (W < 560 ? n[0] : n[1]) + '</i><div class="znaki">' + pr.filter(q => nogaZ(q) === n[0]).map(q => znacznik(s, t, q, op(q))).join('') + '</div></div>').join('') + '</div>';
   }
   function przelacznik(q) {   // decyzja trenera: próba wchodzi do wyników albo nie
@@ -1635,14 +1690,15 @@ const DANE = /*__DANE__*/null;
   const oknoH = () => { try { return window.parent.innerHeight; } catch (e) { return innerHeight; } };
   const podO = e => { let y = e.getBoundingClientRect().bottom + scrollY; try { const m = strona(); y += window.frameElement.getBoundingClientRect().top + (m ? m.scrollTop : 0); } catch (x) {} return oknoH() - y - 14; };   // ile okna zostaje pod elementem, gdy strona jest na samej górze
   const wysW = () => W < 560 ? 262 : Math.max(320, W < 1000 ? Math.min(400, oknoH() - 492) : Math.min(440, oknoH() - 476));   // tyle, żeby oś czasu była widać bez przewijania
-  function tytulSkoku(s, t, q, lista, noga) {   // ‹ › Skok 2
+  function tytulSkoku(s, t, q, lista, noga, sam) {   // ‹ › Skok 2; sam: jedyna noga na ekranie — klawisze ← → są jej
     const i = lista.indexOf(q), z = e => { if (!e) return ''; const x = Object.assign({}, s); if (noga) x['nr' + noga] = e.nr; else x.nr = e.nr; return adres(x); };
-    const naz = W < 560 && skokT(t) ? noga || '' : (noga ? (noga === 'L' ? 'Lewa' : 'Prawa') : esc(t.proba_nazwa)) + ' ' + nrE(t, s.d, q);   // na telefonie numer jest w znaczniku tuż nad wykresem
-    return '<div class="wt"' + (noga ? ' data-leg="' + noga + '"' : '') + (!noga || UI.noga === noga || !proby(t, s.d).some(x => nogaZ(x) === UI.noga) ? ' data-klaw' : '') + '>' + strzalka(z(lista[i - 1]), 0, 's-' + (noga || ''), 'poprzedni skok') + strzalka(z(lista[i + 1]), 1, 's+' + (noga || ''), 'następny skok') +
+    const naz = W < 560 && s.cz !== 'dzien' && (skokT(t) || isoK(t, s.d)) ? noga || '' : (noga ? (noga === 'L' ? 'Lewa' : 'Prawa') : esc(t.proba_nazwa)) + ' ' + nrE(t, s.d, q);   // na telefonie numer jest w znaczniku tuż nad wykresem
+    return '<div class="wt"' + (noga ? ' data-leg="' + noga + '"' : '') + (!noga || sam || UI.noga === noga || !proby(t, s.d).some(x => nogaZ(x) === UI.noga) ? ' data-klaw' : '') + '>' + strzalka(z(lista[i - 1]), 0, 's-' + (noga || ''), 'poprzedni skok') + strzalka(z(lista[i + 1]), 1, 's+' + (noga || ''), 'następny skok') +
       (naz ? '<h3' + (noga ? ' class="k' + noga + '" data-noga="' + noga + '"' : '') + '><span data-nb>' + naz + '</span></h3>' : '') + uwaga(krz(q)) + '</div>';
   }
   const osDnia = (pr, w, odb) => zakres(pr.filter(e => krz(e) && (e.liczona || w.indexOf(e) >= 0)).map(seO), false, odb);   // wspólna oś skoków jednego dnia
-  const szczytyK = q => ['Contact', 'Landing'].reduce((l, f) => { const v = (krz(q).lp || {})[f]; return v ? l.concat(['L', 'P'].map((n, i) => [v[i], sc('krzywe', q.k, 'lp', f, i), n, f])) : l; }, []);
+  // szczyt lądowania, który VALD znalazł już po końcu wykresu (pole „pozniej”): bez podpisu, bo narysowana linia do niego nie dochodzi
+  const szczytyK = q => ['Contact', 'Landing'].reduce((l, f) => { const v = (krz(q).lp || {})[f], pz = f === 'Landing' && krz(q).pozniej || {}; return v ? l.concat(['L', 'P'].map((n, i) => [v[i], sc('krzywe', q.k, 'lp', f, i), n, f]).filter(x => pz[x[2]] == null)) : l; }, []);
   function rysSkoku(s, pr, q, o) {
     const c = krz(q); if (!c || !c.L) return '';
     const pc = {}; Object.keys(c.pct || {}).forEach(f => { pc[f] = [c.pct[f], sc('krzywe', q.k, 'pct', f)]; });
@@ -1659,24 +1715,24 @@ const DANE = /*__DANE__*/null;
     const naz = lp ? n.map((q, i) => q ? '<span class="k' + 'LP'[i] + '" data-noga="' + 'LP'[i] + '" data-nb>' + ['Lewa ', 'Prawa '][i] + nrE(t, s.d, q) + '</span>' : '').join(' ') : '<span data-nb>' + esc(t.proba_nazwa) + ' ' + n[0].nr + '</span> <small>' + num((n[0].w || {})[k.k], k.dec, srP(s.T, s.d, n[0])('w', k.k)) + ' ' + esc(k.j) + (kR(t) ? ' · RSI-mod ' + num((n[0].w || {}).rsimod, kR(t).dec, srP(s.T, s.d, n[0])('w', 'rsimod')) : '') + '</small>';
     return '<a class="karta kdn" href="' + adres({ w: 'test', T: s.T, cz: 'skoki', d: s.d }) + '"><h3>' + naz + '</h3>' + wy + '</a>';
   }
-  function jedenSkok(s, t, pr) {
+  function jedenSkok(s, t, pr, dz) {   // dz: w „Dzień testowy” — niższa krzywa (nad nią stoją słupki), bez przełącznika „licz”
     const q = pr.find(e => e.nr === s.nr) || pr[0], p = srP(s.T, s.d, q), kol = l => l.map(k => (t.kolumny || []).find(x => x.k === k)).filter(Boolean), st = kol(STRAT).filter(k => jest((q.w || {})[k.k]));
-    const wa = (t.wiersze || []).filter(r => r.typ === 'asym'), as = wa.filter(r => jest((q.a || {})[r.nazwa])), S = skalaA(t, wa), wy = rysSkoku(s, pr, q, { kl: 'sily', odb: UI.odb, ruch: odczyt }), de = '<div class="dec">' + powodP(q) + przelacznik(q) + '</div>';
+    const wa = (t.wiersze || []).filter(r => r.typ === 'asym'), as = wa.filter(r => jest((q.a || {})[r.nazwa])), S = skalaA(t, wa), wy = rysSkoku(s, pr, q, Object.assign({ kl: 'sily', odb: UI.odb, ruch: odczyt }, dz)), de = dz ? powodP(q) && '<div class="dec">' + powodP(q) + '</div>' : '<div class="dec">' + powodP(q) + przelacznik(q) + '</div>';
     const wyn = '<section class="karta wn' + (q.liczona ? '' : ' nl') + '"><div class="dwa"><div>' + nagG('Performance', W < 560 || !wy ? de : '') +
       '<div class="gw">' + kol(PERF).map(k => '<div><span class="reg" data-nb>' + esc(k.nazwa) + '</span><div class="war">' + num((q.w || {})[k.k], k.dec, p('w', k.k)) + '<span>' + esc(k.j) + '</span></div></div>').join('') + '</div>' +
       (st.length ? nagG('Strategy') + st.map(k => '<div class="lw"><span data-nb>' + esc(k.nazwa) + '</span><div>' + num(q.w[k.k], k.dec, p('w', k.k)) + (k.j ? '<small>' + esc(k.j) + '</small>' : '') + '</div></div>').join('') : '') + '</div>' +
       (as.length ? '<div>' + nagG('Asymmetry') + as.map(r => { const v = q.a[r.nazwa], src = p('a', r.nazwa); return '<div class="la"' + wStrefie(r, v, src) + '>' + nazA(r.nazwa) + wykres({ fn: torMini, v: v, src: src, S: S, p: progi(r) }) + asy(v, src) + '</div>'; }).join('') + '</div>' : '') + '</div></section>';
     return '<div class="uklad' + (wy ? '' : ' pod') + '"><section class="karta"><div class="wg">' + tytulSkoku(s, t, q, pr) + (W < 560 || !wy ? '' : de) + (wy ? doOdbicia() : BRAK) + '</div>' + wy + '</section>' + wyn + '</div>';
   }
-  function paraSkokow(s, t, pr) {   // SL CMJ: wybrana lewa i prawa od wspólnego startu
+  function paraSkokow(s, t, pr, dz) {   // SL CMJ: wybrana lewa i prawa od wspólnego startu; dz jak w jedenSkok
     const L = pr.find(q => nogaZ(q) === 'L' && q.nr === s.nrL), P = pr.find(q => nogaZ(q) === 'P' && q.nr === s.nrP), o = [['L', L], ['P', P]].filter(q => q[1]), kol = l => l.map(k => (t.kolumny || []).find(x => x.k === k)).filter(Boolean);
-    const kl = L && P ? L.id + '|' + P.id : '', pa = kl && ((t.pary || {})[s.d] || {})[kl], sr = f => sc('testy', s.T, 'pary', s.d, kl, f), wy = rysPary(s, pr, L, P, { kl: 'sily', odb: UI.odb, ruch: odczyt });
+    const kl = L && P ? L.id + '|' + P.id : '', pa = kl && ((t.pary || {})[s.d] || {})[kl], sr = f => sc('testy', s.T, 'pary', s.d, kl, f), wy = rysPary(s, pr, L, P, Object.assign({ kl: 'sily', odb: UI.odb, ruch: odczyt }, dz));
     const wier = (k, gl) => '<div class="lr' + (gl ? ' gl' : '') + '"' + (pa ? wStrefie({ typ: 'asym', nazwa: k.nazwa }, pa[k.k], sr(k.k)) : '') + '><span>' + (k.z ? nazA(k.nazwa) : '<span data-nb>' + esc(k.nazwa) + '</span>') + ' <small>' + esc(k.j) + (k.nota ? ', ' + esc(k.nota) : '') + '</small></span>' +
       [L, P].map(q => q ? num(kolV(q, k), k.dec, srP(s.T, s.d, q)(k.z || 'w', k.k)) : '<b>—</b>').join('') + (pa ? asy(pa[k.k], sr(k.k)) : '<span></span>') + '</div>';
     const wyn = '<section class="karta wn"><div class="lr nag"><h4>Performance</h4>' + [['L', L, 'lewa'], ['P', P, 'prawa']].map(q => '<div class="k' + q[0] + '" data-noga="' + q[0] + '">' + q[2] + (q[1] ? '<small data-nb>skok ' + nrE(t, s.d, q[1]) + '</small>' : '') + '</div>').join('') + '<span></span></div>' + kol(PERF).map(k => wier(k, true)).join('') +
       nagG('Strategy') + kol(STRAT).map(k => wier(k)).join('') + (o.some(q => q[1].f) ? nagG('Asymmetry') + (t.sily || []).map(f => wier(Object.assign({ z: 'f' }, f))).join('') : '') +
-      '<div class="lr dec' + (o.some(q => powodT(q[1])) ? ' rz' : '') + '"><span></span>' + [['L', L], ['P', P]].map(q => q[1] ? '<div><i class="k' + q[0] + '" data-noga="' + q[0] + '">' + q[0] + '</i>' + powodP(q[1]) + przelacznik(q[1]) + '</div>' : '<span></span>').join('') + '<span></span></div></section>';
-    return '<div class="uklad par' + (wy ? '' : ' pod') + '"><section class="karta"><div class="wg">' + o.map(q => tytulSkoku(s, t, q[1], pr.filter(e => nogaZ(e) === q[0]), q[0])).join('') + (wy ? doOdbicia() : BRAK) + '</div>' + wy + '</section>' + wyn + '</div>';
+      (dz && !o.some(q => powodT(q[1])) ? '' : '<div class="lr dec' + (o.some(q => powodT(q[1])) ? ' rz' : '') + '"><span></span>' + [['L', L], ['P', P]].map(q => q[1] && !(dz && !powodT(q[1])) ? '<div><i class="k' + q[0] + '" data-noga="' + q[0] + '">' + q[0] + '</i>' + powodP(q[1]) + (dz ? '' : przelacznik(q[1])) + '</div>' : '<span></span>').join('') + '<span></span></div>') + '</section>';
+    return '<div class="uklad par' + (wy ? '' : ' pod') + '"><section class="karta"><div class="wg">' + o.map(q => tytulSkoku(s, t, q[1], pr.filter(e => nogaZ(e) === q[0]), q[0], o.length < 2)).join('') + (wy ? doOdbicia() : BRAK) + '</div>' + wy + '</section>' + wyn + '</div>';
   }
   function kolejW(t, d, l) {   // od najlepszego: skok dnia, potem liczone, potem lepsze
     const k = (kR(t) || k0(t)).k, w = q => (q.w || {})[k] || 0;
@@ -1771,19 +1827,59 @@ const DANE = /*__DANE__*/null;
     return l.length < 2 ? '' : segment(l.map(q => ({ n: q.n, a: s.tryb === q.t, h: adres(q.t === 'skok' ? Object.assign({ w: 'test', T: s.T, cz: 'skoki', d: s.d }, wybS(s)) : Object.assign({}, s, { tryb: q.t, uklad: 'obok', a: s.tryb === 'por' ? s.a : null })) })), 'cala');
   }
   function skoki(s) {
-    const t = T[s.T], pr = proby(t, s.d); if (!skokT(t)) return serie(s, t, pr);
+    const t = T[s.T], pr = proby(t, s.d), iso = isoK(t, s.d); if (!skokT(t) && !iso) return serie(s, t, pr);
     if (s.tryb === 'dni') return dniSkoki(s, t);
     if (s.tryb === 'por') return porSkoki(s, t);
-    const lp = t.rodzina === 'skok_lp', u = s.tryb === 'naloz' ? stanNal(s, t, pr) : null;
-    const op = u ? q => ({ akt: !!krz(q) && !!u[q.nr], brak: !krz(q) }) : q => { const x = Object.assign({}, s); if (lp) x['nr' + nogaZ(q)] = q.nr; else x.nr = q.nr; return { h: adres(x), akt: lp ? s['nr' + nogaZ(q)] === q.nr : s.nr === q.nr }; };
-    return '<div class="sg">' + trybyS(s, t, pr) + znaki(s, t, pr, op) + '</div>' + (u ? nalozSkoki(s, t, pr) : lp ? paraSkokow(s, t, pr) : jedenSkok(s, t, pr) + (t === T.DJ ? serie(s, t, pr) : ''));
+    const lp = lpT(t), u = s.tryb === 'naloz' ? stanNal(s, t, pr) : null;
+    const op = u ? q => ({ akt: !!krz(q) && !!u[q.nr], brak: !krz(q) }) : q => { if (iso && !krz(q)) return { brak: true }; const x = Object.assign({}, s); if (lp) x['nr' + nogaZ(q)] = q.nr; else x.nr = q.nr; return { h: adres(x), akt: lp ? s['nr' + nogaZ(q)] === q.nr : s.nr === q.nr }; };
+    return '<div class="sg">' + (iso ? '' : trybyS(s, t, pr)) + znaki(s, t, pr, op) + '</div>' + (iso ? serie(s, t, pr) : u ? nalozSkoki(s, t, pr) : lp ? paraSkokow(s, t, pr) : jedenSkok(s, t, pr) + (t === T.DJ ? serie(s, t, pr) : ''));
+  }
+
+  /* ---------- „Dzień testowy”: słupki skok po skoku; po kliknięciu skoku jego krzywa i liczby; na dole tabela dnia (Filip 27.12: najpierw wykresy, dane skoku dopiero po kliknięciu) ---------- */
+  const PERF_D = ['rsi', 'rsi5', 'jh', 'rsimod'], STRAT_D = STRAT.concat('n');   // Hop Test: przy najlepszym RSI średnia z 5 najlepszych i liczba skoków w serii
+  const wybD = t => skokT(t);   // skok z krzywą da się kliknąć; seria Hop Testu ma wszystko w tabeli
+  const jestWD = s => s.nr != null || s.nrL != null || s.nrP != null;
+  const kolSD = t => (/^skok/.test(t.rodzina || '') ? ['jh', 'rsimod', 'dip'] : t.rodzina === 'hop_lp' ? ['rsi5', 'rsi', 'ctk', 'jh'] : ['rsi', 'rsi5', 'ctk', 'jh']).map(k => (t.kolumny || []).find(x => x.k === k)).filter(Boolean);   // słupki: wynik skoku; przy RSI zawsze czas kontaktu i wysokość (Filip 26.12); w SJ dip, bo od niego zależy skok dnia
+  const poNogach = pr => [].concat.apply([], ['L', 'P', ''].map(n => pr.filter(q => nogaZ(q) === n)));
+  function adresSD(s, t, q) {   // klik w skok wybiera go, drugi klik zamyka; jednonóż: lewy i prawy osobno
+    const x = Object.assign({}, s), k = 'nr' + (lpT(t) ? nogaZ(q) : ''); x[k] = s[k] === q.nr ? null : q.nr; return adres(x);
+  }
+  function slupkiDnia(w, o) {   // skoki dnia po kolei, jednonóż: lewa, potem prawa; skok dnia pełnym kolorem i z gwiazdką, kliknięty na podświetlonym polu; gdy liczby się nie mieszczą, zostają przy skoku dnia i klikniętym
+    const t = T[o.T], v = q => (q.w || {})[o.k.k], l = ['L', 'P', ''].map(n => o.pr.filter(q => nogaZ(q) === n)).filter(x => x.length), pr = [].concat.apply([], l), od = l.length > 1 ? .7 : 0; if (!pr.length) return '';
+    const st = w / (pr.length + od), a = Math.min(o.duzy ? 36 : 21, st * .37), b = a * .42, os = o.H - 17, y0 = os - b - 7, hM = y0 - b - 22, mx = Math.max.apply(null, pr.map(q => v(q) || 0)) || 1, pl = { W: w, z: [] };
+    const kk = o.duzy || !o.kols ? [o.k] : o.kols, mie = p => kk.every(k => pr.every(q => !jest((q.w || {})[k.k]) || szer(fmt(q.w[k.k], k.dec), p) + 3 <= st)), pi = mie('wb') ? 'wb' : mie('os') ? 'os' : '';   // pismo liczb nad słupkami, to samo we wszystkich kartach dnia; '' — w którejś się nie mieszczą
+    let s = pole(0, 0, w, os), et = '', i = 0; o.xs = []; o.kol = pr; const nap = [];   // liczby nad słupkami: gdy nie mieszczą się wszystkie, zostają przy skoku klikniętym, najwyższym i skoku dnia — w tej kolejności
+    const gora = kR(t) && o.k.k === 'jh' ? l.map(x => x.filter(q => q.liczona && jest(v(q))).sort((a, b) => v(b) - v(a))[0]) : [];   // wysokość dnia to najwyższy skok, a gwiazdkę ma skok z najwyższym RSI-mod: bywa, że to dwa różne
+    l.forEach((x, g) => x.forEach(q => {
+      const c = (i++ + g * od + .5) * st, ng = nogaZ(q), n1 = jestNaj(t, o.d, q), wb = o.wyb(q), at = ng ? ' data-noga="' + ng + '"' : '', nr = String(nrE(t, o.d, q)), gw = n1 && szer(nr, 'os') + 13 <= st; o.xs.push(c);
+      if (wb) s += '<rect class="wybr" data-wyb="' + q.id + '" x="' + f1(c - st / 2 + 1.5) + '" y="1.5" width="' + f1(Math.max(1, st - 3)) + '" height="' + f1(os - 3) + '" rx="6"/>';
+      if (jest(v(q))) {
+        const yg = y0 - Math.max(0, v(q)) / mx * hM;
+        s += '<g class="s3' + (ng ? ' s3' + ng : '') + (n1 ? '' : ' st') + '" data-proba="' + q.id + '"' + at + (q.liczona ? '' : ' opacity=".35"') + '>' + bryla(c, a, b, yg, y0) + '</g>';
+        if (pi || n1 || wb || gora.indexOf(q) >= 0) nap.push([wb ? 0 : gora.indexOf(q) >= 0 ? 1 : 2, () => tekst(pl, c, yg - b - 5, fmt(v(q), o.k.dec), pi === 'wb' && !n1 ? 'w' : pi || 'os', { ods: 0, wymus: !!pi, kl: 'halo' + (!q.liczona ? ' bl' : ng ? ' k' + ng : ''), at: atr(srP(o.T, o.d, q)('w', o.k.k), o.k.dec, q.liczona ? at : '') })]);
+      }
+      et += '<g data-nb' + (wb ? ' class="nrw"' : '') + '>' + tekst(pl, c - (gw ? 5 : 0), o.H - 4, nr, 'os', { wymus: true }) + '</g>' + (gw ? '<path class="gwz" transform="translate(' + f1(c - 5 + szer(nr, 'os') / 2 + 2) + ' ' + f1(o.H - 13.5) + ') scale(.8)" d="' + GW_D + '"/>' : '');
+    }));
+    nap.sort((a, b) => a[0] - b[0]).forEach(x => { et += x[1](); });
+    return svg(w, o.H, s + et);
+  }
+  function dzienSkokow(s) {
+    const t = T[s.T], pr = poNogach(proby(t, s.d)); if (!pr.length) return '<p class="pusto">Brak prób</p>';
+    const lp = lpT(t), mozna = wybD(t), wb = q => mozna && (lp ? q.nr === s['nr' + nogaZ(q)] : q.nr === s.nr), kol = kolSD(t).filter(k => pr.some(q => jest((q.w || {})[k.k]))), br = W < 560 ? 26 : 36;
+    const u = uklad(kol.length, true);   // karty obok siebie także przy kilkunastu próbach: po kliknięciu skoku słupki zostają na ekranie nad jego krzywą
+    const klik = mozna ? (x, q) => { const p = q.kol[najblizszy(q.xs, x)]; if (p) idz(adresSD(s, t, p)); } : null;
+    const karty = kol.map((k, i) => '<section class="karta prb sdn s' + u[i] + '"><header><h3 data-nb>' + esc(k.nazwa) + (k.j ? '<small class="dim">, ' + esc(k.j) + '</small>' : '') + '</h3></header>' + wykres({ kl: 'tr', fn: slupkiDnia, H: 150, pr: pr, k: k, kols: kol, T: s.T, d: s.d, wyb: wb, klik: klik }) + '</section>');
+    const dz = { H: W < 560 ? 240 : 250, wyp: true }, panel = mozna && jestWD(s) ? '<div class="dzs">' + (lp ? paraSkokow(s, t, pr, dz) : jedenSkok(s, t, pr, dz)) + '</div>' : '';
+    const tb = tabela(s, t, pr, { sz: W - br, akt: wb, h: mozna ? q => adresSD(s, t, q) : null, dz: true, bezD: true, kol: kolN(t, PERF_D, STRAT_D), maxK: 132 });
+    return sia(karty) + panel + '<section class="karta tabk tdn"><header class="nt"><h3>' + (MNOGA[t.proba_nazwa] || 'Próby') + '</h3>' + tb[0] + '</header>' + tb[1] + '</section>';
   }
 
   /* ---------- tabele prób ---------- */
-  function kolN(t) {   // „Nałóż”: kolumny w grupach, na końcu reszta; w SL CMJ siły i impulsy nogi, w CMJ i SJ asymetria skoku
+  function kolN(t, P, S) {   // „Nałóż” i tabela dnia: kolumny w grupach, na końcu reszta; w SL CMJ siły i impulsy nogi, w CMJ i SJ asymetria skoku
+    const dnia = !!P; P = P || PERF; S = S || STRAT;   // tabela dnia nie ma przełącznika „do odbicia”, więc lądowanie w niej zostaje
     const kol = t.kolumny || [], w = (l, g) => l.map(k => kol.find(x => x.k === k)).filter(Boolean).map(k => Object.assign({ g: g }, k));
-    const as = t.sily ? t.sily.filter(f => !UI.odb || f.k !== 'Landing').map(f => Object.assign({ g: 2, z: 'f' }, f)) : (t.wiersze || []).filter(r => r.typ === 'asym').map(r => ({ g: 2, z: 'a', k: r.nazwa, nazwa: r.nazwa, j: '', dec: 1 }));
-    return w(PERF, 0).concat(w(STRAT, 1), as, w(kol.map(k => k.k).filter(k => PERF.concat(STRAT).indexOf(k) < 0), 3));
+    const as = t.sily ? t.sily.filter(f => dnia || !UI.odb || f.k !== 'Landing').map(f => Object.assign({ g: 2, z: 'f' }, f)) : (t.wiersze || []).filter(r => r.typ === 'asym').map(r => ({ g: 2, z: 'a', k: r.nazwa, nazwa: r.nazwa, j: '', dec: 1 }));
+    return w(P, 0).concat(w(S, 1), as, w(kol.map(k => k.k).filter(k => P.concat(S).indexOf(k) < 0), 3));
   }
   const kolV = (q, k) => (q[k.z || 'w'] || {})[k.k];
   function tabela(s, t, lista, o) {   // stałe szerokości kolumn; te, które się nie mieszczą, są na następnej stronie (strzałki)
@@ -1804,8 +1900,8 @@ const DANE = /*__DANE__*/null;
     const pg = wk.map((i, j) => kol[i].g != null && (!j || kol[wk[j - 1]].g !== kol[i].g)), kg = (j, kl) => { const c = [kl, pg[j] && 'gp'].filter(Boolean).join(' '); return c ? ' class="' + c + '"' : ''; };   // pg: pierwsza kolumna grupy
     const nagl = pg.some(Boolean) ? '<tr class="gt"><th></th>' + wk.map((i, j) => pg[j] ? '<th class="gp" colspan="' + wk.filter(x => kol[x].g === kol[i].g).length + '">' + GRUPY[kol[i].g] + '</th>' : '').join('') + (prz ? '<th></th>' : '') + '</tr>' : '';
     return [nav, '<table style="width:' + Math.floor(szT) + 'px"><colgroup><col style="width:' + nrS + 'px">' + wk.map(i => '<col style="width:' + f1(sz[i]) + 'px">').join('') + (prz ? '<col style="width:' + prz + 'px">' : '') + '</colgroup><thead>' + nagl + '<tr><th data-nb></th>' + wk.map((i, j) => '<th data-nb' + kg(j) + (kol[i].z ? fa(fazaN(kol[i].nazwa)) : '') + '>' + esc(naz(i)) + (kol[i].j ? '<small>' + esc(kol[i].j) + '</small>' : '') + '</th>').join('') + (prz ? '<th></th>' : '') + '</tr></thead><tbody>' + lista.map(q => {
-      const p = srP(s.T, s.d, q), ng = o.noga === false ? '' : nogaZ(q), a = o.akt && o.akt(q), h = o.h && krz(q) ? o.h(q) : '';
-      return '<tr class="' + (q.liczona ? '' : 'nl') + (a ? ' akt' : '') + '" data-nr="' + q.nr + '"' + (a ? ' data-akt="1"' : '') + (h ? ' data-h="' + h + '"' : '') + '><td>' + (h ? '<a href="' + h + '">' : '') + '<span data-nb' + (ng ? ' data-noga="' + ng + '" class="k' + ng + '"' : '') + '>' + (ng ? ng + NB : '') + nrE(t, s.d, q) + '</span>' + (h ? '</a>' : '') + (jestNaj(t, s.d, q) ? GWIAZDKA : '') + powodP(q) + '</td>' + wk.map((i, j) => { const k = kol[i], v = kolV(q, k), src = p(k.z || 'w', k.k); return k.z === 'a' ? '<td' + kg(j) + wStrefie({ typ: 'asym', nazwa: k.nazwa }, v, src) + '>' + (jest(v) ? asy(v, src) : '<b>—</b>') + '</td>' : '<td' + kg(j) + '>' + num(v, k.dec, src) + '</td>'; }).join('') + (prz ? '<td class="ak">' + przelacznik(q) + '</td>' : '') + '</tr>';
+      const p = srP(s.T, s.d, q), ng = o.noga === false ? '' : nogaZ(q), a = o.akt && o.akt(q), h = o.h && (o.dz || krz(q)) ? o.h(q) : '';
+      return '<tr class="' + (q.liczona ? '' : 'nl') + (a ? ' akt' : '') + '" data-nr="' + q.nr + '"' + (a ? ' data-akt="1"' : '') + (h ? ' data-h="' + h + '"' : '') + '><td>' + (h ? '<a href="' + h + '"' + (o.dz ? ' data-f="tr' + q.nr + '"' : '') + '>' : '') + '<span data-nb' + (ng ? ' data-noga="' + ng + '" class="k' + ng + '"' : '') + '>' + (ng ? ng + NB : '') + nrE(t, s.d, q) + '</span>' + (h ? '</a>' : '') + (jestNaj(t, s.d, q) ? GWIAZDKA : '') + powodP(q) + '</td>' + wk.map((i, j) => { const k = kol[i], v = kolV(q, k), src = p(k.z || 'w', k.k); return k.z === 'a' ? '<td' + kg(j) + wStrefie({ typ: 'asym', nazwa: k.nazwa }, v, src) + '>' + (jest(v) ? asy(v, src) : '<b>—</b>') + '</td>' : '<td' + kg(j, bezF(q, k.k) ? 'nf' : '') + '>' + num(v, k.dec, src) + '</td>'; }).join('') + (prz ? '<td class="ak">' + przelacznik(q) + '</td>' : '') + '</tr>';
     }).join('') + '</tbody></table>'];
   }
   function silaIso(w, o) {   // o.se: [{y, c, noga}]; o.pkt: [{t, y, txt, src, dec, noga}] — liczba z VALD przy swoim miejscu na linii; o.max: wspólna oś siły prób tego dnia
@@ -1821,22 +1917,15 @@ const DANE = /*__DANE__*/null;
       se.slice().reverse().map(q => '<path data-noga="' + q.noga + '" class="krz ln' + q.noga + '" d="' + sciezka(q.y, q.c, X, g.Y, 1, t1) + '"/>').join('') + pkt.map(p => kr(p, 4, ' cx="' + f1(p.x) + '" cy="' + f1(p.py) + '"')).join('') + os[1] + et +
       '<g class="kur"><line y1="' + g.yT + '" y2="' + g.yB + '"/>' + se.map(q => kr(q, 4, '')).join('') + '</g>');
   }
-  function krzyweIso(s, t, pr) {   // wybrana próba (jednonóż: lewa i prawa od wspólnego startu): z lewej narastanie siły, z prawej cała próba; na życzenie najlepsza próba poprzedniego testu
+  function krzyweIso(s, t, pr) {   // wybrana próba od początku do końca (jednonóż: lewa i prawa od wspólnego startu); na życzenie najlepsza próba poprzedniego testu
     const lp = lpT(t), wyb = (lp ? [['L', s.nrL], ['P', s.nrP]] : [['', s.nr]]).map(n => [n[0], pr.find(q => q.nr === n[1])]).filter(n => n[1] && krz(n[1])); if (!wyb.length) return '';
     const dp = ost(t.dni.filter(d => d < s.d && proby(t, d).some(q => krz(q) && q.liczona))), por = UI.porI && dp, st2 = por ? (lp ? ['L', 'P'] : ['']).map(n => [n, naj(t, dp, n)]).filter(n => n[1] && krz(n[1])) : [];
-    const os = pr.filter(q => krz(q) && (q.liczona || wyb.some(n => n[1] === q))).concat(st2.map(n => n[1])), netto = /netto/.test((k0(t) || {}).nazwa) ? ' · netto' : '', ko = (t.kolumny || []).filter(k => /^(f|rfd)\d+$/.test(k.k));
-    const wy = (st, H) => {
-      const z = q => st ? krz(q).start : krz(q), m = Math.max.apply(null, [].concat.apply([], os.map(q => z(q).S))) * 1.03, kr = podz(m, 5);
-      const se = [].concat.apply([], wyb.map(n => (krz(n[1]).L && !por ? ['S', 'L', 'P'] : ['S']).map(k => ({ y: z(n[1])[k], c: z(n[1]), noga: n[0] || k })))).concat(st2.map(n => ({ y: z(n[1]).S, c: z(n[1]), noga: (n[0] || 'S') + 2 })));
-      const pkt = [].concat.apply([], wyb.map(n => [n[1], s.d, n[0] || 'S']).concat(st && lp ? [] : st2.map(n => [n[1], dp, (n[0] || 'S') + 2])).map(n => {
-        const q = n[0], c = z(q), src = srP(s.T, n[1], q), p = (i, k) => ({ t: c.t0 + i / c.hz, y: c.S[i], txt: fmt(q.w[k.k], k.dec) + (st && !/^f/.test(k.k) ? NB + k.j : ''), src: src('w', k.k), dec: k.dec, noga: n[2] });
-        return st ? ko.filter(k => jest(q.w[k.k])).map(k => p(Math.round((+k.k.replace(/\D/g, '') / 1000 - c.t0) * c.hz), k)) : [p(c.S.indexOf(Math.max.apply(null, c.S)), k0(t))];
-      }));
-      return wykres({ kl: 'sily', fn: silaIso, naz: fd(s.d, 1) + ' · ' + (st ? 'pierwsze 300 ms' : 'cała próba') + netto, H: H, se: se, pkt: pkt, max: kr * Math.ceil(m / kr), leg: leg, ruch: odczyt });
-    };
-    const nn = n => W < 560 && por ? n : n === 'L' ? 'lewa' : 'prawa', leg = lp ? wyb.map(n => [n[0], nn(n[0])]).concat(st2.map(n => [n[0] + 2, nn(n[0]) + ' ' + fdk(dp)])) : por ? [['S', fdk(s.d)], ['S2', fdk(dp)]] : [['S', 'razem'], ['L', 'lewa'], ['P', 'prawa']];
-    const H = W < 560 ? 230 : Math.max(250, Math.min(320, oknoH() - 520));
-    return '<section class="karta"><div class="wg">' + wyb.map(n => tytulSkoku(s, t, n[1], lp ? pr.filter(q => nogaZ(q) === n[0]) : pr, n[0])).join('') + (dp ? segment([{ n: fdk(s.d), d: 'porI', v: 0, a: !por }, { n: 'porównaj z ' + fdk(dp), d: 'porI', v: 1, a: por }]) : '') + '</div><div class="isk' + (por ? ' por' : '') + '"><div><h4>Pierwsze 300 ms' + netto + '</h4>' + wy(true, H) + '</div><div><h4>Cała próba' + netto + '</h4>' + wy(false, H) + '</div></div></section>';
+    const sz = q => Math.max.apply(null, krz(q).S), m = 1.03 * Math.max.apply(null, pr.filter(q => krz(q) && (q.liczona || wyb.some(n => n[1] === q))).concat(st2.map(n => n[1])).map(sz)), kr = podz(m, 5), k = k0(t), netto = /netto/.test(k.nazwa) ? 'Siła netto' : '';
+    const se = [].concat.apply([], wyb.map(n => (krz(n[1]).L && !por ? ['S', 'L', 'P'] : ['S']).map(x => ({ y: krz(n[1])[x], c: krz(n[1]), noga: n[0] || x })))).concat(st2.map(n => ({ y: krz(n[1]).S, c: krz(n[1]), noga: (n[0] || 'S') + 2 })));
+    const pkt = wyb.map(n => [n[1], s.d, n[0] || 'S']).concat(st2.map(n => [n[1], dp, (n[0] || 'S') + 2])).map(n => { const c = krz(n[0]), y = sz(n[0]); return { t: c.t0 + c.S.indexOf(y) / c.hz, y: y, txt: fmt(n[0].w[k.k], k.dec), src: srP(s.T, n[1], n[0])('w', k.k), dec: k.dec, noga: n[2] }; });
+    const nn = n => W < 560 && por ? n : n === 'L' ? 'lewa' : 'prawa', leg = lp ? wyb.map(n => [n[0], nn(n[0])]).concat(st2.map(n => [n[0] + 2, nn(n[0]) + ' ' + fdk(dp)])) : por ? [['S', fdk(s.d)], ['S2', fdk(dp)]] : krz(wyb[0][1]).L ? [['S', 'razem'], ['L', 'lewa'], ['P', 'prawa']] : [['S', 'razem']];
+    return '<section class="karta"><div class="wg">' + wyb.map(n => tytulSkoku(s, t, n[1], lp ? pr.filter(q => nogaZ(q) === n[0]) : pr, n[0])).join('') + (dp ? segment([{ n: fdk(s.d), d: 'porI', v: 0, a: !por }, { n: 'porównaj z ' + fdk(dp), d: 'porI', v: 1, a: por }]) : '') + '</div><div class="isk' + (por ? ' por' : '') + '">' + (netto && '<h4>' + netto + '</h4>') +
+      wykres({ kl: 'sily', fn: silaIso, naz: fd(s.d, 1) + (netto && ' · ' + netto), H: wysW(), se: se, pkt: pkt, max: kr * Math.ceil(m / kr), leg: leg, ruch: odczyt }) + '</div></section>';
   }
   function serie(s, t, pr) {
     const ik = isoK(t, s.d) || skokT(t), a = q => q.nr === s.nr || ik && (q.nr === s.nrL || q.nr === s.nrP), br = W < 560 ? 26 : 36, iso = isoK(t, s.d) ? krzyweIso(s, t, pr) : '';
@@ -1875,7 +1964,7 @@ const DANE = /*__DANE__*/null;
     const poj = W >= 1000 ? 4 : 2, tel = W < 560, el = lista.map(q => {
       if (typeof q[1] !== 'string') return { k: q[0], dane: q[1], as: [], rz: [], waga: 2 };   // cztery małe kafle, strefy RSI, normy ASH
       const k = q[0], d = q[1], t = T[k], m = q[2] ? asymI(t) : metK(k, zData), as = k === 'DJ' || (t.przeglad && zData) || m.some(r => r.typ === 'lp' || r.typ === 'asym') ? [] : (t.wiersze || []).filter(r => r.typ === 'asym' && jest(wart(r, d)) && !(zData && r.nazwa === 'Peak Landing Force'));   // bez Peak Landing Force (Filip 25.12)
-      const ile = zData && !(bezW === k && as.length) ? m.filter(r => t.dni.filter(x => maW(r, x)).length > (t.przeglad || ISO3.indexOf(k) >= 0 ? 0 : 1)).length : 0, wsz = zData ? [] : (t.wiersze || []).filter(r => r.typ === 'asym' && jest(wart(r, d))), li = !as.length && wsz.length > 2;   // li: w widoku dnia zamiast jednej asymetrii jest cała lista
+      const ile = zData && !(bezW === k && as.length) ? m.filter(r => t.dni.some(x => maW(r, x))).length : 0, wsz = zData ? [] : (t.wiersze || []).filter(r => r.typ === 'asym' && jest(wart(r, d))), li = !as.length && wsz.length > 2;   // li: w widoku dnia zamiast jednej asymetrii jest cała lista
       const rz = bezW === k && as.length ? [] : li ? m.filter(r => r.typ !== 'asym') : m, l = li ? wsz : as;
       return { k: k, d: d, id: q[2] ? 'IMTP:as' : k, n: q[2] ? 'IMTP · Asymmetry' : esc(t.skrot || k), as: l, rz: rz, ile: ile, waga: l.length > 5 || (k === 'DJ' && zData && ile) || (tel && zData && ISO3.indexOf(k) >= 0 && t.dni.length > 1) ? 2 : tel ? Math.min(2, Math.max(1, l.length > 2 ? 2 : rz.length)) : Math.max(1, poj > 2 ? ile : Math.ceil(ile / 2)) };
     }), suma = l => l.reduce((a, e) => a + e.waga, 0), rz = [], n = suma(el), cel = Math.max.apply(null, el.map(e => e.waga).concat(Math.ceil(n / Math.ceil(n / poj))));
@@ -1895,7 +1984,7 @@ const DANE = /*__DANE__*/null;
     if (s100) wy = wykres({ kl: kl, fn: slupy3d, H: 172, dni: d3, L: r.L, P: r.P, src: (y, ng) => sr(ng, y), dec: r.dec, progi: progiS(r), as: { v: r.as, src: y => sr('as', y) }, pkt: { L: s100.L, P: s100.P, n: s100.n, dec: s100.dec, src: (y, ng, n) => n ? sr100(n, ng, y) : sr100(ng, y) }, duze: { dni: d3 } });
     else if (d3.length) wy = wykres({ kl: kl, fn: slupy3d, H: 158, dni: d3.slice(-(as ? 3 : 5)), v: y => wart(r, y), L: as && r.L, P: as && r.P, src: (y, ng) => sr(ng || 'v', y), dec: r.dec === 1 && as ? 0 : r.dec, j: as && 'N', mx: l => Math.max.apply(null, [].concat.apply([], sila3.map(x => l.map(y => x[y] || 0)))), as: as ? { v: r.v, src: y => sr('v', y) } : null, duze: { dni: d3 } });
     else if (zData && lp && silaT(t)) wy = wykres({ kl: kl, fn: slupy3d, H: 172, dni: t.dni.filter(x => maW(r, x)), L: r.L, P: r.P, src: (y, ng) => sr(ng, y), dec: r.dec, progi: progiS(r), as: { v: r.as, src: y => sr('as', y) } });   // ASH, siedzący calf ISO na nogę
-    else if (dn.length > 1) { const g = as && zakA(r, dn), wsD = t.dni.filter(x => maW(r, x)); wy = wykres(as ? { kl: kl, fn: slupkiDni, H: H, dni: dn, v: y => wart(r, y), src: y => sr('v', y), p: progi(r), gora: g[0], dol: g[1], duze: { dni: wsD, gora: zakA(r, wsD)[0], dol: zakA(r, wsD)[1] } } : { kl: kl, fn: trend, mini: true, H: H + (sk ? 16 : 0) + (r.skok ? 34 : 0), przy: !lp && r.skok && (y => tenSkok(r, sr, y)), dni: dn, serie: serieW(r, sr), dec: r.dec, cel: r.cel, celJ: celJ(r), as: lp ? { v: r.as, src: y => sr('as', y) } : null, skr: sk && { v: sk, src: (y, i) => sr('skrzynia', y, i) }, duze: { dni: wsD, mini: false, zm: lp ? null : { v: r.zm, src: y => sr('zm', y), kier: r.kier } } }); }
+    else if (dn.length) { const g = as && zakA(r, dn), wsD = t.dni.filter(x => maW(r, x)); wy = wykres(as ? { kl: kl, fn: slupkiDni, H: H, dni: dn, v: y => wart(r, y), src: y => sr('v', y), p: progi(r), gora: g[0], dol: g[1], duze: { dni: wsD, gora: zakA(r, wsD)[0], dol: zakA(r, wsD)[1] } } : { kl: kl, fn: trend, mini: true, H: H + (sk ? 16 : 0) + (r.skok ? 34 : 0), przy: !lp && r.skok && (y => tenSkok(r, sr, y)), dni: dn, serie: serieW(r, sr), dec: r.dec, cel: r.cel, celJ: celJ(r), as: lp ? { v: r.as, src: y => sr('as', y) } : null, skr: sk && { v: sk, src: (y, i) => sr('skrzynia', y, i) }, duze: { dni: wsD, mini: false, zm: lp ? null : { v: r.zm, src: y => sr('zm', y), kier: r.kier } } }); }
     else if (lp && silaT(t) && maW(r, d)) wy = wykres({ kl: 'podw', fn: slupy3d, H: 150, dni: [d], L: r.L, P: r.P, src: (y, ng) => sr(ng, y), dec: r.dec, progi: progiS(r) });
     else if (lp && jest((r.L || {})[d]) && jest((r.P || {})[d])) wy = wykres({ kl: 'podw', fn: slupkiNog, L: r.L[d], P: r.P[d], cel: r.cel, celJ: celJ(r) });
     else if (jest(v) && as) wy = wykres({ kl: 'podw', fn: torMini, v: v, src: src, S: S, p: progi(r) });
@@ -1976,7 +2065,7 @@ const DANE = /*__DANE__*/null;
   function kwadrantTestu() {   // punkt każdej nogi z każdego dnia, obok wniosek z ostatniego
     const t = T.RSKIP, K = t.kwadrant; if (!K) return '';
     const dni = t.dni.filter(d => K.L[d] || K.P[d]), d = ost(dni);
-    return '<h3 class="gn">Kwadrant Natery<small data-nb>' + fd(d, 1) + '</small></h3><section class="karta kwn">' + wykres({ fn: kwadrant, H: W < 560 ? 290 : 310, K: K, dni: dni, d: d }) + '<div>' + ['L', 'P'].filter(n => K[n][d]).map(n => '<p><b class="k' + n + '" data-noga="' + n + '">' + (n === 'L' ? 'Lewa' : 'Prawa') + '</b><em>' + esc(K.stan[n][d]) + '</em><span>priorytet: ' + DEFICYT[K.stan[n][d]] + '</span></p>').join('') + '<p class="reg">Progi: elita rugby, mężczyźni. U Natery siła maksymalna i szybka są z dwóch osobnych testów, tu z prób tego samego dnia.</p></div></section>';
+    return '<h3 class="gn">Kwadrant Natery<small data-nb>' + fd(d, 1) + '</small></h3><section class="karta kwn">' + wykres({ fn: kwadrant, H: W < 560 ? 290 : 310, K: K, dni: dni, d: d }) + '<div>' + ['L', 'P'].map(n => { const z = (naj(t, d, n) || {}).pf; return K[n][d] || z ? '<p><b class="k' + n + '" data-noga="' + n + '">' + (n === 'L' ? 'Lewa' : 'Prawa') + '</b>' + (K[n][d] ? '<em>' + esc(K.stan[n][d]) + '</em><span>priorytet: ' + DEFICYT[K.stan[n][d]] + '</span>' : '<em>—</em><span>' + esc(z) + '</span>') + '</p>' : ''; }).join('') + '<p class="reg">Progi: elita rugby, mężczyźni. U Natery siła maksymalna i szybka są z dwóch osobnych testów, tu z prób tego samego dnia.</p></div></section>';
   }
   function rsiZ() {   // strefy RSI: Drop Jump, a bez niego Hop Test (Filip 24.12)
     const k = ['DJ', 'HJ'].find(k => T[k] && (STREFY.rsi || []).length && T[k].wiersze.some(r => r.id === 'rsi' && Object.keys(r.v).some(d => jest(r.v[d]))));
@@ -2008,41 +2097,41 @@ const DANE = /*__DANE__*/null;
     return '<div class="kf4" style="grid-column:span ' + kol + ';--n:' + n + '">' + l.map((r, i) => {
       const sr = srW('CMJ', r), dw = t.dni.filter(d => maW(r, d)), d = ost(dw), dn = dw.slice(-Math.max(2, Math.min(ILE_MINI, Math.floor(sz / (szer(fmt(r.v[d], r.dec), 'wb') + 9)))));
       return wRamce('CMJ:' + r.id, esc(r.nazwa), i === l.length - 1 && l.length % n ? n : 1, '<a class="kafel maly" data-gr="' + grupaW(r) + '" href="' + adresTestu('CMJ') + '"><header><h3 data-nb>' + esc(r.nazwa) + '</h3></header><div class="wl"><div class="kv"><span class="nw">' + num(r.v[d], r.dec, sr('v', d)) + '<small>' + esc(r.j) + '</small></span></div>' + odPop(t, r, d, sr, 'kz') + '</div>' +
-        (dn.length > 1 ? wykres({ kl: 'mt', fn: trend, mini: true, H: 126, dni: dn, serie: serieW(r, sr), dec: r.dec, duze: { dni: dw, mini: false, zm: { v: r.zm, src: x => sr('zm', x), kier: r.kier } } }) : '') + '</a>');
+        (dn.length ? wykres({ kl: 'mt', fn: trend, mini: true, H: 126, dni: dn, serie: serieW(r, sr), dec: r.dec, duze: { dni: dw, mini: false, zm: { v: r.zm, src: x => sr('zm', x), kier: r.kier } } }) : '') + '</a>');
     }).join('') + '</div>';
   }
   const asymI = t => (t.wiersze || []).filter(r => r.typ === 'asym').slice(0, 1);   // asymetria IMTP we własnym kaflu, schowana, dopóki się jej nie włączy (Filip 25.12)
   const kafelWsk = (r, kol) => kafelStref(Object.assign(opWsk(r), { kol: kol }));
   function przeglad() {
     UKL = [];
-    const c = T.CMJ, gl = c ? ['jh', 'rsimod'].map(id => c.wiersze.find(r => r.id === id)).filter(r => r && c.dni.filter(d => maW(r, d)).length > 1) : [], glW = gl.filter(r => widac('CMJ:' + r.id, esc(r.nazwa)));
+    const c = T.CMJ, gl = c ? ['jh', 'rsimod'].map(id => c.wiersze.find(r => r.id === id)).filter(r => r && c.dni.some(d => maW(r, d))) : [], glW = gl.filter(r => widac('CMJ:' + r.id, esc(r.nazwa)));
     const rsiO = ost(KOL.filter(k => RZAD[k] === 2)), g = sia(glW.map(r => kartaW(r, { T: 'CMJ' }, glW.length > 1 ? 6 : 12, true, esc(c.skrot), ukryj('CMJ:' + r.id, esc(r.nazwa))))), rz = rsiZ(), lista = [];
     KOL.filter(k => POZA.indexOf(k) < 0).forEach(k => {
       if (!(k === 'HJ' && rz && rz.k === 'DJ' && dzienK('DJ') > dzienK(k)) && widac(k, esc(T[k].skrot || k))) lista.push([k, dzienK(k)]);   // Hop Test starszy niż Drop Jump zostaje w swojej zakładce
       if (k === 'CMJ') { const l = ['epv', 'ct', 'ed', 'cmd'].map(id => c.wiersze.find(r => r.id === id)).filter(r => r && c.dni.some(d => maW(r, d)) && widac('CMJ:' + r.id, esc(r.nazwa))); if (l.length) lista.push(['strategia', l]); }
       if (rz && k === rsiO && widac('RSI', 'Strefy RSI')) lista.push(['RSI', rz]);
       if (k === 'IMTP' && asymI(T[k]).some(r => maW(r, dzienK(k))) && widac('IMTP:as', 'IMTP · Asymmetry')) lista.push([k, dzienK(k), true]);
-      if (k === ost(KOL.filter(x => ASH.indexOf(x) >= 0)) && widac('ASH', 'Normy ASH')) lista.push(['ASH', { k: k }]);
+      if (k === ost(KOL.filter(x => ASH.indexOf(x) >= 0)) && ASH.some(x => T[x] && T[x].wiersze.some(r => r.strefy)) && widac('ASH', 'Normy ASH')) lista.push(['ASH', { k: k }]);   // bez masy ciała nie ma czego osadzić
     });
     const l = (D.wskazniki || []).filter(r => Object.keys(r.v || {}).some(d => jest(r.v[d]))).filter(r => widac(r.id.toUpperCase(), esc(r.nazwa)));   // EUR i DSI: zawsze na samym dole (Filip 23.12 i 25.12), całe tabele stref (24.12)
     const wsk = l.length ? '<h3 class="gn">Wskaźniki</h3><div class="kafle">' + l.map(r => kafelWsk(r, W < 1000 || l.length < 2 ? 12 : 6)).join('') + '</div>' : '', dn = D.dni.slice().reverse(), wid = UI.dni ? dn : dn.slice(0, ILE_DNI);
-    return g + (lista.length ? kafle(lista, true, gl.length > 1 && 'CMJ') : '') + wsk + (widac('dni', 'Dni testowe') ? '<section class="karta dnl"><h3>Dni testowe</h3>' + wid.map(x => '<div class="dz"><a class="dd" href="#/dzien/' + x.d + '"><b data-nb>' + fd(x.d, 1) + '</b><span>' + num(x.masa, 1, sc('dni', x.d, 'masa')) + ' kg</span></a><div class="tt">' +
+    return g + (lista.length ? kafle(lista, true, gl.length > 1 && 'CMJ') : '') + wsk + (widac('dni', 'Dni testowe') ? '<section class="karta dnl"><h3>Dni testowe</h3>' + wid.map(x => '<div class="dz"><a class="dd" href="#/dzien/' + x.d + '"><b data-nb>' + fd(x.d, 1) + '</b><span>' + (jest(x.masa) ? num(x.masa, 1, sc('dni', x.d, 'masa')) + ' kg' : '') + '</span></a><div class="tt">' +
       (x.testy || []).filter(k => T[k]).map(k => '<a href="' + adresD(k, x.d) + '" data-nb>' + esc(T[k].skrot || k) + '</a>').join('') + '</div></div>').join('') + (wid.length < dn.length ? '<button class="przyc wsz" data-a="dni" data-f="dni">Wszystkie</button>' : '') + ukryj('dni', 'Dni testowe') + '</section>' : '') +
       (UKL.length ? '<div class="ukrl"><span>Ukryte</span>' + UKL.map(q => '<button data-a="kafel" data-id="' + q[0] + '" data-u="0" title="Pokaż" data-nb>' + q[1] + OKO + '</button>').join('') + '</div>' : '');
   }
   function folder(s) {   // kafle jak na Przeglądzie (Filip 2026-12-25: każdy ma mieć wszystkie swoje testy)
     const f = FOLD.find(f => f.id === s.f).testy, u = uklad(f.length);
-    return '<div class="kafle">' + f.map((k, i) => kafel({ k: k, d: dzienK(k), n: esc(T[k].skrot || k), as: [], rz: metK(k, true), ile: T[k].dni.length > 1 ? 1 : 0 }, u[i], 20, true)).join('') + '</div>';
+    return '<div class="kafle">' + f.map((k, i) => kafel({ k: k, d: dzienK(k), n: esc(T[k].skrot || k), as: [], rz: metK(k, true), ile: 1 }, u[i], 20, true)).join('') + '</div>';
   }
   function dzien(s) {
     const i = DNI.indexOf(s.d), x = DZ[s.d], h = j => DNI[j] ? '#/dzien/' + DNI[j] : '';
-    return '<div class="dgl" data-klaw>' + strzalka(h(i - 1), 0, 's-', 'poprzedni dzień') + strzalka(h(i + 1), 1, 's+', 'następny dzień') + '<h2 data-nb>' + fd(s.d, 1) + '</h2><span>' + num(x.masa, 1, sc('dni', s.d, 'masa')) + ' kg</span></div>' + (x.nota ? '<p class="nota" data-nb>' + esc(x.nota) + '</p>' : '') + kafle((x.testy || []).filter(k => T[k]).map(k => [k, s.d]));
+    return '<div class="dgl" data-klaw>' + strzalka(h(i - 1), 0, 's-', 'poprzedni dzień') + strzalka(h(i + 1), 1, 's+', 'następny dzień') + '<h2 data-nb>' + fd(s.d, 1) + '</h2><span>' + (jest(x.masa) ? num(x.masa, 1, sc('dni', s.d, 'masa')) + ' kg' : '') + '</span></div>' + (x.nota ? '<p class="nota" data-nb>' + esc(x.nota) + '</p>' : '') + kafle((x.testy || []).filter(k => T[k]).map(k => [k, s.d]));
   }
   function test(s) {
-    const t = T[s.T], w = t.wiersze || [], mc = (t.wiecej || []).find(r => r.id === 'mc'), m = (t.wiecej || []).filter(r => r !== mc);
-    const g = glowaTestu(s) + (s.cz === 'wyniki' ? listaM(s.T) + wybrane(s) : mc && s.cz === 'wiecej' ? sia([kartaW(mc, s, 12)]) : '');   // masa ciała na samej górze (Filip 2026-12-25)
+    const t = T[s.T], w = (t.wiersze || []).filter(r => !r.tylko || r.tylko === s.cz), mc = (t.wiecej || []).find(r => r.id === 'mc'), m = (t.wiecej || []).filter(r => r !== mc);
+    const g = glowaTestu(s) + (s.cz === 'wyniki' ? listaD(s.T) + listaM(s.T) + wybrane(s) : mc && s.cz === 'wiecej' ? sia([kartaW(mc, s, 12)]) : '');   // masa ciała na samej górze (Filip 2026-12-25)
     if (bezDnia(t, s.cz)) return g + trendy(s, s.cz === 'wyniki' ? w : m) + (s.cz === 'wyniki' ? (silaT(t) ? probaPoProbie(s) : '') + strefyTestu(s.T) : '');
-    return g + (s.cz === 'asymetria' ? blokAsym(s, w.filter(r => r.typ === 'asym' || r.typ === 'lp')) : s.cz === 'skoki' ? skoki(s) : wynikiDnia(s, s.cz === 'wyniki' ? w : m) + (s.cz === 'wyniki' ? strefyTestu(s.T) : ''));
+    return g + (s.cz === 'dzien' ? dzienSkokow(s) : s.cz === 'asymetria' ? blokAsym(s, w.filter(r => r.typ === 'asym' || r.typ === 'lp')) : s.cz === 'skoki' ? skoki(s) : wynikiDnia(s, s.cz === 'wyniki' ? w : m) + (s.cz === 'wyniki' ? strefyTestu(s.T) : ''));
   }
   function widok() { return !KOL.length ? '<p class="pusto">Brak testów</p>' : nawigacja(STAN) + (STAN.w === 'test' ? test(STAN) : STAN.w === 'dzien' ? dzien(STAN) : STAN.w === 'trener' ? trener() : STAN.w === 'folder' ? folder(STAN) : przeglad()); }
 
@@ -2064,7 +2153,7 @@ const DANE = /*__DANE__*/null;
       Object.keys(rz).forEach(y => { const o = Math.floor(Math.min.apply(null, rz[y].map(q => q[1]))); if (o > 6) rz[y].forEach(q => { const w = WYK[+q[0].dataset.w]; w.H += o; q[0].innerHTML = w.fn(q[0].clientWidth, w); }); });
     });
     const uk = app.querySelector('.uklad:not(.pod)'), sl = uk && W >= 1000 && uk.querySelector('.sily');
-    if (sl) { const o = WYK[+sl.dataset.w], k = uk.children[0], r = Math.min(k.getBoundingClientRect().bottom - parseFloat(getComputedStyle(k).paddingBottom) - sl.getBoundingClientRect().bottom, podO(sl)), H = Math.max(320, o.H + Math.floor(r)); if (r > 3 || H < o.H) { o.H = H; sl.innerHTML = o.fn(sl.clientWidth, o); } }   // sąsiednia karta wyższa: krzywa rośnie, dopóki oś czasu i paski faz mieszczą się w oknie; gdy wystają, maleje
+    if (sl) { const o = WYK[+sl.dataset.w], k = uk.children[0], wol = k.getBoundingClientRect().bottom - parseFloat(getComputedStyle(k).paddingBottom) - sl.getBoundingClientRect().bottom, r = o.wyp ? wol : Math.min(wol, podO(sl)), H = Math.max(o.wyp ? o.H : 320, o.H + Math.floor(r)); if (r > 3 || H < o.H) { o.H = H; sl.innerHTML = o.fn(sl.clientWidth, o); } }   // sąsiednia karta wyższa: krzywa rośnie, dopóki oś czasu i paski faz mieszczą się w oknie; gdy wystają, maleje
     przyciskiPow(); duzy();
     if (fk) { const e = app.querySelector(fk); if (e) e.focus({ preventScroll: true }); }
     window.__pt_ms = performance.now() - t0;
@@ -2076,7 +2165,7 @@ const DANE = /*__DANE__*/null;
   const napisy = l => l.filter(Boolean).map(e => e.textContent.trim()).join(' · ');
   function przyciskiPow() {   // przycisk w rogu bloku z nazwą metryki; przy krzywych — na końcu legendy
     app.querySelectorAll('[data-w]').forEach(e => {
-      const o = WYK[+e.dataset.w]; if (([trend, slupkiDni, slupkiProb, slupy3d, nalozone, silaIso].indexOf(o.fn) < 0 && (o.fn !== sila || o.male)) || !e.firstChild) return;
+      const o = WYK[+e.dataset.w]; if (([trend, slupkiDni, slupkiProb, slupkiDnia, slupy3d, nalozone, silaIso].indexOf(o.fn) < 0 && (o.fn !== sila || o.male)) || !e.firstChild) return;
       const li = e.querySelector('.lin'), kw = e.closest('.kw'), ma = e.closest('.maly'), h = li || kw || (ma ? ma.parentNode : e.closest('.karta') || e.parentNode);
       if (app.querySelector('.pow[data-i="' + e.dataset.w + '"]')) return;
       const n = o.naz || (kw ? napisy([e.closest('.kafel').querySelector('h3'), kw.querySelector('span')]) : ma ? napisy([ma.querySelector('h3')]) : napisy([h.querySelector('h3')]));
@@ -2156,7 +2245,9 @@ const DANE = /*__DANE__*/null;
     menu: () => { UI.menu = !UI.menu; rysuj(); },
     pow: e => { UI.pow = { i: e.dataset.i, n: e.getAttribute('aria-label') }; duzy(); },
     zamk: () => zamknijDuzy(),
-    kat: () => { UI.kat = !UI.kat; rysuj(); const e = UI.kat && PT === 'mouse' && app.querySelector('.kat input'); if (e) e.focus({ preventScroll: true }); },
+    kdz: () => { UI.kdz = !UI.kdz; UI.kat = false; rysuj(); },
+    dzienS: e => { UI.dz = e.dataset.d; UI.kdz = false; rysuj(); doSekcji('.gnd'); },
+    kat: () => { UI.kat = !UI.kat; UI.kdz = false; rysuj(); const e = UI.kat && PT === 'mouse' && app.querySelector('.kat input'); if (e) e.focus({ preventScroll: true }); },
     metryka: e => {   // z listy dokłada na górę i zamyka listę; wybrana drugi raz albo × znika
       const k = STAN.T, id = e.dataset.id, l = wybraneM(k), i = l.indexOf(id); if (i < 0) l.unshift(id); else l.splice(i, 1);
       try { localStorage.setItem('pt_panel:metryki:' + k, JSON.stringify(l)); } catch (x) {}
@@ -2209,7 +2300,7 @@ const DANE = /*__DANE__*/null;
   });
   app.addEventListener('input', e => { if (e.target.dataset.f === 'szukaj') szukajM(e.target.value); });
   app.addEventListener('change', e => { const a = e.target.dataset.a; if (a === 'dzien') idz(e.target.value); else if (a === 'dzienP') otworzDzien(e.target.value); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && UI.pow) { e.preventDefault(); zamknijDuzy(); } else if (e.key === 'Escape' && UI.kat) { e.preventDefault(); AKCJE.kat(); } else if (e.key === 'Enter' && e.target.dataset.f === 'szukaj') { const b = e.target.value.trim() && app.querySelector('.kat section:not([hidden]) button:not([hidden])'); if (b) AKCJE.metryka(b); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && UI.pow) { e.preventDefault(); zamknijDuzy(); } else if (e.key === 'Escape' && UI.kat) { e.preventDefault(); AKCJE.kat(); } else if (e.key === 'Escape' && UI.kdz) { e.preventDefault(); AKCJE.kdz(); } else if (e.key === 'Enter' && e.target.dataset.f === 'szukaj') { const b = e.target.value.trim() && app.querySelector('.kat section:not([hidden]) button:not([hidden])'); if (b) AKCJE.metryka(b); } });
   document.addEventListener('keydown', e => {   // ← → : poprzedni / następny skok (w Dniu: dzień)
     if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || UI.pow || /^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
     const b = app.querySelector('[data-klaw]'), a = b && b.querySelector(e.key === 'ArrowLeft' ? 'a.str:not(.n)' : 'a.str.n'); if (a) { e.preventDefault(); idz(a.getAttribute('href')); }
@@ -2230,10 +2321,11 @@ const DANE = /*__DANE__*/null;
     try { if (v === undefined) return PM[n] !== undefined ? PM[n] : sessionStorage.getItem(n); sessionStorage.setItem(n, v); } catch (e) { return PM[n] === undefined ? null : PM[n]; }
   }
   function trasa(h, bezHistorii) {
-    STAN = stanZ(h); const s = STAN, t = T[s.T], a = adres(s);
+    const p = STAN; STAN = stanZ(h); const s = STAN, t = T[s.T], a = adres(s);
     if (!t || !bezDnia(t, s.cz)) UI.dz = s.w === 'dzien' || (t && (s.d !== dzienO(t) || s.d === UI.dz)) ? s.d : null;   // najnowszy dzień testu to nie wybór, chyba że trener przyszedł z tym dniem
-    if (s.tryb === 'skok') UI.wyb[s.T + '/' + s.d] = { nr: s.nr, nrL: s.nrL, nrP: s.nrP };
+    if (s.tryb === 'skok' || s.cz === 'dzien' && jestWD(s)) UI.wyb[s.T + '/' + s.d] = { nr: s.nr, nrL: s.nrL, nrP: s.nrP };
     if (s.tryb === 'por' && s.n) UI.noga = s.n;
+    if (s.cz === 'dzien' && p.cz === 'dzien' && p.T === s.T && p.d === s.d) { if (s.nrP != null && s.nrP !== p.nrP) UI.noga = 'P'; else if (s.nrL != null && s.nrL !== p.nrL) UI.noga = 'L'; }   // „Dzień testowy”: klawisze ← → idą za nogą, której skok przed chwilą wybrano
     if (bezHistorii && location.hash !== a) { try { history.replaceState(history.state, '', a); } catch (e) { location.hash = a; } }
     if (bezHistorii && WPIS === WP0) START = a;
     pamiec('trasa', a);
@@ -2248,13 +2340,30 @@ const DANE = /*__DANE__*/null;
   }
   window.addEventListener('hashchange', () => {
     if (!D) return; const a = STAN, m = strona(); if (m) GDZIE[WPIS] = CEL_Y == null ? m.scrollTop : CEL_Y; koniecW(); const y = GDZIE[wpis()];
-    trasa(location.hash || START, !location.hash); UI.menu = false; UI.kat = false; UI.pow = null; if (a.T !== STAN.T || a.tryb !== STAN.tryb) UI.kol = 0; if (a.T !== STAN.T || a.cz !== STAN.cz || a.d !== STAN.d) UI.odrz = {}; rysuj();
-    if (m && y != null) wroc(m, y, performance.now() + 600); else doGory(a.w !== STAN.w || a.T !== STAN.T ? 'nav' : a.cz !== STAN.cz ? '.pasek' : a.tryb !== STAN.tryb ? '.cala' : '');
+    trasa(location.hash || START, !location.hash); UI.menu = false; UI.kat = false; UI.kdz = false; UI.pow = null; if (a.T !== STAN.T || a.tryb !== STAN.tryb) UI.kol = 0; if (a.T !== STAN.T || a.cz !== STAN.cz || a.d !== STAN.d) UI.odrz = {}; rysuj();
+    if (m && y != null) wroc(m, y, performance.now() + 600); else { doGory(a.w !== STAN.w || a.T !== STAN.T ? 'nav' : a.cz !== STAN.cz ? '.pasek' : a.tryb !== STAN.tryb ? '.cala' : ''); if (STAN.cz === 'dzien' && a.cz === 'dzien' && a.T === STAN.T && a.d === STAN.d && jestWD(STAN)) doPanelu(); }
   });
   let WR = 0, CEL_Y = null; const koniecW = () => { cancelAnimationFrame(WR); CEL_Y = null; };
   function wroc(m, y, do_) {   // Streamlit wydłuża ramkę dopiero po chwili; gdy ma już wysłaną wysokość, a miejsca y nie ma, strona jest teraz po prostu krótsza
     m.scrollTop = y; CEL_Y = null;
     if (m.scrollTop < y - 1 && window.frameElement.clientHeight < WYS - 1 && performance.now() < do_) { CEL_Y = y; WR = requestAnimationFrame(() => wroc(m, y, do_)); }
+  }
+  function doSekcji(sel) {   // dzień wybrany z listy u góry: jego próby mają być na ekranie
+    try {
+      const e = app.querySelector(sel); if (!e) return;
+      const m = strona(), r = e.getBoundingClientRect();
+      if (m) { const f = window.frameElement.getBoundingClientRect().top, b = m.getBoundingClientRect(), g = f + r.top - b.top - 12; if (g < 0 || f + r.top > b.bottom - 300) m.scrollTop += g; }
+      else if (r.top < 0 || r.top > innerHeight - 300) scrollTo(0, scrollY + r.top - 12);
+    } catch (x) {}
+  }
+  function doPanelu() {   // „Dzień testowy”: po wybraniu skoku słupki zostają na ekranie, a pod nimi jego krzywa i liczby — tyle, ile się mieści; gdy słupki z krzywą nie mieszczą się w oknie (telefon), na górze staje krzywa
+    try {
+      const e = app.querySelector('.dzs'), k = app.querySelector('.sdn'); if (!e || !k) return;
+      const m = strona(), f = m ? window.frameElement.getBoundingClientRect().top : 0, b = m ? m.getBoundingClientRect() : { top: 0, bottom: innerHeight }, H = b.bottom - b.top, y = x => f + x - b.top;
+      const r = e.getBoundingClientRect(), gK = y(k.getBoundingClientRect().top) - 12, dP = y(r.bottom) + 12, dK = y((e.querySelector('section.karta') || e).getBoundingClientRect().bottom) + 12;   // gK: o tyle słupki są poniżej góry okna; dP, dK: dół panelu i dół karty z krzywą
+      const o = dP - gK <= H ? (gK < 0 ? gK : Math.max(0, Math.min(dP - H, gK))) : dK - gK <= H ? gK : y(r.top) - 12; if (Math.abs(o) < 1) return;
+      if (m) wroc(m, m.scrollTop + o, performance.now() + 600); else scrollTo(0, scrollY + o);
+    } catch (x) {}
   }
   function doGory(sel) {   // nowy widok zaczyna się od góry — tylko gdy jego przyciski zostały nad ekranem
     if (!sel) return;

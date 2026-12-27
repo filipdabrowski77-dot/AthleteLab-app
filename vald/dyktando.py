@@ -110,8 +110,8 @@ def _oczysc(t: str) -> str:
     # 5-70, a „rpe 7 -10%” RPE 7-10 (2026-12-24)
     t = re.sub(r"(x\s*\d+(?:-\d+)?)(?:\s*(-)\s*|[\s,]+)(\d+(?:\s*-\s*\d+)?\s*(?:%|procent))",
                lambda m: f"{m.group(1)} @ {m.group(2) or ''}{m.group(3)}", t, flags=re.I)
-    t = re.sub(r"(?:@\s*)?(rpe \d+(?:[.,/-]\d+)?)\s*-\s*(\d+(?:\s*-\s*\d+)?\s*(?:%|procent))", r"@ \1 (-\2)",
-               t, flags=re.I)
+    t = re.sub(r"(?:@\s*)?(rpe \d+(?:[.,]\d)?(?:[-/]\d+(?:[.,]\d)?)?)\s*-\s*(\d+(?:\s*-\s*\d+)?\s*(?:%|procent))",
+               lambda m: f"@ {m.group(1).replace('.', ',')} (-{m.group(2)})", t, flags=re.I)
     t = re.sub(r"(?<=\d)\s*-\s*(?=\d)", "-", t)      # 10 - 15 → 10-15; „seria -10%” zostaje
     t = re.sub(r"(\d)\s*x\s*(\d)", r"\1 x \2", t, flags=re.I)
     t = re.sub(r"(?<= x )80?12\b", "8-12", t)  # „2x812”, „2x8012”
@@ -144,7 +144,7 @@ def _sklej_zakres(t: str) -> str:
 
 
 _ZAKRES = r"\d+(?:-\d+)?"
-_RPE = rf"rpe\s*({_ZAKRES}(?:/\d+)?)"
+_RPE = r"rpe\s*(\d+(?:[.,]\d)?(?:-\d+(?:[.,]\d)?)?(?:/\d+(?:[.,]\d)?)?)"      # połówki: „8,5”, „7,5-8,5”
 
 
 def _dawka_prosta(t: str) -> str | None:
@@ -156,7 +156,7 @@ def _dawka_prosta(t: str) -> str | None:
     serie, reps, sec, rpe, inny = m.groups()
     out = f"{serie} x {reps}" + (" sec" if sec else "")
     if rpe:
-        out += f" @ rpe {rpe}"
+        out += f" @ rpe {rpe.replace('.', ',')}"
     elif inny:
         out += f" @ {inny.strip()}"
     return out
@@ -195,7 +195,8 @@ def normalizuj_dawke(tekst: str) -> str:
     # 3. top set + back-off
     if low.startswith("top set") or low.startswith("topset"):
         reszta = re.sub(r"^top\s*set\s*", "", t, flags=re.I)
-        czesci = re.split(r"\s*(?:\+|,|back[- ]?off|back set|backoff)\s*", reszta, flags=re.I)
+        # przecinek w „rpe 8,5” to połówka; serie rozdziela tylko ten, po którym nie stoi sama cyfra
+        czesci = re.split(r"\s*(?:\+|,(?!\d(?![\d-]*\s*x))|back[- ]?off|back set|backoff)\s*", reszta, flags=re.I)
         czesci = [c for c in czesci if c.strip()]
         znorm = [_dawka_prosta(c.strip()) or c.strip() for c in czesci]
         return "top set " + " + ".join(znorm)
@@ -224,7 +225,7 @@ def normalizuj_dawke(tekst: str) -> str:
     m = re.match(rf"^({_ZAKRES})\s*(sec)?\s*(?:{_RPE})?$", t, flags=re.I)
     if m:
         reps, sec, rpe = m.groups()
-        return f"1 x {reps}" + (" sec" if sec else "") + (f" @ rpe {rpe}" if rpe else "")
+        return f"1 x {reps}" + (" sec" if sec else "") + (f" @ rpe {rpe.replace('.', ',')}" if rpe else "")
     return t
 
 
@@ -895,7 +896,7 @@ def raport(dane: dict) -> str:
                 sek = it["section"]
                 linie.append(f"  [{sek}]")
             znak = {"baza": "=", "alias": "≈", "wskazana": "→", "nowe": "+",
-                    "podobne": "?", "brak": "✗", "wskazana-brak": "✗"}[it["zrodlo"]]
+                    "podobne": "≈" if it["pewnosc"] >= 0.999 else "?", "brak": "✗", "wskazana-brak": "✗"}[it["zrodlo"]]
             kand = ""
             if it["zrodlo"] == "podobne":
                 kand = "   kandydaci: " + ", ".join(f"{n} ({s})" for n, s in it["kandydaci"])
@@ -905,7 +906,7 @@ def raport(dane: dict) -> str:
                     (f"   uwagi: {it['note']}" if it["note"] else "")
             linie.append(f"  {it.get('slot') or ' ':>3} {znak} {it['tekst']:<38} → "
                          f"{it['nazwa']:<38} {it['pewnosc']:.2f}   {dawki}{extra}{kand}")
-    linie.append("\nznaki: = w Bazie, ≈ alias, → wskazane, + nowe, ? podobne (potwierdź), ✗ brak")
+    linie.append("\nznaki: = w Bazie, ≈ alias albo pewne, → wskazane, + nowe, ? podobne (potwierdź), ✗ brak")
     dawki = dawki_do_sprawdzenia(dane)
     if dawki:
         linie.append("\nsprawdź dawki:\n  " + "\n  ".join(dawki))

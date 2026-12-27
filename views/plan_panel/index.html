@@ -389,11 +389,13 @@ function doseToText(wk) {
 }
 const DOSE_RE = /^(\d+(?:\s*-\s*\d+)?)\s*[x×X]\s*(.+)$/;          // "3 x 8-10"
 const DOSE_AT_RE = /^(\d+(?:\s*-\s*\d+)?\s*[x×X][^@]*?)\s*@\s*(.+)$/;  // "3 x 8 @ rpe 7"
+// "4x5 rpe 9" bez "@"; serie po serii ("1x5 rpe 9 + 2x5 rpe 8") i rpe w nawiasie zostaja w calosci
+const DOSE_RPE_RE = /^(\d+(?:\s*-\s*\d+)?\s*[x×X](?!\s*rpe)(?:(?!rpe|\([^)]*rpe|\+\s*\d+\s*[x×X])[^@])*?)[\s,]*(rpe\s*\d(?:(?!rpe|\d\s*[x×X])[^@+])*)$/i;
 function textToDose(t) {
   t = (t || "").trim(); if (!t) return null;
   // "@" dzieli tylko dawke "N x reps @ intent"; inne teksty ("30 sek max",
   // "ostatnio: @150 / 0,55 VBT", "1 set x12-15") ida w calosci do reps
-  const mi = t.match(DOSE_AT_RE);
+  const mi = t.match(DOSE_AT_RE) || t.match(DOSE_RPE_RE);
   const core = mi ? mi[1].trim() : t, intent = mi ? mi[2].trim() : "";
   const m = core.match(DOSE_RE);
   return m ? { sets_n: m[1].replace(/\s+/g, ""), reps: m[2].trim(), intent }
@@ -401,6 +403,15 @@ function textToDose(t) {
 }
 const rawDose = (ex, w) => doseToText((ex.weeks || {})[String(w)]);
 function effDose(ex, w) { for (let i = w; i >= 1; i--) { const t = rawDose(ex, i); if (t) return t; } return ""; }
+// ta sama reguła co poza_tygodniem w vald/training.py: kreska albo rozpiska dopiero od późniejszego
+// tygodnia = ćwiczenia w tym tygodniu nie ma, chyba że są w nim wpisy wykonania
+const POLA_WYKONANIA = ["load", "sets_done", "session_note", "sets", "wpisana_nazwa"];
+function pozaTygodniem(ex, w) {
+  const tyg = ex.weeks || {}, p = tyg[String(w)] || {}, d = effDose(ex, w);
+  const kreska = t => /^[-—–]$/.test(t.trim());
+  if (POLA_WYKONANIA.some(f => Array.isArray(p[f]) ? p[f].length : p[f])) return false;
+  return d ? kreska(d) : Object.keys(tyg).some(k => +k > w && rawDose(ex, k) && !kreska(rawDose(ex, k)));
+}
 function setDose(ex, w, text) {
   ex.weeks = ex.weeks || {};
   const k = String(w), prev = ex.weeks[k] || {}, p = textToDose(text);
@@ -620,9 +631,8 @@ function mobileHTML() {
   const week = Math.min(S.pvWeek, weeksN() - 1) + 1;
   const secs = sekcje().map(sec => {
     const acc = TL_ACC[sec.key] || "#8f8b83";
-    // kreska w tygodniu = ćwiczenia w tym tygodniu nie ma (jak na telefonie)
-    const rows = rowsOf(sec.key).map((ex, i) => ({ ex, i, dawka: sec.simple ? rawDose(ex, 1) : effDose(ex, week) }))
-      .filter(r => (r.ex.exercise || "").trim() && !/^[-—–]$/.test(r.dawka.trim())).map((r, n) => ({ ...r, n }));
+    const rows = rowsOf(sec.key).map((ex, i) => ({ ex, i, dawka: effDose(ex, week) }))
+      .filter(r => (r.ex.exercise || "").trim() && !pozaTygodniem(r.ex, week)).map((r, n) => ({ ...r, n }));
     if (!rows.length) return "";
     // superseria (1a, 1b) = jedna grupa ze wspólną kreską; samo ćwiczenie ma krótszą
     const grupy = [];

@@ -212,8 +212,12 @@ button{cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-se
 .konkg{display:grid;grid-template-columns:minmax(0,1fr) 84px auto;align-items:center;gap:10px;font-size:16px;font-weight:700}
 .konkg .nwpis{margin:0;text-align:center}
 .konkg input.brak{border-color:#c0392b}
+.konkg small{display:block;font-size:13px;font-weight:600;color:#8a867c}
+.konkg.konjak{grid-template-columns:minmax(0,1fr) 84px}
+.konkg.konjak button{grid-column:1/-1}
 html.ciemny .kgpyt{color:#e8c96a}
 html.ciemny .kgpyt button,html.ciemny .konkg button{border-color:#3a3e46;border-radius:6px;color:#f4f2ed}
+html.ciemny .konkg button.on{background:#1c2f27;border-color:#43b987;color:#74d6a4}
 .kok{min-height:56px;border:0;border-radius:999px;background:#1c1b18;color:#fff;font-size:18px;font-weight:700}
 .kdwa{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .kdwa+.nota{margin-top:0}
@@ -233,6 +237,15 @@ html.ciemny .kgpyt button,html.ciemny .konkg button{border-color:#3a3e46;border-
 .rprzyciski button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid #d8d5cc;background:#fff;font-size:14px;font-weight:700;color:#1c1b18}
 .rprzyciski .pom{background:#1c1b18;border-color:#1c1b18;color:#fff}
 .start{display:block;width:100%;min-height:52px;margin:2px 0 14px;border:0;border-radius:999px;background:#1c1b18;color:#fff;font-size:16px;font-weight:700}
+/* czas treningu: na liście obok wejścia w prowadzenie, w prowadzeniu na środku paska */
+.zegar{font-variant-numeric:tabular-nums;font-style:normal}
+.trwa{display:flex;align-items:center;gap:12px;margin:2px 0 14px}
+.trwa .zegar{flex:1;font-size:32px;font-weight:700;line-height:1.1}
+.trwa button{min-height:44px;padding:0 16px;border:1px solid #d8d5cc;border-radius:999px;background:transparent;font-size:14px;font-weight:700;color:#1c1b18}
+.trtyt .zegar{font-size:19px;font-weight:700;color:#1c1b18}
+.konczas{display:grid;grid-template-columns:minmax(0,1fr) 84px auto;align-items:center;gap:10px;font-size:16px;font-weight:700}
+.konczas .kontyt{margin:0}
+.konczas .nwpis{margin:0;text-align:center}
 .trbar{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#8a867c}
 .trbar button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid #d8d5cc;background:#fff;font-size:13px;font-weight:700;letter-spacing:0;text-transform:none;color:#6f6b61}
 .trtyt{display:flex;flex-direction:column;align-items:center;min-width:0;line-height:1.15;letter-spacing:0;text-transform:none}
@@ -342,6 +355,7 @@ html.ciemny .klinki .histbtn{margin-left:0}
 .kon .zakoncz{margin-top:2px}
 .kon .odrz{margin-top:0}
 .ocena{display:block;font-size:13px;font-weight:600;color:#8a867c;text-align:center;margin-top:2px}
+.ocena+.zakoncz{margin-top:12px}
 /* podgląd starego planu: zawodnik ogląda, nic nie wpisuje */
 html.podglad .pole,html.podglad .nwpis,html.podglad .nota{pointer-events:none}
 html.podglad .btn-ok,html.podglad .btn-nie,html.podglad button.fajka,html.podglad .wszystko,html.podglad .start,html.podglad .nota-btn:not(.jest),html.podglad .kopiuj,html.podglad .jak{display:none}
@@ -487,6 +501,10 @@ html.ciemny .filmbtn,html.ciemny .histbtn{min-height:44px;padding:0 14px;gap:8px
 html.ciemny .klinki .filmbtn{margin-top:0}
 html.ciemny .trtyt b{display:none}
 html.ciemny .trtyt span{margin:0;font-size:15px;font-weight:700}
+html.ciemny .zegar{color:#74d6a4;font-family:var(--waski)}
+html.ciemny .trtyt .zegar{font-size:24px}
+html.ciemny .trtyt .zegar+span{font-size:12.5px;font-weight:600}
+html.ciemny .trwa button{border-color:#3a3e46;border-radius:6px;color:#f4f2ed}
 html.ciemny .akcja{border-style:solid;border-color:#3a3e46;color:#cfccc4}
 html.ciemny .akcje.prawo{justify-content:flex-start}
 html.ciemny .konodp button{background:#17191c;border-color:#3a3e46}
@@ -568,6 +586,7 @@ const S = {
   tr: false,       // tryb treningu (link zawodnika): plan, odhaczanie, przerwy
   trCtx: "", trGrupa: "", cel: null, trOtw: {}, przewin: false,
   timer: null, tTimer: null, audio: null,
+  zegar: {},     // ctx → czas treningu: {start, ost: ostatni wpis albo „Zakończ”, stoi} — zegar()
   histOtw: {},     // klucz karty → rozwinięta historia tygodni
   arkusz: null, arkuszSyg: "",   // okienko „Ostatnie treningi” (link zawodnika)
   offline: false,  // Streamlit zgłasza zerwane połączenie (disabled)
@@ -792,11 +811,13 @@ function brakKg(k, si) {
   return S.rola === "zawodnik" && !!((S.meta[k] || {}).kg_trzeba || [])[si] && s.stan !== "ok"
     && !txt(s.kg) && !txt(s.kg_l) && poprzednia(S.stan[k], si, "kg") !== BW;
 }
+const opisKg = (p, l) => [l ? p && "P " + p : p, l && "L " + l].filter(Boolean).join(" ");
+const jakNapis = (o) => o + (/\d$/.test(o) ? " kg" : "") + ", jak poprzednio";      // „guma, jak poprzednio”
 function htmlKgPyt(k, si) {
   if (!S.kgPyt || S.kgPyt.k !== k || S.kgPyt.si !== si || !brakKg(k, si)) return "";
   const p = poprzednia(S.stan[k], si, "kg"), l = poprzednia(S.stan[k], si, "kg_l");
   return `<div class="kgpyt"><span>Wpisz ciężar</span><button type="button" data-act="kg_szybko" data-k="${esc(k)}" data-si="${si}">`
-    + (p || l ? `${esc([l ? p && "P " + p : p, l && "L " + l].filter(Boolean).join(" "))} kg, jak poprzednio` : "Bez ciężaru") + `</button></div>`;
+    + (p || l ? esc(jakNapis(opisKg(p, l))) : "Bez ciężaru") + `</button></div>`;
 }
 // Movement Prep: bez kilogramów, serii i powtórzeń, zostaje notatka (Filip 2026-12-25)
 const samaNotatka = (k) => /^Prep/.test((S.meta[k] || {}).section || "");
@@ -934,6 +955,7 @@ function kolejkuj(k) {
   if (stara) S.zalatwione.add(String(stara.id));   // zastąpiona — z localStorage też znika
   S.kolejka[miejsceOp(op)] = op;   // nowsza wersja ćwiczenia zastępuje starszą
   S.brudne[k] = false;
+  if (!S.kon) zegarRusz();      // także gdy ekran końca zniknął po przeładowaniu, a trening trwa dalej
   zapiszLS();
   zapamietajTrening(c);
   aktualizujKropki();
@@ -1367,14 +1389,15 @@ function render() {
   if (S.tr) { renderTrening(); return; }
   let h = "";
   const gr = grupy();
-  // bez „Zacznij trening”, gdy zakończony trening czeka w telefonie na zasięg
+  // bez „Rozpocznij trening”, gdy zakończony trening czeka w telefonie na zasięg
   if (S.rola === "zawodnik" && !S.podglad && S.ctx && S.karty.length && S.status.stan !== "Zapisany"
       && !S.kolejka["k|" + ctxKlucz(S.ctx)]) {
     // postęp: ile ćwiczeń już rozstrzygniętych (pasek dopiero po pierwszym)
     const wsz = S.karty.map(kl), zr = wsz.filter(rozstrzygnieta).length;
     if (wsz.some((k) => !S.autoOk[k] && rozstrzygnieta(k))) h += `<div class="postep"><div class="ptor"><i style="width:${Math.round(100 * zr / wsz.length)}%"></i></div>`
       + `<span>${zr} z ${wsz.length} ćwiczeń</span></div>`;
-    h += `<button type="button" class="start" data-act="start">▶︎ Zacznij trening</button>`;
+    h += zegar() ? `<div class="trwa"><span class="zegar" role="timer" aria-label="Czas treningu">${zegarTxt(zegar())}</span><button type="button" data-act="start">Krok po kroku</button></div>`
+      : `<button type="button" class="start" data-act="start">▶︎ Rozpocznij trening</button>`;
   }
   const rozmiar = {}, szer = szeroki();
   for (const g of gr) rozmiar[g.key] = g.ks.length;
@@ -1506,6 +1529,44 @@ function trStyl(on) {
     } else if (!on && el) el.remove();
   } catch (e) {}
 }
+// Czas treningu (Filip 2026-12-27): rusza przy „Rozpocznij trening”, staje przy „Zakończ trening”, a „Wróć do treningu” albo
+// kolejny wpis puszcza go dalej. Liczony od godziny startu i trzymany w telefonie, osobno dla każdego treningu: blokada ekranu
+// i przeładowanie go nie zatrzymują. Nie liczy się przerwa, w której nikt nie trenował: ponad 30 min po „Zakończ” albo ponad
+// 3 godziny bez żadnego wpisu (zapomniane „Zakończ” dawało 510 min, a poprawka ciężaru po trzech godzinach 240 zamiast 60)
+const MINUTA = 60000, CZAS_MAX = 600, PO_KONCU = 30, BEZ_WPISU = 180;      // minuty; więcej niż CZAS_MAX serwer nie przyjmuje (ustaw_ocene)
+const zegarTu = () => (S.ctx && S.zegar[ctxKlucz(S.ctx)]) || null;
+const przerwa = (z) => { const p = Date.now() - z.ost; return p > (z.stoi ? PO_KONCU : BEZ_WPISU) * MINUTA ? p : 0; };
+const zegarMs = (z) => Math.max(0, (z.stoi || przerwa(z) ? z.ost : Date.now()) - z.start);
+// sam start bez żadnego wpisu albo niewysłany trening z innego dnia: na liście znów jest „Rozpocznij trening”
+const zegarStary = (z) => !!przerwa(z) && (z.ost === z.start || new Date(z.ost).toDateString() !== new Date().toDateString());
+function zegar() { const z = zegarTu(); return z && !zegarStary(z) ? z : null; }
+function zegarUstaw(z) {
+  if (z) S.zegar[ctxKlucz(S.ctx)] = z; else delete S.zegar[ctxKlucz(S.ctx)];
+  naLS("zegar", S.zegar);
+}
+// wpis w treningu albo powrót do niego; czas z innego dnia przepada, bo należy do tamtego treningu
+function zegarRusz() {
+  const z = zegarTu(), pam = S.konPam[ctxKlucz(S.ctx)] || {}, t = Date.now();
+  if (!zegarStary(z || { start: 0, ost: pam.t || t, stoi: true })) {
+    if (z) zegarUstaw({ start: z.start + przerwa(z), ost: t, stoi: false });
+    return;
+  }
+  zegarUstaw(null);
+  if (pam.czas) { pam.czas = ""; naLS("kon", S.konPam); }
+}
+// do pola na końcu, także z wczoraj, gdy „Zakończ” pada następnego dnia; "" = nie wiadomo
+function zegarMin() {
+  const z = zegarTu(), m = z ? Math.round(zegarMs(z) / MINUTA) : 0;
+  return !z || m > CZAS_MAX || (!m && !zegar()) ? "" : String(Math.max(1, m));
+}
+function zegarTxt(z) {
+  const s = Math.floor(zegarMs(z) / 1000), g = Math.floor(s / 3600), dwa = (x) => String(x).padStart(2, "0"), m = Math.floor(s / 60) % 60;
+  return (g ? `${g}:${dwa(m)}` : m) + ":" + dwa(s % 60);
+}
+setInterval(() => {
+  const z = zegar();
+  if (z) root.querySelectorAll(".zegar").forEach((el) => { el.textContent = zegarTxt(z); });
+}, 1000);
 const trLS = () => LS.replace("outbox", "tr");
 // tryb treningu i koniec przerwy przeżywają przeładowanie (iOS po powrocie
 // z filmu) — przerwa znikała (TR-05)
@@ -1615,7 +1676,8 @@ function renderTrening() {
   const [z, n] = postep();
   let h = `<div class="trbar"><button type="button" class="wstecz" data-act="wstecz"${krokWstecz() ? "" : " disabled"}`
     + ` aria-label="Wróć do poprzedniej serii"><b>‹</b>Cofnij</button>`
-    + `<div class="trtyt"><b>${esc(txt(S.status.tytul) || "Trening")}</b><span>${z} z ${n} ćwiczeń</span></div>`
+    + `<div class="trtyt"><b>${esc(txt(S.status.tytul) || "Trening")}</b>`
+    + (zegar() ? `<em class="zegar" role="timer" aria-label="Czas treningu">${zegarTxt(zegar())}</em>` : "") + `<span>${z} z ${n} ćwiczeń</span></div>`
     + `<button type="button" data-act="wyjdz">Wyjdź</button></div>`
     + htmlEtapy();
   if (S.timer) h += htmlPrzerwa();
@@ -1688,31 +1750,45 @@ function koniecPrzerwy() {
    Filip 2026-12-24: jeden przycisk → pytanie „zrobiłeś wszystkie serie i
    wpisałeś ciężary?”. „Tak” — nieodhaczone serie liczą się jako zrobione.
    „Nie” — zaznacza, czego nie zrobił, i pisze dlaczego (reszta = zrobione).
-   Do tego ocena ciężkości sesji 1–10. Dopiero „Zatwierdź i wyślij” wysyła
-   trening (jedna wysyłka, jak dotąd). */
+   Do tego ocena ciężkości sesji 1–10 i czas z zegara w minutach, do poprawienia
+   (kto zapomniał kliknąć start albo koniec, wpisuje sam; pole może zostać puste).
+   Dopiero „Zatwierdź i wyślij” wysyła trening (jedna wysyłka, jak dotąd). */
+const konCzasOk = (v) => !txt(v) || /^\d+$/.test(txt(v)) && +txt(v) >= 1 && +txt(v) <= CZAS_MAX;
 const konNiezrobione = () => S.karty.map(kl).filter((k) => S.stan[k] && ileOk(k) < ileWierszy(k));
-// główne ćwiczenia zrobione (albo zaraz policzone jako zrobione) bez żadnego ciężaru: trzeba go
+// główne ćwiczenia zrobione (albo zaraz policzone jako zrobione) z serią bez ciężaru: trzeba go
 // wpisać tutaj, przed wysłaniem (Filip 2026-12-25; akcesoriów i ISO ekran nie wypomina)
-function konBezKg() {
-  const kon = S.kon || {};
-  return S.karty.filter((karta) => (karta.kg_trzeba || []).some(Boolean)).map(kl).filter((k) => {
-    const st = S.stan[k];
-    if (!st) return false;
-    const nie = kon.odp === "nie" && (kon.poz[k] || {}).tak;
-    const dolicze = !!kon.odp && !nie && ileOk(k) < ileWierszy(k);
-    if (!ileOk(k) && !dolicze) return false;
-    return !st.serie.some((x) => txt(x.kg) || txt(x.kg_l));
-  });
+function konSerieBezKg(k) {
+  const kon = S.kon || {}, dolicze = !!kon.odp && !(kon.odp === "nie" && (kon.poz[k] || {}).tak), out = [];
+  for (let i = 0, n = ileWierszy(k); i < n; i++) {
+    const s = S.stan[k].serie[i] || {};
+    if (s.stan === "ok" ? (S.meta[k].kg_trzeba || [])[i] && !txt(s.kg) && !txt(s.kg_l) : !s.stan && dolicze && brakKg(k, i)) out.push(i);
+  }
+  return out;
 }
+// „jak poprzednio”: każda seria bierze ciężar sprzed siebie; "" = nie ma skąd
+const JAK = "=";
+function konJak(k, i) {
+  const o = opisKg(poprzednia(S.stan[k], i, "kg"), poprzednia(S.stan[k], i, "kg_l"));
+  return o === BW ? "" : o;
+}
+// pola ekranu końca: osobno serie bez wcześniejszego ciężaru (id = k), osobno te z podpowiedzią (id = "=" + k).
+// „Bez ciężaru” sprzed powrotu do treningu nie trafia do serii po wpisanym później ciężarze (2026-12-27)
+const konBezKg = () => S.karty.map(kl).filter((k) => S.stan[k]).flatMap((k) => {
+  const w = konSerieBezKg(k), z = w.filter((i) => konJak(k, i));
+  return [{ k, id: k, serie: w.filter((i) => !konJak(k, i)), jak: "" },
+    { k, id: JAK + k, serie: z, jak: [...new Set(z.map((i) => konJak(k, i)))].join(" / ") }].filter((x) => x.serie.length);
+});
+const konKg = (x) => S.kon.kg[x.id] === JAK ? x.jak : txt(S.kon.kg[x.id]);
 const konSkip = (k) => S.stan[k].serie.slice(0, ileWierszy(k)).some((s) => s.stan === "skip");
 function konOtworz() {
   // wrócił do treningu, przeładował stronę albo trener zmienił listę ćwiczeń i znów kończy:
   // odpowiedź, ocena, uwaga i powody zostają (nie wpisuje drugi raz)
   const pam = S.konPam[ctxKlucz(S.ctx)] || {}, stare = {}, poz = {}, kg = {};
   for (const x of pam.karty || []) {
-    const karta = (x.poz || x.kg) && kartaWpisu(metryczka(x, pam.karty), S.karty);
+    const karta = (x.poz || x.kg || x.kgJak) && kartaWpisu(metryczka(x, pam.karty), S.karty);
     if (karta && x.poz) stare[kl(karta)] = x.poz;
     if (karta && x.kg) kg[kl(karta)] = x.kg;
+    if (karta && x.kgJak) kg[JAK + kl(karta)] = x.kgJak;
   }
   let odp = pam.odp || "";
   for (const k of konNiezrobione()) {
@@ -1722,16 +1798,17 @@ function konOtworz() {
     poz[k] = { tak: pomin || !!p.tak, powod: p.powod || txt(S.stan[k].notatka) };
     if (pomin) odp = "nie";
   }
-  S.kon = { odp, poz, kg, ocena: pam.ocena || +S.status.ocena || 0, uwaga: pam.uwaga || txt(S.status.uwaga), brak: "" };
+  S.kon = { odp, poz, kg, ocena: pam.ocena || +S.status.ocena || 0, uwaga: pam.uwaga || txt(S.status.uwaga), brak: "",
+    czas: zegarMin() || pam.czas || "" };
 }
 // ekran końca w telefonie, osobno dla każdego treningu i tygodnia, do „Zatwierdź i wyślij”:
 // ginął po przeładowaniu, po „Wstecz” i po zmianie listy przez trenera (2026-12-24)
 function konZapisz() {
   const kon = S.kon;
-  S.konPam[ctxKlucz(S.ctx)] = { t: Date.now(), odp: kon.odp, ocena: kon.ocena, uwaga: kon.uwaga,
+  S.konPam[ctxKlucz(S.ctx)] = { t: Date.now(), odp: kon.odp, ocena: kon.ocena, uwaga: kon.uwaga, czas: kon.czas,
     karty: S.karty.map((x) => {
       const p = kon.poz[kl(x)], st = S.stan[kl(x)];
-      return { i: x.i, exercise: x.exercise, dawka_pelna: x.dawka_pelna, kg: kon.kg[kl(x)] || "",
+      return { i: x.i, exercise: x.exercise, dawka_pelna: x.dawka_pelna, kg: kon.kg[kl(x)] || "", kgJak: kon.kg[JAK + kl(x)] || "",
         poz: p && { tak: p.tak, powod: p.powod === txt(st.notatka) ? "" : p.powod, skip: konSkip(kl(x)) } };
     }) };
   naLS("kon", S.konPam);
@@ -1758,16 +1835,20 @@ function renderKoniec() {
           + `</div>`;
       }).join("") + `</div>`;
   } else if (!lista.length) h += `<div class="konok">✓ Wszystkie serie odhaczone</div>`;
-  if (bez.length && (kon.odp || !lista.length)) h += `<div class="kontyt">Wpisz ciężar</div>` + bez.map((k) => {
-    const v = txt(kon.kg[k]), dk = `data-k="${esc(k)}"`;
-    return `<div class="konkg"><span>${esc(S.meta[k].exercise)}</span><input class="nwpis${kon.brak && !v ? " brak" : ""}" ${dk} data-kon="kg" type="text"`
-      + ` inputmode="decimal" maxlength="12" placeholder="kg" autocomplete="off" aria-label="Ciężar: ${esc(S.meta[k].exercise)}" value="${esc(v)}">`
-      + `<button type="button" data-act="kon_bw" ${dk}>Bez ciężaru</button></div>`;
+  if (bez.length && (kon.odp || !lista.length)) h += `<div class="kontyt">Wpisz ciężar</div>` + bez.map((x) => {
+    const { k, id, serie, jak } = x, v = konKg(x), dk = `data-k="${esc(k)}" data-id="${esc(id)}"`;
+    const ktore = S.stan[k].serie.some((s) => txt(s.kg) || txt(s.kg_l)) ? `<small>${serie.length > 1 ? "serie" : "seria"} ${serie.map((i) => i + 1).join(", ")}</small>` : "";
+    return `<div class="konkg${jak ? " konjak" : ""}"><span>${esc(S.meta[k].exercise)}${ktore}</span><input class="nwpis${kon.brak && !v ? " brak" : ""}" ${dk} data-kon="kg" type="text"`
+      + ` inputmode="decimal" maxlength="12" placeholder="kg" autocomplete="off" aria-label="Ciężar: ${esc(S.meta[k].exercise)}" value="${esc(kon.kg[id] === JAK && /\s/.test(v) ? "" : v)}">`
+      + (jak ? `<button type="button" class="${kon.kg[id] === JAK ? "on" : ""}" data-act="kon_bw" ${dk}>${esc(jakNapis(jak))}</button></div>`
+        : `<button type="button" data-act="kon_bw" ${dk}>Bez ciężaru</button></div>`);
   }).join("");
   h += `<div class="kontyt">Jak ciężka była sesja?</div><div class="konskala" role="group" aria-label="Ciężkość sesji od 1 do 10">`;
   for (let i = 1; i <= 10; i++) h += `<button type="button" class="${kon.ocena === i ? "on" : ""}" data-act="kon_ocena" data-v="${i}"`
     + ` aria-pressed="${kon.ocena === i}">${i}</button>`;
   h += `</div><div class="konopis"><span>bardzo lekko</span><span>maksymalnie</span></div>`
+    + `<label class="konczas"><span class="kontyt">Czas treningu</span><input class="nwpis${kon.brak && !konCzasOk(kon.czas) ? " brak" : ""}" data-kon="czas" type="text"`
+    + ` inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Czas treningu w minutach" value="${esc(kon.czas)}" data-z="${esc(kon.czas)}"><span>min</span></label>`
     + `<textarea class="konuwaga" data-kon="uwaga" rows="1" maxlength="500" placeholder="Uwaga dla trenera (opcjonalnie)"`
     + ` aria-label="Uwaga dla trenera">${esc(kon.uwaga)}</textarea>`
     + (kon.brak ? `<div class="odrz">${esc(kon.brak)}</div>` : "")
@@ -1794,9 +1875,10 @@ function konBrak() {
     if (!zazn.length) return "Zaznacz, czego nie zrobiłeś — albo wybierz „Tak, wszystko”.";
     if (zazn.some((k) => txt(kon.poz[k].powod).length < 3)) return "Napisz krótko, dlaczego nie zrobiłeś zaznaczonych ćwiczeń.";
   }
-  const bez = konBezKg().filter((k) => !txt(kon.kg[k]));
-  if (bez.length) return "Wpisz ciężar: " + bez.map((k) => S.meta[k].exercise).join(", ") + ".";
+  const bez = konBezKg().filter((x) => !konKg(x));
+  if (bez.length) return "Wpisz ciężar: " + [...new Set(bez.map((x) => S.meta[x.k].exercise))].join(", ") + ".";
   if (!kon.ocena) return "Oceń ciężkość sesji od 1 do 10.";
+  if (!konCzasOk(kon.czas)) return `Czas treningu wpisz w minutach, od 1 do ${CZAS_MAX}.`;
   return "";
 }
 // tryb strony hosta (link na Vercelu chowa tygodnie i dni, gdy trwa trening albo zakończenie)
@@ -1805,13 +1887,17 @@ function zglosTryb() {
   // bez isStreamlitMessage: w aplikacji Streamlita nikt tego nie czyta i nie ostrzega
   if (t !== S.trybHosta) { S.trybHosta = t; try { parent.postMessage({ type: "aph:tryb", tryb: t }, "*"); } catch (e) {} }
 }
+const konSlad = () => {
+  const t = [+S.status.ocena && `ciężkość sesji ${+S.status.ocena}/10`, +S.status.czas && `${+S.status.czas} min`].filter(Boolean).join(" · ");
+  return t && `<span class="ocena">${t}</span>`;
+};
 function renderStopka() {
   const el = document.getElementById("stopka");
   zglosTryb();
   if (!S.ctx || !S.karty.length || S.kon) { el.innerHTML = ""; return; }
   if (S.podglad) {
     el.innerHTML = S.status.stan === "Zapisany" ? `<div class="zapisany">✓ Zapisany${S.status.data ? " " + esc(S.status.data) : ""}</div>`
-      + (+S.status.ocena ? `<span class="ocena">ciężkość sesji ${+S.status.ocena}/10</span>` : "") : "";
+      + konSlad() : "";
     return;
   }
   if (S.tr && S.cel) {
@@ -1824,7 +1910,7 @@ function renderStopka() {
   if (czeka) h = `<button type="button" class="zakoncz" disabled>${S.offline ? "W telefonie — wyślę po powrocie zasięgu" : "Zapisuję…"}</button>`;
   else if (S.status.stan === "Zapisany") {
     h = `<div class="zapisany">✓ Zapisany${S.status.data ? " " + esc(S.status.data) : ""}</div>`
-      + (S.rola === "zawodnik" && +S.status.ocena ? `<span class="ocena">ciężkość sesji ${+S.status.ocena}/10</span>` : "");
+      + (S.rola === "zawodnik" ? konSlad() : "");
     // zawodnik poprawił wpis po zapisie — poprawka też czeka w telefonie
     if (wstrzymane() && Object.values(S.kolejka).some((op) => ctxKlucz(op) === ctxKlucz(S.ctx)))
       h += `<button type="button" class="zakoncz" data-act="wyslij">Wyślij poprawki</button>`;
@@ -2156,6 +2242,8 @@ window.addEventListener("message", (ev) => {
     S.niezap = [].concat(zLS("niezap") || []);
     S.konPam = zLS("kon") || {};
     for (const x of Object.keys(S.konPam)) if (!(Date.now() - (S.konPam[x] || {}).t < TTL)) delete S.konPam[x];
+    S.zegar = zLS("zegar") || {};
+    for (const x of Object.keys(S.zegar)) if (!(Date.now() - (S.zegar[x] || {}).ost < TTL)) delete S.zegar[x];
     if (a.ctx && przygarnij(a.ctx.plan_id)) zapiszLS();
     if (S.gotowy && oczekujace()) SEND();
   }
@@ -2339,10 +2427,13 @@ root.addEventListener("click", (e) => {
       zmienione(k);
       break;
     }
-    case "start":
+    case "start": {
       nowyWidok();
+      const t = Date.now();
+      if (zegar()) zegarRusz(); else zegarUstaw({ start: t, ost: t, stoi: false });
       trWejdz();
       break;
+    }
     case "etap": {
       // przeskok do etapu: ✓ z automatu przed nim zostają jako zrobione, nic do klikania
       if (Date.now() - S.tKrok < 450) break;
@@ -2481,6 +2572,7 @@ root.addEventListener("click", (e) => {
       nowyWidok();
       zdejmijFokus();
       S.kon = null;
+      if (zegar()) zegarRusz();
       S.przewin = false;
       render();
       break;
@@ -2509,9 +2601,9 @@ root.addEventListener("click", (e) => {
       if (S.kon.brak) S.kon.brak = konBrak();
       render();
       break;
-    case "kon_bw":
+    case "kon_bw":            // jak w poprzedniej serii albo bez ciężaru
       if (!S.kon) break;
-      S.kon.kg[k] = BW;
+      S.kon.kg[b.dataset.id] = b.dataset.id[0] === JAK ? JAK : BW;
       if (S.kon.brak) S.kon.brak = konBrak();
       render();
       break;
@@ -2523,20 +2615,28 @@ root.addEventListener("click", (e) => {
       nowyWidok();
       const kon = S.kon;
       // ciężar głównego ćwiczenia wpisany na tym ekranie: do każdej jego serii, która go potrzebuje
-      for (const kk of konBezKg()) {
-        for (let i = 0, n = ileWierszy(kk); i < n; i++) if ((S.meta[kk].kg_trzeba || [])[i] && stanW(S.stan[kk], i) !== "skip") seria(S.stan[kk], i).kg = txt(kon.kg[kk]);
+      for (const { k: kk, id, serie } of konBezKg()) {
+        const st = S.stan[kk], jak = kon.kg[id] === JAK;
+        for (const i of serie) {
+          const w = seria(st, i);
+          w.kg = jak ? poprzednia(st, i, "kg") : txt(kon.kg[id]);
+          if (jak) w.kg_l = poprzednia(st, i, "kg_l");
+          else if (S.meta[kk].strony && w.kg !== BW) w.kg_l = w.kg;      // jedna liczba = obie strony
+        }
         kolejkuj(kk);
       }
       // zaznaczone jako nie zrobione: brakujące serie dostają ✕, powód idzie jako notatka
-      // ćwiczenia; reszta (albo wszystko przy „Tak, wszystko”) liczy się jako zrobiona
+      // ćwiczenia; reszta (albo wszystko przy „Tak, wszystko”) liczy się jako zrobiona,
+      // tylko seria z ✕ postawionym w trakcie treningu zostaje pominięta
       for (const kk of konNiezrobione()) {
         const st = S.stan[kk], n = ileWierszy(kk), nie = kon.odp === "nie" && (kon.poz[kk] || {}).tak;
         for (let i = 0; i < n; i++) {
           const w = seria(st, i);
-          if (w.stan === "ok") continue;
-          if (nie) w.stan = "skip"; else { w.stan = ""; odhacz(kk, i); }
+          if (w.stan) continue;
+          if (nie) w.stan = "skip"; else odhacz(kk, i);
         }
-        if (nie) { st.notatka = txt(kon.poz[kk].powod); st.notZm = true; }
+        const { tak, powod } = kon.poz[kk] || {};
+        if (nie || (tak && konSkip(kk) && txt(powod) && txt(powod) !== txt(st.notatka))) { st.notatka = txt(kon.poz[kk].powod); st.notZm = true; }
         przytnij(st);
         S.odrz[kk] = "";
         kolejkuj(kk);
@@ -2551,7 +2651,8 @@ root.addEventListener("click", (e) => {
       if (S.tr) trWyjdz();
       const c = S.ctx;
       const op = { id: nowyId(), typ: "koniec", t: Date.now(), d: dzisiaj(),
-        plan_id: c.plan_id, sess_id: c.sess_id, wk: c.wk, raz: c.raz, ocena: kon.ocena, uwaga: txt(kon.uwaga) };
+        plan_id: c.plan_id, sess_id: c.sess_id, wk: c.wk, raz: c.raz, ocena: kon.ocena, uwaga: txt(kon.uwaga), czas: +txt(kon.czas) || null };
+      zegarUstaw(null);
       S.kolejka[miejsceOp(op)] = op;
       S.odrzKoniec = "";
       // wysłany trening to czysta lista — karty rozwinięte w trakcie nie zostają otwarte
@@ -2567,7 +2668,13 @@ root.addEventListener("click", (e) => {
       zdejmijFokus();
       splucz();
       // zawodnik: osobny ekran z pytaniem, niezrobionymi i oceną sesji
-      if (S.rola === "zawodnik") { nowyWidok(); konOtworz(); S.przewin = true; render(); break; }
+      if (S.rola === "zawodnik") {
+        nowyWidok();
+        const z = zegarTu();
+        if (z && !z.stoi) zegarUstaw({ start: z.start, ost: przerwa(z) ? z.ost : Date.now(), stoi: true });
+        konOtworz(); S.przewin = true; render();
+        break;
+      }
       // pusty albo (u zawodnika) niedokończony trening — drugie stuknięcie potwierdza
       const pytaj = !!koniecPytanie();
       if (pytaj && !S.pewnyKoniec) { S.pewnyKoniec = Date.now(); renderStopka(); wysokosc(); break; }
@@ -2719,7 +2826,14 @@ root.addEventListener("input", (e) => {
   const el = e.target, k = el.dataset && el.dataset.k;
   if (el.dataset && el.dataset.kon) {             // ekran „Zakończ trening”
     if (!S.kon) return;
-    if (el.dataset.kon === "kg") { S.kon.kg[k] = el.value; el.classList.remove("brak"); konZapisz(); return; }
+    if (el.dataset.kon === "kg") { S.kon.kg[el.dataset.id] = el.value; el.classList.remove("brak"); el.parentNode.querySelector("button").classList.remove("on"); konZapisz(); return; }
+    if (el.dataset.kon === "czas") {      // poprawka cofa start zegara: po „Wróć do treningu” liczy dalej od poprawionego
+      S.kon.czas = el.value; el.classList.remove("brak");
+      const z = zegarTu();
+      if (z && txt(el.value) && konCzasOk(el.value)) zegarUstaw({ start: z.ost - el.value * MINUTA, ost: z.ost, stoi: true });
+      konZapisz();
+      return;
+    }
     if (el.dataset.kon === "uwaga") S.kon.uwaga = el.value;
     else if (S.kon.poz[k]) { S.kon.poz[k].powod = el.value; el.classList.remove("brak"); }
     konZapisz();
@@ -2768,6 +2882,7 @@ root.addEventListener("focusout", (e) => {
     el.value = z;
     const sr = ((S.stan[el.dataset.k] || {}).serie || [])[+el.dataset.si];
     if (sr && sr.stan === "ok" && !txt(sr[el.dataset.f])) { sr[el.dataset.f] = z; S.brudne[el.dataset.k] = true; }
+    if (el.dataset.kon === "czas" && S.kon) { S.kon.czas = z; konZapisz(); }
   }
   if (e.target.dataset && e.target.dataset.kon) return;
   const k = e.target.dataset && e.target.dataset.k;

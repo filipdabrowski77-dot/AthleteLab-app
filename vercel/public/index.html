@@ -307,10 +307,11 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   // ── tydzień i trening ──
   // Bieżący tydzień = pierwszy, w którym nie wszystkie treningi są zrobione
   // (Filip 2026-11-11: „zrobisz week 1, to się aktualizuje na week 2”), nie z dat.
-  const zCw = (d) => d.treningi.filter((t) => t.ma_cw);
+  // treningi tygodnia w: dzień, którego wszystkie ćwiczenia zaczynają się później, nie czeka na zrobienie
+  const zCw = (d, w) => d.treningi.filter((t) => t.ma_cw && (t.done.includes(String(w))
+    || ((d.dane[`${t.id}|${w}`] || {}).karty || []).length > 0));
   function tydzienZrobiony(d, w) {
-    const z = zCw(d);
-    return z.length > 0 && z.every((t) => t.done.includes(String(w)));
+    return d.treningi.some((t) => t.ma_cw) && zCw(d, w).every((t) => t.done.includes(String(w)));
   }
   const ktoryRaz = (d, w) => ((d.powtorki || {})[w] || {}).raz || 1;       // 2 = tydzień robiony od nowa
   function pierwszyOtwarty(d) {
@@ -319,7 +320,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     return n;
   }
   function pierwszyDzien(d, w) {
-    const z = zCw(d);
+    const z = zCw(d, w);
     return (z.find((t) => !t.done.includes(String(w))) || z[0] || d.treningi[0] || {}).id || null;
   }
   // wybór poprawny dla planu na ekranie; brak = domyślny (pierwszy niezrobiony)
@@ -328,7 +329,9 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     if (!d) return;
     const n = d.plan.tygodnie;
     if (!(S.wk >= 1 && S.wk <= n)) S.wk = pierwszyOtwarty(d);
-    if (!S.sid || !d.treningi.some((t) => t.id === S.sid)) S.sid = pierwszyDzien(d, S.wk);
+    // dzień, który zaczyna się później, w tym tygodniu jest pusty: „Przejdź do Week 1” otwiera pierwszy z ćwiczeniami
+    const z = zCw(d, S.wk);
+    if (!S.sid || !(z.length ? z : d.treningi).some((t) => t.id === S.sid)) S.sid = pierwszyDzien(d, S.wk);
   }
   // trening zaczęty w telefonie i jeszcze niewysłany — komponent zapisuje go pod aph.zaw.ctx.…
   // (12 h jak u niego). Po ponownym otwarciu linku kafelek mówi „w toku” i wraca prosto do niego;
@@ -457,16 +460,16 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     + ` aria-hidden="true"><rect x="3" y="5.5" width="24" height="21.5" rx="3.5"/><path d="M3 12.5h24M9.5 2.5v5.5M20.5 2.5v5.5M10.5 20l3.2 3 5.8-6"/></svg>`;
   // ekran główny: „Cześć, imię”, kafelek Aktualny plan, Performance tests i Poprzednie plany
   function rysujDom() {
-    const d = S.d, n = d.plan.tygodnie, z = zCw(d);
+    const d = S.d, n = d.plan.tygodnie, tyg = Array.from({ length: n }, (_, i) => zCw(d, i + 1));
     pokaz("dom"); frame.hidden = true;
     $("hej").innerHTML = d.plan.imie ? `Cześć,<br>${esc(d.plan.imie)}` : "Cześć";
-    const wszystkie = z.length * n;
-    const zrobione = z.reduce((a, t) => a + t.done.filter((x) => +x >= 1 && +x <= n).length, 0);
-    const wk = pierwszyOtwarty(d), nast = z.find((t) => !t.done.includes(String(wk)));
+    const wszystkie = tyg.reduce((a, z) => a + z.length, 0);
+    const zrobione = tyg.reduce((a, z, i) => a + z.filter((t) => t.done.includes(String(i + 1))).length, 0);
+    const wk = pierwszyOtwarty(d), nast = tyg[wk - 1].find((t) => !t.done.includes(String(wk)));
     const koniec = wszystkie > 0 && zrobione >= wszystkie, tok = wToku(d);
     let seg = "";
     for (let w = 1; w <= n; w++) seg += `<span class="sw${w === wk && !koniec ? " teraz" : ""}">`
-      + z.map((t) => `<i class="${t.done.includes(String(w)) ? "ok" : ""}"></i>`).join("") + `</span>`;
+      + tyg[w - 1].map((t) => `<i class="${t.done.includes(String(w)) ? "ok" : ""}"></i>`).join("") + `</span>`;
     let h = `<button type="button" class="k" data-act="plan" id="kafel_plan">`
       + `<span class="kg"><span class="et">Aktualny plan</span><span class="et">Week ${nrW(d, wk)}${n > 1 ? ` / ${nrW(d, n)}` : ""}</span></span>`
       + `<span class="kn">${esc(d.plan.nazwa || "Plan").replace(/ (\d[\d.,]*)$/, "\u00a0$1")}</span>`
@@ -727,7 +730,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const d = P();
     domyslny();
     pokaz("planw"); frame.hidden = false;
-    const n = d.plan.tygodnie, w = String(S.wk), z = zCw(d);
+    const n = d.plan.tygodnie, w = String(S.wk), z = zCw(d, w);
     const k = d.dane[`${S.sid}|${S.wk}`] || {}, st = k.status || {};
     $("tyt").textContent = d.plan.nazwa || "Plan";
     const zap = st.stan === "Zapisany";
@@ -744,7 +747,8 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     rysujPowt(d, zap);
     let h = "";
     for (let t = 1; t <= n; t++) {
-      const [kol, opis] = tydzienZrobiony(d, t) ? ["ok", "zrobiony"] : S.stary ? ["", ""] : t === akt ? ["teraz", "aktualny"] : ["potem", "przed Tobą"];
+      // tydzień z samymi kreskami (wolny) nie czeka na zrobienie, ale nikt go też nie zrobił
+      const [kol, opis] = tydzienZrobiony(d, t) ? (zCw(d, t).length ? ["ok", "zrobiony"] : ["", ""]) : S.stary ? ["", ""] : t === akt ? ["teraz", "aktualny"] : ["potem", "przed Tobą"];
       h += `<button type="button" class="o${t === S.wk ? " akt" : ""}${kol && " " + kol}" data-act="wk" data-v="${t}"`
         + ` aria-pressed="${t === S.wk}" aria-label="Week ${nrW(d, t)}${opis && ", " + opis}">Week ${nrW(d, t)}</button>`;
     }

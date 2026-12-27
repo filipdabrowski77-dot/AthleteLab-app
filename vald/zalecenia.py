@@ -186,11 +186,15 @@ def _zalecenia(dane: dict) -> dict:
     if d:
         f = _wiersz(testy["RSAIP"], "f100")
         sila, szybkosc = (all(_rnd(x[s][d], x["dec"]) >= x["cel"] for s in "LP" if x[s].get(d) is not None) for x in (w, f))
-        poziomy.append((max(1, w["poziom"][d]), ANKLE))
+        bez = any(w[s].get(d) is not None and f[s].get(d) is None for s in "LP")     # zły start: siły w 100 ms nie ma
+        if not (bez and rsi and w["poziom"][d] > 1):                # Level 2 czy 3 rozstrzyga siła w 100 ms, bez niej zostaje RSI
+            poziomy.append((max(1, w["poziom"][d]), ANKLE))
         if not sila:
             wn.append(_wn("stan", "najpierw siła", [ANKLE], LYDKA_SILA))
         elif not szybkosc:
             wn.append(_wn("stan", "siła jest, brakuje szybkości", [ANKLE], LYDKA_SZYBKOSC))
+        elif bez:
+            wn.append(_wn("stan", "siła jest, szybkość do powtórki", [ANKLE]))
         else:
             ok.append(_wn("lydka", "łydka silna i szybka", [ANKLE]))
         if zle.get("lydka"):

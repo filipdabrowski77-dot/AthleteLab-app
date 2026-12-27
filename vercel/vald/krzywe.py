@@ -43,12 +43,13 @@ def rozjazdy(o: dict, q, typ: str, sila_n: float = SILA_N) -> list[str]:
             zle.append(f"{opis}: krzywa {z_krzywej:.0f} N, VALD {x:.0f} N")
 
     if typ in ISO:
-        p, netto = o["start"], "Net " * (typ in NETTO)
-        tp = np.round(p["t0"] + np.arange(len(p["S"])) / p["hz"], 4)
+        p, netto = o.get("start", o), "Net " * (typ in NETTO)
         for k, strona, kol in (("S", "", ""), ("L", ", lewa", " (L)"), ("P", ", prawa", " (R)")):
             if k in o:
-                for ms in (100, 150, 200):
-                    sila(f"siła po {ms} ms{strona}", np.interp(ms / 1000, tp, p[k]), f"{netto}Force at {ms}ms{kol}")
+                for ms in (100, 150, 200) if "start" in o else (100, 200):      # cała krzywa ma punkt co 20 ms
+                    i = round((ms / 1000 - p["t0"]) * p["hz"])
+                    if "start" in o or i != np.argmax(p[k]):                    # w najbliższym punkcie stoi szczyt próby
+                        sila(f"siła po {ms} ms{strona}", p[k][i], f"{netto}Force at {ms}ms{kol}")
                 sila(f"Peak Force{strona}", max(o[k]), f"{netto}Peak Vertical Force{kol}")
         return zle
 

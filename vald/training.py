@@ -62,8 +62,8 @@ _STORE_KEY = "training_plans"
 # zapis trenera cofał serie odklikane w międzyczasie na telefonie — a tego
 # trener nie odtworzy, bo sam tego nie wpisywał (audyt 2026-09-20).
 # ocena_weeks / uwaga_weeks: ocena ciężkości sesji 1–10 i uwaga zawodnika
-# z „Zakończ trening” na telefonie (Filip 2026-12-24)
-_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date", "ocena_weeks", "uwaga_weeks", "powtorki")
+# z „Zakończ trening” na telefonie (Filip 2026-12-24); czas_weeks: ile minut trwał (2026-12-27)
+_WYKONANIE_SESJI = ("done_weeks", "started_weeks", "done_date", "ocena_weeks", "uwaga_weeks", "czas_weeks", "powtorki")
 # snapshot pól wykonania sprzed moich zmian — osobno dla każdego wątku.
 # Telefon zawodnika i panel trenera to wątki JEDNEGO procesu Streamlit;
 # wspólny słownik nadpisywał odczyt panelu w trakcie zapisu z telefonu
@@ -76,12 +76,36 @@ def _klucz_itemu(it: dict, i: int) -> str:
     return f"{i}|{(it.get('exercise') or '').strip().lower()}"
 
 
-def _po_nazwie(sesja: dict, it: dict) -> dict:
-    """Wykonanie itemu po nazwie, gdy pozycja się przesunęła; {} gdy nazwa
-    nie jest jedyna albo jej nie ma."""
-    n = "|" + (it.get("exercise") or "").strip().lower()
-    traf = [k for k in sesja if k != "_sesja" and k.endswith(n)]
-    return sesja[traf[0]] if len(traf) == 1 else {}
+def _skad_wykonanie(sesja: dict, items: list) -> list:
+    """Klucz wykonania w `sesja` dla każdej pozycji mojego zapisu ("" = brak): to samo miejsce i nazwa, potem
+    sama nazwa (trener wstawił wiersz wyżej), potem dawna nazwa (`bylo`: trener ją właśnie zmienił).
+    Każdy klucz najwyżej raz i do najbliższej pozycji, bo to samo ćwiczenie bywa w treningu dwa razy (2026-12-27)."""
+    def _n(x) -> str:
+        return str(x or "").strip().lower()
+
+    wolne = {k: (int(k.split("|", 1)[0]), k.split("|", 1)[1]) for k in sesja if k != "_sesja"}
+    wynik = [""] * len(items)
+    for pasuje in (lambda i, it, poz, n: (poz, n) == (i, _n(it.get("exercise"))),
+                   lambda i, it, poz, n: n == _n(it.get("exercise")),
+                   lambda i, it, poz, n: n in [_n(b) for b in it.get("bylo") or []]):
+        for _, i, k in sorted((abs(poz - i), i, k) for i, it in enumerate(items) if not wynik[i]
+                              for k, (poz, n) in wolne.items() if pasuje(i, it, poz, n)):
+            if not wynik[i] and k in wolne:
+                wynik[i] = k
+                del wolne[k]
+    return wynik
+
+
+def _dopisz_do_usunietych(sess: dict, it: dict, wpisy: dict) -> None:
+    """Zawodnik wpisał wyniki do ćwiczenia, które trener w tej samej chwili usunął: zostają przy usuniętym,
+    tak jak przy usunięciu po wpisie."""
+    usuniete = list(sess.get("removed_items") or [])
+    u = next((x for x in reversed(usuniete) if _klucz_itemu(x, 0) == _klucz_itemu(it, 0)), None)
+    if u is None:
+        u = copy.deepcopy(it)
+        usuniete.append(u)
+    u["weeks"] = {**item_weeks(u), **{wk: {**(item_weeks(u).get(wk) or {}), **pola} for wk, pola in wpisy.items()}}
+    sess["removed_items"] = usuniete
 
 
 def _zbierz_wykonanie(data: dict) -> dict:
@@ -117,6 +141,8 @@ def _scal_plany(swieze: dict, moje: dict) -> dict:
     baza = getattr(_watek, "baza", {})
     swieze_w = _zbierz_wykonanie(swieze)
     swieze_id = {p.get("id") for p in swieze.get("plans", [])}
+    swieze_poz = {(p.get("id"), s_.get("id") or ""): s_.get("items") or []
+                  for p in swieze.get("plans", []) for s_ in p.get("sessions") or []}
     moje_id = {p.get("id") for p in moje.get("plans", [])}
     wynik = []
     for p in moje.get("plans", []):
@@ -134,13 +160,10 @@ def _scal_plany(swieze: dict, moje: dict) -> dict:
                 sw = (s_sess.get("_sesja") or {}).get(k)
                 if sw is not None and m == bz and sw != bz:
                     s_[k] = sw
-            for i, it in enumerate(s_.get("items") or []):
-                kl = _klucz_itemu(it, i)
-                # trener wstawił/usunął wiersz nad ćwiczeniem w oknie cache —
-                # klucz z indeksem nie trafia, a serie zawodnika ginęły;
-                # ta sama nazwa (jedyna w treningu) wystarcza (audyt 2026-10-06)
-                s_it = s_sess.get(kl) if kl in s_sess else _po_nazwie(s_sess, it)
-                b_it = b_sess.get(kl) if kl in b_sess else _po_nazwie(b_sess, it)
+            poz = s_.get("items") or []
+            skad = _skad_wykonanie(s_sess, poz)
+            for it, ks, kb in zip(poz, skad, _skad_wykonanie(b_sess, poz)):
+                s_it, b_it = s_sess.get(ks) or {}, b_sess.get(kb) or {}
                 for wk, sw_pola in s_it.items():
                     par = (it.get("weeks") or {}).get(wk)
                     if par is None:
@@ -157,6 +180,10 @@ def _scal_plany(swieze: dict, moje: dict) -> dict:
                         m, bz = par.get(pole), (b_it.get(wk) or {}).get(pole)
                         if m == bz and sw != bz:
                             par[pole] = sw
+            for kl in s_sess.keys() - {"_sesja", *skad}:
+                nowe = {wk: w for wk, w in s_sess[kl].items() if w != (b_sess.get(kl) or {}).get(wk)}
+                if nowe:
+                    _dopisz_do_usunietych(s_, swieze_poz[pid, sid][int(kl.split("|", 1)[0])], nowe)
         wynik.append(p)
     # plan dodany przez kogoś innego po moim odczycie — nie kasuję go
     for p in swieze.get("plans", []):
@@ -422,11 +449,27 @@ def poza_tygodniem(it: dict, wk: int) -> bool:
     """Kreska w komórce tygodnia („-”) = ćwiczenia w tym tygodniu nie ma
     (Filip 2026-12-24: usunąć / dodać ćwiczenie na dany tydzień). Dziedziczy
     się jak dawka: kreska w W3 obowiązuje też w W4, aż trener wpisze dawkę.
+    Tak samo ćwiczenie rozpisane dopiero od późniejszego tygodnia: zawodnik widział je
+    w Week 1 bez dawki i odhaczał (2026-12-27). Bez rozpiski w żadnym tygodniu zostaje.
     Tydzień, w którym są już wpisy wykonania, zostaje widoczny."""
+    def _dawka(w: dict) -> list:
+        return [str(w.get(k) or "").strip() for k in ("sets_n", "reps", "intent")]
+
+    def _kreska(w: dict) -> bool:
+        return not _dawka(w)[0] and _dawka(w)[1] in ("-", "—", "–")
+
     p = week_params(it, wk)
-    if str(p.get("sets_n") or "").strip() or str(p.get("reps") or "").strip() not in ("-", "—", "–"):
+    if any(p.get(k) for k in _EXEC_FIELDS):
         return False
-    return not any(p.get(k) for k in _EXEC_FIELDS)
+    if _kreska(p):
+        return True
+    rozpisane = {int(k): w for k, w in item_weeks(it).items() if str(k).isdigit() and any(_dawka(w or {}))}
+    return not any(k <= int(wk) for k in rozpisane) and any(not _kreska(w) for w in rozpisane.values())
+
+
+def ma_cwiczenia(s: dict, wk: int) -> bool:
+    """Trening ma w tygodniu wk co robić; dzień, w którym wszystko zaczyna się później, nie czeka na zrobienie."""
+    return any(not poza_tygodniem(it, wk) for it in s.get("items") or [])
 
 
 # ── wykonanie treningu przez zawodnika (telefon) ──────────────────────────
@@ -640,10 +683,11 @@ def oznacz_koniec(plan: dict, sess_id: str, wk: int, dzien: str = "") -> dict:
     return plan
 
 
-def ustaw_ocene(plan: dict, sess_id: str, wk: int, ocena=None, uwaga=None) -> dict:
-    """Ocena ciężkości sesji (1–10) i uwaga zawodnika z ekranu „Zakończ
-    trening”. None = pola nie ruszam (stary telefon, ponowienie bez oceny);
-    pusta uwaga kasuje poprzednią. Ocena spoza 1–10 jest pomijana."""
+def ustaw_ocene(plan: dict, sess_id: str, wk: int, ocena=None, uwaga=None, czas=None) -> dict:
+    """Ocena ciężkości sesji (1–10), uwaga zawodnika i czas treningu w minutach
+    z ekranu „Zakończ trening”. None = pola nie ruszam (stary telefon, ponowienie
+    bez oceny); pusta uwaga kasuje poprzednią. Ocena spoza 1–10 i czas spoza
+    1–600 min są pomijane."""
     sess = next((s for s in ensure_sessions(plan) if s["id"] == sess_id), None)
     if sess is None:
         return plan
@@ -653,6 +697,8 @@ def ustaw_ocene(plan: dict, sess_id: str, wk: int, ocena=None, uwaga=None) -> di
         o = None
     if o is not None and 1 <= o <= 10:
         sess.setdefault("ocena_weeks", {})[str(wk)] = o
+    if str(czas or "").isdigit() and 1 <= int(czas) <= 600:
+        sess.setdefault("czas_weeks", {})[str(wk)] = int(czas)
     if uwaga is not None:
         u = str(uwaga).strip()[:500]
         uw = sess.setdefault("uwaga_weeks", {})
@@ -669,7 +715,7 @@ def ustaw_ocene(plan: dict, sess_id: str, wk: int, ocena=None, uwaga=None) -> di
 # drugi raz robi Week 2”). Zawodnik klika „Powtórz Week 2”: wyniki tego tygodnia przechodzą do
 # sess["powtorki"], a tydzień jest znów do zrobienia. Wpis to kopia treningu z tym jednym tygodniem,
 # więc historia i „Wykonane treningi” czytają go jak zwykły trening.
-_POLA_TYGODNI = ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks")
+_POLA_TYGODNI = ("done_weeks", "started_weeks", "ocena_weeks", "uwaga_weeks", "czas_weeks")
 _POLA_WPISU = ("sets_done", "session_note", "wpisana_nazwa")
 
 
@@ -706,6 +752,8 @@ def powtorz_tydzien(plan: dict, wk: int, oid: str, powod: str = "", dzien: str =
 
     def _odetnij(it: dict) -> dict:
         kopia = {**{a: b for a, b in it.items() if a != "weeks"}, "weeks": {k: copy.deepcopy(week_params(it, wk))}}
+        if poza_tygodniem(it, wk):      # kopia z jednym tygodniem nie wie, że ćwiczenie zaczyna się później
+            kopia["weeks"][k]["reps"] = "-"
         tyg = item_weeks(it).get(k)
         if tyg and any(tyg.get(f) for f in _POLA_WPISU):
             # puste pola zamiast usuniętych: _scal_plany przenosi wtedy też skasowanie
@@ -739,10 +787,11 @@ def cofnij_powtorke(plan: dict, wk: int) -> str:
         wpis = next((r for r in s.get("powtorki") or [] if (r["wk"], r["nr"]) == (int(wk), nr)), None)
         if wpis is None:
             continue
-        wolne = list(s.get("items") or [])
+        wolne, dawne = list(s.get("items") or []), [x.get("exercise") for x in wpis["items"]]
         for stary in wpis["items"]:
             wyk = {f: v for f, v in stary["weeks"][k].items() if f in _EXEC_FIELDS and v}
-            it = next((x for x in wolne if x.get("exercise") == stary.get("exercise")), None)
+            it = next((x for x in wolne if x.get("exercise") == stary.get("exercise")), None) or next(
+                (x for x in wolne if stary.get("exercise") in (x.get("bylo") or []) and x.get("exercise") not in dawne), None)
             if it is not None:
                 wolne.remove(it)
                 if wyk:
@@ -962,9 +1011,10 @@ def dodaj_cwiczenie(plan: dict, sess_id: str, section: str, exercise: str,
 
 def zamien_cwiczenie(plan: dict, sess_id: str, item_i: int, exercise: str,
                      nowe: str, dawka: str = "", wk: int = 1) -> bool:
-    """Inne ćwiczenie w tym samym miejscu (cały plan, numer i sekcja
-    zostają). Nowa dawka — od tygodnia wk; wpisy tygodnia (kg/serie/
-    notatka) zostają. Bez dawki rozpiska bez zmian."""
+    """Inne ćwiczenie w tym samym miejscu (numer i sekcja zostają). Nowa dawka — od tygodnia wk; wpisy
+    tygodnia (kg/serie/notatka) zostają. Bez dawki rozpiska bez zmian. Gdy wcześniejsze tygodnie są już
+    zrobione, stare ćwiczenie zostaje w nich pod swoją nazwą, a nowe wchodzi od tygodnia wk: inaczej
+    „nie zrobił, ból kolana” przechodziło na ćwiczenie, którego wtedy nie było (2026-12-27)."""
     sess = next((s for s in ensure_sessions(plan) if s["id"] == sess_id), None)
     nazwa = (nowe or "").strip()
     if sess is None or not nazwa:
@@ -972,13 +1022,24 @@ def zamien_cwiczenie(plan: dict, sess_id: str, item_i: int, exercise: str,
     j = _znajdz_item(sess, item_i, exercise)
     if j < 0:
         return False
-    it = sess["items"][j]
-    if nazwa.strip().lower() != (it.get("exercise") or "").strip().lower():
-        # uwagi z planu („do przepalenia”) opisywały stare ćwiczenie — zawodnik
-        # widział je przy nowym (e2e 2026-10-06); notatka z sesji zostaje w weeks
-        it["note"] = ""
-    stara, it["exercise"] = it.get("exercise") or "", nazwa
-    zapamietaj_nazwe(it, stara)
+    it, tyg = sess["items"][j], int(wk)
+    inne = nazwa.lower() != (it.get("exercise") or "").strip().lower()
+    if inne and any(k.isdigit() and int(k) < tyg and any(w.get(f) for f in _EXEC_FIELDS)
+                    for k, w in item_weeks(it).items()):
+        stare, it = it, {**copy.deepcopy(it), "exercise": nazwa, "note": "", "weeks": {
+            str(tyg): copy.deepcopy(week_params(it, tyg)),
+            **{k: copy.deepcopy(w) for k, w in item_weeks(it).items() if k.isdigit() and int(k) > tyg}}}
+        it.pop("bylo", None)
+        stare["weeks"] = {**{k: w for k, w in item_weeks(stare).items() if k.isdigit() and int(k) < tyg},
+                          str(tyg): {"sets_n": "", "reps": "-", "intent": "", "rest": ""}}
+        sess["items"].insert(j + 1, it)
+    else:
+        if inne:
+            # uwagi z planu („do przepalenia”) opisywały stare ćwiczenie — zawodnik
+            # widział je przy nowym (e2e 2026-10-06); notatka z sesji zostaje w weeks
+            it["note"] = ""
+        stara, it["exercise"] = it.get("exercise") or "", nazwa
+        zapamietaj_nazwe(it, stara)
     if (dawka or "").strip():
         params = dict(week_params(it, wk))
         _d = lambda p: [str(p.get(k) or "").strip() for k in ("sets_n", "reps", "intent")]
