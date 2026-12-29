@@ -4,7 +4,8 @@ Plany i wykonanie leżą w Supabase, więc telefon czyta je sam. Wyników testó
 tam nie ma — ta apka wysyła je do dokumentu `trener_telefon`, gdy coś się zmieni (wątek w app.py, obok wyników na linkach).
 
 Filip 2026-12-29: „wyniki może nie wszystkie, tylko rozwijana lista: główna performance i asymetrie w rozwijanej”. Metryki
-liczy testy_link.dla_osoby (te same liczby co na laptopie i u podopiecznego), tu dochodzą testy siły dwójek i asymetrie.
+liczy testy_link.dla_osoby (te same liczby co na laptopie i u podopiecznego), tu dochodzą testy siły dwójek, asymetrie
+i po otwarciu testu reszta metryk, które Filip wybrał do profilu osoby na laptopie (shell._TRENDY, EUR, DSI).
 """
 from __future__ import annotations
 
@@ -33,6 +34,31 @@ _WYBOR = [
     ("Broad Jump", [("BJ", "bj", None)]),
     ("SL Broad Jump", [("SLBJ", "bj", None)]),
 ]
+# metryki z profilu na laptopie, których nie ma w wierszu testu: widać je po jego otwarciu
+_WIECEJ = [
+    ("CMJ", [("CMJ", "epv", None)]),
+    ("IMTP", [("IMTP", "f200", None)]),
+    ("Squat ISO", [("ISOSQT", "f200", None)]),
+]
+_WSKAZNIKI = {"SJ": ("eur", "SJ", "EUR_ZONES"), "IMTP": ("dsi", "IMTP", "DSI_ZONES")}
+_DIP = {False: "SJ z dipem", None: "dip niesprawdzony"}
+
+
+def _wskaznik(dane: dict, czeka: set, wid: str, typ: str, tabela: str) -> list[dict]:
+    """EUR w dniach SJ albo DSI w dniach IMTP: te same dni, liczby i strefy co na dole profilu na laptopie."""
+    from . import pt_dane
+    w = next((x for x in dane["wskazniki"] if x["id"] == wid), None)
+    if not w:
+        return []
+    cmj, czysty = w.get("cmj_dzien") or {}, w.get("czysty") or {}      # CMJ do DSI bywa z innego dnia niż IMTP
+    obce = {t: set((dane["testy"].get(t) or {}).get("inna_masa") or []) for t in (typ, "CMJ")}
+    pkt = testy_link.punkty(w["v"], w.get("zm"), w["dec"], czeka | obce[typ] | {d for d in w["v"] if cmj.get(d, d) in obce["CMJ"]})
+    strefy = testy_link.tabela_stref(tabela)
+    for p in pkt:
+        z = cmj.get(p["d"])
+        p["dop"] = " · ".join(x for x in (pt_dane._strefa(w["v"][p["d"]], strefy, w["dec"]), _DIP.get(czysty.get(p["d"], True)),
+                                          z and f"CMJ z {z[8:]}.{z[5:7]}") if x)
+    return [{"nazwa": w["nazwa"], "j": w["j"], "dec": w["dec"], "kier": w["kier"], "typ": "v", "pkt": pkt}] if pkt else []
 
 
 def _asymetrie(dane: dict, typy: list, czeka: set) -> list[dict]:
@@ -52,7 +78,7 @@ def _asymetrie(dane: dict, typy: list, czeka: set) -> list[dict]:
 
 
 def osoba(vald: str, plec: str = "") -> dict | None:
-    """Karty testów jednej osoby (nazwa jak w VALD) z asymetriami."""
+    """Karty testów jednej osoby (nazwa jak w VALD) z resztą wybranych metryk i asymetriami."""
     from . import pt_dane
     w = testy_link.dla_osoby(vald, plec, _WYBOR)
     if not w:
@@ -60,7 +86,17 @@ def osoba(vald: str, plec: str = "") -> dict | None:
     dane = pt_dane.zbuduj(vald, strefy_rsi=testy_link._strefy_rsi(plec), strefy_eur=testy_link.tabela_stref("EUR_ZONES"),
                           plec={"male": "M", "female": "K"}.get((plec or "").lower()))
     typy, czeka = {t: [(x[0], x[1]) for x in l] for t, l in _WYBOR}, pt_dane.do_sprawdzenia(vald, dane)
+    wiecej = {k["test"]: k["metryki"] for k in (testy_link.dla_osoby(vald, plec, _WIECEJ) or {"testy": []})["testy"]}
     for k in w["testy"]:
+        k["wiecej"] = [{**m, "pkt": [{x: v for x, v in p.items() if x not in ("f", "fz", "fn")} for p in m["pkt"]]}
+                       for m in wiecej.get(k["test"], [])]                                  # siła w 100 ms stoi już przy Peak Force
+        if k["test"] in _WSKAZNIKI:
+            k["wiecej"] += _wskaznik(dane, czeka, *_WSKAZNIKI[k["test"]])
+        if k["test"] == "SJ":                                                               # najlepszy SJ dnia, ale z dipem: widać to od razu
+            czysty = next(x for x in dane["testy"]["SJ"]["wiersze"] if x["id"] == "jh")["czysty"]
+            for p in k["metryki"][0]["pkt"]:
+                if _DIP.get(czysty.get(p["d"])):
+                    p["dop"] = _DIP[czysty.get(p["d"])]
         k["asym"] = _asymetrie(dane, typy[k["test"]], czeka)
     return w
 

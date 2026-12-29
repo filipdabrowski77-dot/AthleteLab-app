@@ -677,6 +677,10 @@ function scal(baza, moje, obecne) {
     const b = (baza || [])[i] || {}, m = (moje || [])[i] || {}, c = (obecne || [])[i] || {}, s = {};
     for (const f of POLA) s[f] = txt(m[f]) === txt(b[f]) ? txt(c[f])
       : ((m.auto || []).includes(f) && txt(c[f])) ? txt(c[f]) : txt(m[f]);
+    // podpowiedź z planu dalej jest podpowiedzią: bez tego po odświeżeniu kasowała liczbę wpisaną na laptopie
+    // albo na drugim telefonie (symulacja 2026-12-29)
+    const auto = (m.auto || []).filter((f) => s[f] && s[f] === txt(m[f]));
+    if (auto.length) s.auto = auto;
     out.push(s);
   }
   while (out.length && !POLA.some((f) => out[out.length - 1][f])) out.pop();
@@ -810,7 +814,7 @@ function odhacz(k, si) {
   s.stan = "ok";
   // pola wstawione samym ✓ są oznaczone — przy scalaniu ustępują liczbom
   // wpisanym w międzyczasie przez drugą stronę (weryfikacja R1-02)
-  const auto = [];
+  const auto = (s.auto || []).filter((f) => txt(s[f]));      // ✓ zdjęty i postawiony drugi raz: liczby nikt nie wpisał
   // liczba skasowana ręką przed ✓: ta z rozpiski to już jego decyzja, nie podpowiedź — z serwera wracała stara
   // (symulacja 2026-12-29)
   const skasowana = (f) => [S.baza[k], (S.kolejka["c|" + k] || {}).baza].some((b) => txt(((b || [])[si] || {})[f]));
@@ -1049,7 +1053,9 @@ function bazaPo(b0, poprz, moje, bPoprz) {
   const n = Math.max(b0.length, poprz.length, moje.length), out = [];
   for (let i = 0; i < n; i++) {
     const b = b0[i] || {}, p = poprz[i] || {}, m = moje[i] || {}, q = bPoprz[i] || {}, o = {};
-    for (const f of POLA) o[f] = bazaPola(txt(b[f]), txt(p[f]), txt(q[f]), txt(m[f]));
+    // na miejscu podpowiedzi jest już liczba z serwera: telefon jej nie wpisał, więc następna z serwera też wygrywa
+    const zSerw = (f) => (p.auto || []).includes(f) && txt(b[f]) && txt(b[f]) !== txt(p[f]);
+    for (const f of POLA) o[f] = zSerw(f) ? txt(b[f]) : bazaPola(txt(b[f]), txt(p[f]), txt(q[f]), txt(m[f]));
     if (b.auto && b.auto.length) o.auto = b.auto.slice();
     out.push(o);
   }

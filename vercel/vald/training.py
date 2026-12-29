@@ -202,6 +202,10 @@ def _scal_plany(swieze: dict, moje: dict, ruszone: set | None = None, zrodlo: di
                 if nowe:
                     _dopisz_do_usunietych(s_, swieze_poz[pid, sid][int(kl.split("|", 1)[0])], nowe)
         wynik.append(p)
+    for p in wynik:                          # usuwany dzień odkładam z wersji, która jest w magazynie teraz: trening wysłany po moim
+        swiezy = ze_swiezych.get(p.get("id"))      # odczycie (cache do 15 s) znikał razem z dniem (2026-12-29)
+        if swiezy is not None and swiezy is not p:
+            _odloz_usuniete_dni(swiezy, p)
     # plan dodany przez kogoś innego po moim odczycie — nie kasuję go
     for p in swieze.get("plans", []):
         if p.get("id") not in moje_id and p.get("id") not in baza:

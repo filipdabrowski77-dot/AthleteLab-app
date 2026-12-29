@@ -461,8 +461,16 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     }
     if (!j || !j.ack) throw new Error("niepełna odpowiedź");
     S.wynik = { ack: j.ack, odrzucone: j.odrzucone || [], blad: j.blad || "" };
+    dajZnac(ops, j.ack);
     if (j.dane) { S.d = j; S.blad = ""; S.zPamieci = false; tPobrano = Date.now(); S.wyslany = j.plan.id; S.tWyslany = Date.now(); if (!S.wymus) zapamietaj(j); S.wymus = ""; domyslny(); }
     S.offline = false;
+  }
+  // zapisany trening albo powtórka: trener dostaje powiadomienie na telefon (/api/powiadom). Osobna prośba już po zapisie: nic na nią
+  // nie czeka, a jej błąd niczego tu nie zmienia
+  function dajZnac(ops, ack) {
+    try {
+      if (ops.some((o) => (o.typ === "koniec" || o.typ === "powtorz") && ack.includes(o.id))) fetch(api("powiadom"), { method: "POST", keepalive: true }).catch(() => {});
+    } catch (e) { /* bez powiadomienia */ }
   }
   // bez zasięgu: próbuję co kilkanaście sekund i od razu po powrocie sieci / odblokowaniu
   let tPonow = null, odswiezanie = false, tPobrano = 0;

@@ -114,6 +114,21 @@ def _opis_ash(testy: dict, czeka: set) -> dict:
             "litery": litery, "cel": pt_dane._CEL_RFD}
 
 
+def punkty(v: dict, zm: dict | None, dec: int, obce: set, strefa: dict | None = None) -> list:
+    dni = [d for d in sorted(v) if v[d] is not None and d not in obce]
+    wszystkie = [d for d in sorted(v) if v[d] is not None]
+    p = []
+    for d in dni[-_ILE_DNI:]:
+        i = wszystkie.index(d)
+        # zmiana tylko do poprzedniego dnia tej samej osoby
+        z = (zm or {}).get(d) if i and wszystkie[i - 1] not in obce else None
+        p.append({"d": d, "v": round(float(v[d]), dec),
+                  "zm": round(float(z), 1) if z is not None else None})
+        if (strefa or {}).get(d):
+            p[-1]["s"] = strefa[d]
+    return p
+
+
 def dla_osoby(vald: str, plec: str = "", wybor: list | None = None) -> dict | None:
     """Karty testów osoby (nazwa jak w VALD) z danych Performance testing; wybor: inne bloki (telefon trenera)."""
     from . import pt_dane
@@ -125,19 +140,6 @@ def dla_osoby(vald: str, plec: str = "", wybor: list | None = None) -> dict | No
     testy = dane.get("testy") or {}
     tabele = dane.get("strefy") or {}
     czeka = pt_dane.do_sprawdzenia(vald, dane)
-    def punkty(v: dict, zm: dict | None, dec: int, obce: set, strefa: dict | None = None) -> list:
-        dni = [d for d in sorted(v) if v[d] is not None and d not in obce]
-        wszystkie = [d for d in sorted(v) if v[d] is not None]
-        p = []
-        for d in dni[-_ILE_DNI:]:
-            i = wszystkie.index(d)
-            # zmiana tylko do poprzedniego dnia tej samej osoby
-            z = (zm or {}).get(d) if i and wszystkie[i - 1] not in obce else None
-            p.append({"d": d, "v": round(float(v[d]), dec),
-                      "zm": round(float(z), 1) if z is not None else None})
-            if (strefa or {}).get(d):
-                p[-1]["s"] = strefa[d]
-        return p
 
     out = []
     for tytul, wiersze in wybor or _WYBOR:
