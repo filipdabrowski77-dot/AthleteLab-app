@@ -24,7 +24,13 @@ def _save_profiles(profiles: dict) -> None:
     w chmurze profil dodany przez trenera znika przy restarcie."""
     from . import store
     if store.enabled():
-        store.kv_put(_STORE_KEY, {"profiles": profiles})
+        # profil dodany albo zmieniony obok (czat, drugi komputer) po moim odczycie zostaje
+        baza = store.surowy(_STORE_KEY)
+        if baza is None:                 # bez znanego odczytu nie wiadomo, co usunąłem ja, a co dodał ktoś
+            store.kv_put(_STORE_KEY, {"profiles": profiles})
+        else:
+            store.kv_scal(_STORE_KEY, lambda swieze: {"profiles": store.scal_slowniki(
+                baza.get("profiles") or {}, profiles, (swieze or {}).get("profiles") or {})})
         return
     daily_backup(PROFILES_PATH)
     PROFILES_PATH.parent.mkdir(parents=True, exist_ok=True)

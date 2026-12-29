@@ -42,6 +42,7 @@ import os
 import re
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 from .dyktando import TYLKO_DZIEN
@@ -98,9 +99,11 @@ def _skad_wykonanie(sesja: dict, items: list) -> list:
 
 def _dopisz_do_usunietych(sess: dict, it: dict, wpisy: dict) -> None:
     """Zawodnik wpisał wyniki do ćwiczenia, które trener w tej samej chwili usunął: zostają przy usuniętym,
-    tak jak przy usunięciu po wpisie."""
+    tak jak przy usunięciu po wpisie. `nr_tel` = które z ćwiczeń o tej nazwie miał telefon."""
     usuniete = list(sess.get("removed_items") or [])
-    u = next((x for x in reversed(usuniete) if _klucz_itemu(x, 0) == _klucz_itemu(it, 0)), None)
+    nr = it.get("nr_tel")
+    u = next((x for x in reversed(usuniete) if _klucz_itemu(x, 0) == _klucz_itemu(it, 0)
+              and (nr is None or x.get("nr_tel") in (None, nr))), None)
     if u is None:
         u = copy.deepcopy(it)
         usuniete.append(u)
@@ -119,7 +122,7 @@ def _zbierz_wykonanie(data: dict) -> dict:
             for i, it in enumerate(s_.get("items") or []):
                 tyg = {}
                 for wk, par in (it.get("weeks") or {}).items():
-                    exec_ = {k: par[k] for k in _EXEC_FIELDS if k in par}
+                    exec_ = {k: par[k] for k in _EXEC_FIELDS if par and k in par}      # pusty tydzień w jednym planie gasił wszystkie linki
                     if exec_:
                         tyg[wk] = exec_
                 if tyg:
@@ -131,8 +134,12 @@ def _zbierz_wykonanie(data: dict) -> dict:
     return copy.deepcopy(out)
 
 
-def _scal_plany(swieze: dict, moje: dict) -> dict:
+def _scal_plany(swieze: dict, moje: dict, ruszone: set | None = None, zrodlo: dict | None = None) -> dict:
     """Moja rozpiska + cudze wykonanie, którego nie dotknąłem (scalanie 3-way).
+
+    `ruszone` = plany, które ten zapis zmienia; pozostałe idą prosto z magazynu — inaczej zapis
+    jednego planu cofał w innych zmiany z ostatnich 15 s (cache). `zrodlo` = odczyt, na którym
+    stoi moja wersja: rozpiskę zmienioną po nim przez kogoś innego łączy _scal_plan (2026-12-29).
 
     baza = stan sprzed moich zmian; jeśli pole wykonania w mojej wersji jest
     takie samo jak w bazie, a w świeżej inne — ktoś je zmienił po moim odczycie
@@ -144,9 +151,19 @@ def _scal_plany(swieze: dict, moje: dict) -> dict:
     swieze_poz = {(p.get("id"), s_.get("id") or ""): s_.get("items") or []
                   for p in swieze.get("plans", []) for s_ in p.get("sessions") or []}
     moje_id = {p.get("id") for p in moje.get("plans", [])}
+    ze_swiezych = {p.get("id"): p for p in swieze.get("plans", [])}
+    ze_zrodla = {p.get("id"): p for p in (zrodlo or {}).get("plans") or []}
     wynik = []
     for p in moje.get("plans", []):
         pid = p.get("id")
+        if ruszone is not None and pid not in ruszone and pid in ze_swiezych:
+            wynik.append(ze_swiezych[pid])
+            continue
+        if pid in ze_swiezych and pid in ze_zrodla and _ksztalt(ze_zrodla[pid]) != _ksztalt(ze_swiezych[pid]):
+            q = _scal_plan(p, ze_zrodla[pid], ze_swiezych[pid])
+            if q is not p:                   # wykonanie połączone już parami pozycji, nie po nazwach
+                wynik.append(q)
+                continue
         if pid in baza and pid not in swieze_id:
             # był w moim odczycie, a w magazynie już go nie ma = ktoś usunął
             # po moim odczycie; zapis z cache wskrzeszał plan (poza koszem)
@@ -198,11 +215,12 @@ def _load_all() -> dict:
     # Wspólny magazyn (Supabase) — Mac i chmura czytają to samo źródło.
     from . import store
     if store.enabled():
-        data = store.kv_get(_STORE_KEY) or {"plans": []}
+        zrodlo = store.kv_get(_STORE_KEY)      # ten sam odczyt co `data`: druga karta podmienia cache w trakcie
+        data = store._kopia(zrodlo) or {"plans": []}
         if not (isinstance(data, dict) and isinstance(data.get("plans"), list)):
             raise RuntimeError(
                 "Dane planów w magazynie mają nieoczekiwaną strukturę.")
-        _watek.baza = _zbierz_wykonanie(data)
+        _watek.baza, _watek.zrodlo = _zbierz_wykonanie(data), zrodlo
         return data
     # Tryb plikowy (lokalny dev / offline) — bez zmian.
     if not PLANS_PATH.exists():
@@ -226,12 +244,13 @@ def _load_all() -> dict:
     return data
 
 
-def _save_all(data: dict) -> None:
+def _save_all(data: dict, ruszone: set | None = None, zrodlo: dict | None = None) -> None:
     from . import store
     if store.enabled():
-        store.invalidate(_STORE_KEY)
-        swieze = store.kv_get(_STORE_KEY) or {"plans": []}
-        store.kv_put(_STORE_KEY, _scal_plany(swieze, data))
+        # scalanie wpisuje cudze wyniki w moje plany, więc każda następna próba idzie na czystej kopii
+        zapas, pierwsza = store._kopia(data), [data]
+        store.kv_scal(_STORE_KEY, lambda swieze: _scal_plany(
+            swieze or {"plans": []}, pierwsza.pop() if pierwsza else store._kopia(zapas), ruszone, zrodlo))
         return
     from .library import daily_backup
     with _ZAPIS:
@@ -264,7 +283,7 @@ _ZAPIS = threading.RLock()
 
 def upsert_plan(plan: dict) -> None:
     with _ZAPIS:
-        stara = getattr(_watek, "baza", {})
+        stara, zrodlo = getattr(_watek, "baza", {}), getattr(_watek, "zrodlo", None)
         data = _load_all()
         # zapisywany plan zbudowano z WCZEŚNIEJSZEGO odczytu — jego wykonanie
         # scalam względem tamtej bazy; baza z odczytu tuż przed zapisem
@@ -275,7 +294,19 @@ def upsert_plan(plan: dict) -> None:
         _odloz_usuniete_dni(next((p for p in data["plans"] if p.get("id") == plan.get("id")), None), plan)
         data["plans"] = [p for p in data["plans"] if p.get("id") != plan.get("id")]
         data["plans"].append(plan)
-        _save_all(data)
+        _save_all(data, {plan.get("id")}, zrodlo)
+        _odniesienie([plan], stara, zrodlo)
+
+
+def _odniesienie(plany: list[dict], baza: dict, zrodlo: dict | None) -> None:
+    """Następny zapis tych planów porównuje się z ich obecnym kształtem (właśnie je zapisałem albo odczytałem), a nie
+    ze starszym odczytem: dopisane ćwiczenie wyglądało na dopisane po obu stronach. Inne plany zostają przy `zrodlo`."""
+    if not isinstance(zrodlo, dict):           # wołający niczego nie czytał: zostaje odczyt z samego zapisu
+        baza, zrodlo = getattr(_watek, "baza", {}), getattr(_watek, "zrodlo", None)
+    if isinstance(zrodlo, dict):
+        ids = {p.get("id") for p in plany}
+        _watek.baza = {**baza, **_zbierz_wykonanie({"plans": plany})}
+        _watek.zrodlo = {"plans": [p for p in zrodlo.get("plans") or [] if p.get("id") not in ids] + copy.deepcopy(plany)}
 
 
 def _odloz_usuniete_dni(bylo: dict | None, jest: dict) -> None:
@@ -295,14 +326,15 @@ def upsert_plans(plans: list[dict]) -> None:
     if not plans:
         return
     with _ZAPIS:
-        stara = getattr(_watek, "baza", {})
+        stara, zrodlo = getattr(_watek, "baza", {}), getattr(_watek, "zrodlo", None)
         data = _load_all()
         ids = {p.get("id") for p in plans}
         if isinstance(getattr(_watek, "baza", None), dict):   # jak w upsert_plan (SRV-02)
             for pid in ids & set(stara):
                 _watek.baza[pid] = stara[pid]
         data["plans"] = [p for p in data["plans"] if p.get("id") not in ids] + list(plans)
-        _save_all(data)
+        _save_all(data, ids, zrodlo)
+        _odniesienie(plans, stara, zrodlo)
 
 
 # Kosz: w trybie chmury nie ma kopii dziennej (daily_backup działa tylko na
@@ -326,12 +358,18 @@ def _kosz_load() -> list[dict]:
 
 def _kosz_save(plany: list[dict]) -> None:
     from . import store
-    # z najstarszych zostaje sam ślad linku (czyj był): link w czyimś telefonie nie gaśnie od liczby kasowań
-    slad = [{k: p.get(k) or "" for k in ("id", "athlete", "group", "share_token")}
-            for p in plany[:-_KOSZ_MAX] if p.get("share_token")]
-    dane = {"plans": slad + plany[-_KOSZ_MAX:]}
+
+    def _dane(plany: list[dict]) -> dict:
+        # z najstarszych zostaje sam ślad linku (czyj był): link w czyimś telefonie nie gaśnie od liczby kasowań
+        slad = [{k: p.get(k) or "" for k in ("id", "athlete", "group", "share_token")}
+                for p in plany[:-_KOSZ_MAX] if p.get("share_token")]
+        return {"plans": slad + plany[-_KOSZ_MAX:]}
+    dane = _dane(plany)
     if store.enabled():
-        store.kv_put(_KOSZ_KEY, dane)
+        # plan odłożony przez kogoś innego po moim odczycie zostaje w koszu (symulacja 2026-12-29)
+        znane = {p.get("id") for p in [*((store.surowy(_KOSZ_KEY) or {}).get("plans") or []), *plany]}
+        store.kv_scal(_KOSZ_KEY, lambda swieze: _dane(
+            plany + [p for p in (swieze or {}).get("plans") or [] if p.get("id") not in znane]))
         return
     KOSZ_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(KOSZ_PATH, "w", encoding="utf-8") as f:
@@ -339,15 +377,19 @@ def _kosz_save(plany: list[dict]) -> None:
 
 
 def delete_plan(plan_id: str) -> None:
-    """Usuwa plan, ale odkłada kopię do kosza — patrz restore_plan."""
+    """Usuwa plan, ale odkłada kopię do kosza — patrz restore_plan. Kopia ze świeżego odczytu (trening wysłany przed chwilą)
+    i przed usunięciem: gdy zapis kosza padł, plan z wynikami znikał z obu miejsc (symulacja 2026-12-29)."""
+    from . import store
+    if store.enabled():
+        store.invalidate(_STORE_KEY)
     data = _load_all()
     usuwany = next((p for p in data["plans"] if p.get("id") == plan_id), None)
-    data["plans"] = [p for p in data["plans"] if p.get("id") != plan_id]
-    _save_all(data)
     if usuwany is not None:
         kosz = [p for p in _kosz_load() if p.get("id") != plan_id]
         kosz.append({**usuwany, "_usuniety": date.today().isoformat()})
         _kosz_save(kosz)
+    data["plans"] = [p for p in data["plans"] if p.get("id") != plan_id]
+    _save_all(data, set())
 
 
 def kosz_plany() -> list[dict]:
@@ -364,6 +406,10 @@ def zostaw_link(plan: dict, token: str) -> None:
 
 def restore_plan(plan_id: str = "") -> dict | None:
     """Przywraca plan z kosza (domyślnie ostatnio usunięty). Zwraca plan."""
+    from . import store
+    if store.enabled():                                  # świeży odczyt, jak w delete_plan
+        store.invalidate(_STORE_KEY)
+        store.invalidate(_KOSZ_KEY)
     kosz = [p for p in _kosz_load() if "name" in p]      # sam ślad linku to nie plan
     if not kosz:
         return None
@@ -374,7 +420,12 @@ def restore_plan(plan_id: str = "") -> dict | None:
     if wybrany is None:
         return None
     plan = {k: v for k, v in wybrany.items() if k != "_usuniety"}
+    # wraca celowo: przy odczycie sprzed usunięcia zapis uznawał, że plan usunął ktoś inny, pomijał go i czyścił kosz,
+    # więc plan z wynikami przepadał z obu miejsc (symulacja 2026-12-29)
+    getattr(_watek, "baza", {}).pop(plan.get("id"), None)
     upsert_plan(plan)
+    if not any(p.get("id") == plan.get("id") for p in _load_all()["plans"]):
+        return None                                      # nie wrócił: zostaje w koszu
     _kosz_save([p for p in _kosz_load() if p.get("id") != plan.get("id")])
     return plan
 
@@ -399,13 +450,20 @@ def folder_osoby(athlete: str) -> str:
         get_plans(athlete), key=lambda p: p.get("created") or "", reverse=True) if (p.get("group") or "").strip()), "")
 
 
+def powtorzone(plan: dict, on: date | None = None) -> set:
+    """{(tydzień, które podejście)} tygodni robionych od nowa („Powtórz Week N”), do dnia `on`."""
+    return {(int(r["wk"]), r["nr"]) for s in plan.get("sessions") or [] for r in s.get("powtorki") or []
+            if on is None or str(r.get("kiedy") or "") <= on.isoformat()}
+
+
 def plan_end(plan: dict) -> date | None:
-    """Ostatni dzień zakresu planu (start + weeks·7 − 1)."""
+    """Ostatni dzień zakresu planu: start + tygodnie, a każdy tydzień robiony od nowa przesuwa koniec o 7 dni. Bez tego
+    następny blok startował tydzień za wcześnie i zamykał na telefonie niedokończony plan (symulacja 2026-12-29)."""
     try:
         start = date.fromisoformat(plan["start_date"])
     except Exception:
         return None
-    return start + timedelta(days=int(plan.get("weeks", 0)) * 7 - 1)
+    return start + timedelta(days=(int(plan.get("weeks", 0)) + len(powtorzone(plan))) * 7 - 1)
 
 
 _MIESIACA = ("stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września",
@@ -434,6 +492,17 @@ def is_current(plan: dict, on: date | None = None) -> bool:
     end = plan_end(plan)
     on = on or date.today()
     return bool(end and start <= on <= end)
+
+
+def czeka_na_poprzedni(plan: dict, plany: list[dict], on: date | None = None) -> bool:
+    """Blok ustawiony zaraz po poprzednim, a w poprzednim ktoś robił tydzień od nowa: ten rusza dopiero, gdy tamten się
+    skończy. Inaczej link zamykał niedokończony plan (symulacja 2026-12-29). Blok zaczęty przed pierwotnym końcem
+    poprzedniego nie czeka: tam dalej wygrywa nowszy."""
+    for p in plany:
+        dni = 7 * len(powtorzone(p))
+        if dni and p is not plan and is_current(p, on) and (plan_end(p) - timedelta(days=dni)).isoformat() < str(plan.get("start_date") or ""):
+            return True
+    return False
 
 
 def item_weeks(it: dict) -> dict:
@@ -512,7 +581,8 @@ TESTY_CM = {"broad jump": "BJ", "sl broad jump": "SLBJ"}
 def test_cm(it: dict, wk: int) -> str:
     """Typ testu, którego wynik wpisuje się w cm („BJ”, „SLBJ”), albo ""."""
     typ = TESTY_CM.get(" ".join(str(it.get("exercise") or "").lower().split()), "")
-    return typ if "test" in str(week_params(it, wk).get("intent") or "").lower() else ""
+    p = week_params(it, wk)             # „3x1 @ test” i „3x1 test”: słowo trafia raz do intencji, raz do powtórzeń
+    return typ if "test" in f"{p.get('reps') or ''} {p.get('intent') or ''}".lower() else ""
 
 
 def ma_cwiczenia(s: dict, wk: int) -> bool:
@@ -831,6 +901,21 @@ def powtorz_tydzien(plan: dict, wk: int, oid: str, powod: str = "", dzien: str =
         s["powtorki"] = [*(s.get("powtorki") or []), wpis]
 
 
+def dawne_podejscie(plan: dict, sess: dict, wk: int, nr: int) -> dict:
+    """Trening z podejścia `nr` do tygodnia wk (wpis w `powtorki`). Nic z niego wtedy nie doszło = pusty, z dniem i powodem
+    tej powtórki, jeszcze niedopisany do treningu."""
+    ten = lambda s: next((r for r in s.get("powtorki") or [] if (r["wk"], r["nr"]) == (int(wk), nr)), None)
+    if ten(sess):
+        return ten(sess)
+    wzor, k = next(filter(None, map(ten, ensure_sessions(plan))), {}), str(int(wk))
+    items = []
+    for it in copy.deepcopy(sess.get("items") or []):
+        dawka = {f: v for f, v in week_params(it, wk).items() if f not in _EXEC_FIELDS}
+        items.append({**it, "weeks": {k: {**dawka, "reps": "-"} if poza_tygodniem(it, wk) else dawka}})
+    return {"op": wzor.get("op", ""), "nr": nr, "wk": int(wk), "kiedy": wzor.get("kiedy", ""), "powod": wzor.get("powod", ""),
+            "id": sess["id"], "title": sess.get("title", ""), "items": items, "removed_items": []}
+
+
 def cofnij_powtorke(plan: dict, wk: int) -> str:
     """Wyniki sprzed ostatniego „Powtórz” wracają na miejsce. "" albo powód odmowy."""
     if ktory_raz(plan, wk) == 1:
@@ -1023,6 +1108,213 @@ def dopasuj_wiersze(wiersze: list[dict], stare: list[dict],
                 z_arch = [x for x in z_arch if x is not o]
                 wynik[i] = o
     return wynik
+
+
+# ── Ten sam plan zmieniony w dwóch miejscach naraz (2026-12-29) ─────────────
+#    Trener ma otwarty edytor, a rozpiska zmienia się z czatu, z telefonu albo z drugiego
+#    komputera. Pole, które zmieniła jedna strona, zostaje z tej strony; gdy obie — moje.
+
+def _pole(x):
+    """Wartość do porównań: brak, None i pusty tekst to to samo."""
+    x = x.strip() if isinstance(x, str) else x
+    return None if x in ("", None, [], {}) else x
+
+
+def _dawka_tyg(v) -> dict:
+    """Tydzień pozycji bez wykonania i pustych pól."""
+    return {k: str(x).strip() for k, x in (v if isinstance(v, dict) else {}).items()
+            if k not in _EXEC_FIELDS and _pole(x) is not None}
+
+
+def rozpiska_pozycji(it: dict) -> dict:
+    """Pozycja planu bez wykonania — to, co rozpisał trener."""
+    tyg = {str(k): _dawka_tyg(v) for k, v in (it.get("weeks") or {}).items()}
+    return {**{k: _pole(v) for k, v in it.items()
+               if k not in ("weeks", "film") and not k.startswith("_") and _pole(v) is not None},
+            "weeks": {k: d for k, d in tyg.items() if d}}
+
+
+def _ksztalt(p: dict) -> dict:
+    """Plan bez wykonania zawodnika."""
+    def _dzien(s: dict) -> dict:
+        return {**{k: _pole(v) for k, v in s.items()
+                   if k not in ("items", *_WYKONANIE_SESJI) and _pole(v) is not None},
+                "items": [rozpiska_pozycji(i) for i in s.get("items") or []]}
+    return {**{k: _pole(v) for k, v in p.items() if k != "sessions" and _pole(v) is not None},
+            "sessions": [_dzien(s) for s in p.get("sessions") or []]}
+
+
+def _pary_pozycji(stare: list[dict], nowe: list[dict]) -> list:
+    """Dla każdej pozycji `stare`: indeks tej samej pozycji w `nowe` albo None. Po kolei: ta sama
+    nazwa na swoim miejscu → przeniesiona → zapamiętana stara nazwa (`bylo`) → nowa nazwa w tym
+    samym miejscu listy (_podobne)."""
+    from difflib import SequenceMatcher
+
+    def _n(x) -> str:
+        return str(x or "").strip().lower()
+    a, b = [_n(x.get("exercise")) for x in stare], [_n(x.get("exercise")) for x in nowe]
+    pary: list = [None] * len(a)
+    wolne, luki = set(range(len(b))), []
+
+    def _wez(i: int, pasuje: list) -> None:
+        if pary[i] is None and pasuje:
+            pary[i] = min(pasuje, key=lambda j: abs(j - i))
+            wolne.discard(pary[i])
+
+    if len(set(a)) < len(a) or len(set(b)) < len(b):       # to samo ćwiczenie dwa razy w dniu: rozróżnia je dawka
+        ra, rb = ([(_pole(x.get("section")), rozpiska_pozycji(x)["weeks"]) for x in y] for y in (stare, nowe))
+        for i in range(len(a)):
+            if a.count(a[i]) > 1 or b.count(a[i]) > 1:
+                _wez(i, [j for j in sorted(wolne) if b[j] == a[i] and rb[j] == ra[i]])
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            for i, j in zip(range(i1, i2), range(j1, j2)):
+                _wez(i, [j] if j in wolne else [])
+        elif op == "replace":
+            luki.append((i1, i2, j1, j2))
+    for i in range(len(a)):
+        _wez(i, [j for j in wolne if a[i] and b[j] == a[i]])
+    for i in range(len(a)):
+        _wez(i, [j for j in wolne if a[i] and a[i] in [_n(x) for x in nowe[j].get("bylo") or []]])
+
+    def _podobne(i: int, j: int) -> int:
+        """Czy to ta sama pozycja pod nową nazwą: podobna nazwa (2), ten sam numer, te same dawki."""
+        if _pole(stare[i].get("section")) != _pole(nowe[j].get("section")):
+            return 0
+        x, y = rozpiska_pozycji(stare[i])["weeks"], rozpiska_pozycji(nowe[j])["weeks"]
+        sx, sy = set(a[i].split()), set(b[j].split())
+        nazwa = sx <= sy or sy <= sx or SequenceMatcher(None, a[i], b[j]).ratio() >= .6
+        return 2 * nazwa + (_pole(stare[i].get("slot")) == _pole(nowe[j].get("slot"))) + all(
+            y.get(k) == d for k, d in x.items())
+
+    for i1, i2, j1, j2 in luki:
+        prog = 1 if i2 - i1 == j2 - j1 else 2      # obok zmiany nazwy coś jeszcze dopisano: ostrożniej
+        for ile, i, j in sorted(((-_podobne(i, j), i, j) for i in range(i1, i2) for j in range(j1, j2)
+                                 if pary[i] is None and j in wolne)):
+            if -ile >= prog and j in wolne:
+                _wez(i, [j])
+    return pary
+
+
+def _scal_pola(moj: dict, baza: dict, obok: dict, bez: tuple = ()) -> dict:
+    out = {}
+    for k in ("removed_items", "usuniete_dni"):          # obie strony coś usunęły: zostają oba komplety wyników
+        m, b, o = (x.get(k) or [] for x in (moj, baza, obok))
+        if k not in bez and m != b and o != b:
+            out[k] = [x for x in o if x in m or x not in b] + [x for x in m if x not in b and x not in o]
+    for k in [k for k in dict.fromkeys([*moj, *obok]) if k not in out]:
+        zrodlo = obok if _pole(moj.get(k)) == _pole(baza.get(k)) else moj
+        if k not in bez and k in zrodlo:
+            out[k] = zrodlo[k]
+    return out
+
+
+def _scal_pozycje(moj: dict, baza: dict, obok: dict) -> dict:
+    """Jedna pozycja planu. Dawka tygodnia to jedna całość; z wykonania moje jest tylko to, co zmieniłem."""
+    out = _scal_pola(moj, baza, obok, ("weeks",))
+    m, b, o = ({str(k): v for k, v in (x.get("weeks") or {}).items()} for x in (moj, baza, obok))
+    tyg = {}
+    for k in dict.fromkeys([*o, *m]):
+        zrodlo = o if _dawka_tyg(m.get(k)) == _dawka_tyg(b.get(k)) else m
+        mk, bk, ok = (x.get(k) if isinstance(x.get(k), dict) else {} for x in (m, b, o))
+        wyk = {f: x for f in _EXEC_FIELDS if (x := (mk if mk.get(f) != bk.get(f) else ok).get(f)) is not None}
+        if k in zrodlo and not isinstance(zrodlo[k], dict):
+            tyg[k] = zrodlo[k]
+        elif k in zrodlo or wyk:
+            tyg[k] = {**{f: x for f, x in (zrodlo.get(k) or {}).items() if f not in _EXEC_FIELDS}, **wyk}
+    if "weeks" in moj or "weeks" in obok:
+        out["weeks"] = tyg
+    return out
+
+
+def _wpisy(it: dict) -> dict:
+    """{tydzień: wykonanie} pozycji."""
+    return {str(k): d for k, v in (it.get("weeks") or {}).items() if isinstance(v, dict)
+            and (d := {f: v[f] for f in _EXEC_FIELDS if v.get(f)})}
+
+
+def _scal_wiersze(wiersze: list[dict], skad: list, baza: list[dict], obok: list[dict], wpisy: bool = False) -> list:
+    """Moje wiersze (skad[i] = indeks w `baza`, None = dopisany) połączone z `obok`.
+    wpisy: ćwiczenie usunięte obok zostaje, gdy właśnie wpisałem do niego wyniki.
+    Zwraca [(wiersz, indeks w `obok` albo None)]."""
+    pary = _pary_pozycji(baza, obok)
+    wolne = [j for j in range(len(obok)) if j not in pary]
+
+    def _dopisane_obok(w: dict) -> "int | None":
+        """Moje dopisane ćwiczenie jest już w magazynie: ponowiony zapis albo wiadomość wysłana przed odpowiedzią."""
+        n = str(w.get("exercise") or "").strip().lower()
+        j = next((j for j in wolne if n and str(obok[j].get("exercise") or "").strip().lower() == n
+                  and _pole(obok[j].get("section")) == _pole(w.get("section"))), None)
+        if j is not None:
+            wolne.remove(j)
+        return j
+
+    glowa, bloki, kolej = [], [], []       # blok: [indeks w `obok`, [wiersz i moje dopisane po nim]]
+    for w, i in zip(wiersze, skad):
+        j = pary[i] if i is not None else _dopisane_obok(w)
+        if j is not None:
+            bloki.append([j, [(_scal_pozycje(w, baza[i] if i is not None else {}, obok[j]), j)]])
+            kolej += [] if i is None else [i]
+        elif i is None or rozpiska_pozycji(w) != rozpiska_pozycji(baza[i]) or wpisy and _wpisy(w) != _wpisy(baza[i]):
+            (bloki[-1][1] if bloki else glowa).append((w, None))
+        # inaczej: obok usunęli, a ja tego nie ruszałem
+    if kolej == sorted(kolej):             # nie przestawiałem ćwiczeń — kolejność z `obok`
+        bloki.sort(key=lambda x: x[0])
+    for j in wolne:
+        k = max((n for n, x in enumerate(bloki) if x[0] < j), key=lambda n: bloki[n][0], default=None)
+        nowy = [j, [(copy.deepcopy(obok[j]), j)]]
+        if k is not None:                  # zaraz za ćwiczeniem, po którym je dopisano
+            nowy[1] += bloki[k][1][1:]
+            del bloki[k][1][1:]
+        bloki.insert(0 if k is None else k + 1, nowy)
+    return glowa + [x for blok in bloki for x in blok[1]]
+
+
+def scal_items(moje: list[dict], baza: list[dict], obok: list[dict]) -> list[dict]:
+    """Ćwiczenia dnia zmienione przeze mnie i przez kogoś obok od stanu `baza`."""
+    skad: list = [None] * len(moje)
+    for i, j in enumerate(_pary_pozycji(baza, moje)):
+        if j is not None:
+            skad[j] = i
+    return [w for w, _ in _scal_wiersze(moje, skad, baza, obok, wpisy=True)]
+
+
+def scal_edytor(wiersze: list[dict], baza: list[dict], obok: list[dict]) -> list[dict]:
+    """Wiersze otwartego edytora + zmiany, które weszły do planu od jego otwarcia (`baza`).
+    Wiersze bez nazwy zostają na swoich miejscach."""
+    def _nazwany(w) -> bool:
+        return bool((w.get("exercise") or "").strip())
+    nr = {id(b): i for i, b in enumerate(baza)}
+    czyje = iter(dopasuj_wiersze([w for w in wiersze if _nazwany(w)], baza, []))
+    skad = [nr.get(id(next(czyje))) if _nazwany(w) else None for w in wiersze]
+    return [w if j is None else {"note": "", "tempo": "", **w, "_zr": [j, obok[j].get("exercise") or ""]}
+            for w, j in _scal_wiersze(wiersze, skad, baza, obok)]
+
+
+def _scal_plan(moj: dict, baza: dict, obok: dict) -> dict:
+    """Cały plan: `obok` = wersja z magazynu, w której ktoś zmienił rozpiskę po moim odczycie."""
+    m, b, o = ({s.get("id") or "": s for s in p.get("sessions") or []} for p in (moj, baza, obok))
+    if any("" in d or len(d) != len(p.get("sessions") or []) for d, p in ((m, moj), (b, baza), (o, obok))):
+        return moj                         # dni bez własnych id — nie ma po czym łączyć
+    wspolne = [x for x in m if x in b and x in o]
+    dni = {}
+    for x in wspolne:
+        mi, bi, oi = (d[x].get("items") or [] for d in (m, b, o))
+        dni[x] = {**_scal_pola(m[x], b[x], o[x], ("items",)), "items": scal_items(mi, bi, oi)}
+        for it, j, k in zip(bi, _pary_pozycji(bi, mi), _pary_pozycji(bi, oi)):
+            if j is None and k is not None and _wpisy(oi[k]) != _wpisy(it):      # usunąłem, a obok ktoś właśnie wpisał wyniki
+                _dopisz_do_usunietych(dni[x], oi[k], _wpisy(oi[k]))
+    # dzień usunięty obok wraca tylko z moją zmianą albo z wpisanymi właśnie wynikami
+    ids = [x for x in m if x in dni or x not in b or x in o or m[x] != b[x]]
+    if wspolne == [x for x in b if x in dni]:              # nie przestawiałem dni
+        kolej = iter([x for x in o if x in dni])
+        ids = [next(kolej) if x in dni else x for x in ids]
+    for n, x in enumerate(list(o)):
+        if x not in b and x not in ids:                    # dzień dopisany obok
+            przed = next((y for y in reversed(list(o)[:n]) if y in ids), None)
+            ids.insert(0 if przed is None else ids.index(przed) + 1, x)
+    return {**_scal_pola(moj, baza, obok, ("sessions",)),
+            "sessions": [dni.get(x) or m.get(x) or o[x] for x in ids]}
 
 
 def usun_cwiczenie(plan: dict, sess_id: str, item_i: int, exercise: str = "") -> bool:
@@ -1458,18 +1750,26 @@ def get_or_create_share_token(plan: dict) -> str:
     return tok
 
 
+@contextmanager
+def _odczyt_na_boku():
+    """Dodatkowy odczyt tuż przed zapisem: plan, który mam w ręku, dalej porównuje się ze SWOIM
+    odczytem (SRV-02), inaczej ćwiczenie dopisane obok wyglądałoby na usunięte przeze mnie."""
+    stan = getattr(_watek, "baza", None), getattr(_watek, "zrodlo", None)
+    yield
+    if stan[0] is not None:
+        _watek.baza, _watek.zrodlo = stan
+
+
 def _z_linkiem(plan: dict) -> list[dict]:
     """Plany tej samej osoby (nazwa i folder), które mają link: najpierw obecne od najnowszego, potem skasowane.
     Ze świeżego odczytu i razem z tym planem: link zrobiony przed chwilą w drugim oknie zostaje, zamiast dostać następcę,
     przez którego przestałby działać (2026-12-27: dwa linki do jednego planu w tej samej minucie, jeden martwy)."""
     from . import store
     kto = (plan.get("athlete") or "").strip().lower()
-    baza = getattr(_watek, "baza", None)
     if store.enabled():
         store.invalidate("training_plans")
-    obecne = sorted(_load_all()["plans"], key=lambda p: p.get("start_date") or "", reverse=True)
-    if baza is not None:
-        _watek.baza = baza                   # `plan` zapisze się względem swojego odczytu, nie tego (SRV-02)
+    with _odczyt_na_boku():
+        obecne = sorted(_load_all()["plans"], key=lambda p: p.get("start_date") or "", reverse=True)
     return [p for p in [*obecne, *reversed(_kosz_load())] if p.get("share_token") and (p.get("id") == plan.get("id")
             or kto and (p.get("athlete") or "").strip().lower() == kto and ten_sam_folder(p, plan))]
 
@@ -1479,7 +1779,9 @@ def regenerate_share_token(plan: dict) -> str:
     do jej aktualnego planu, więc gasną wszystkie; inaczej „nowy link” nikogo by nie odciął (SEC-1)."""
     stare = {p["share_token"] for p in _z_linkiem(plan)} | {plan.get("share_token") or ""} - {""}
     plan["share_token"] = uuid.uuid4().hex + uuid.uuid4().hex[:8]
-    zmienione = [p for p in get_plans(plan.get("athlete", "")) if p.get("id") != plan.get("id") and p.get("share_token") in stare]
+    with _odczyt_na_boku():
+        zmienione = [p for p in get_plans(plan.get("athlete", "")) if p.get("id") != plan.get("id") and p.get("share_token") in stare]
+    _odniesienie(zmienione, getattr(_watek, "baza", {}), getattr(_watek, "zrodlo", None))
     for p in zmienione:
         p["share_token"] = plan["share_token"]
     upsert_plans([plan, *zmienione])
@@ -1560,15 +1862,33 @@ def nr_tygodnia(plan: dict, wk) -> int:
 
 
 def current_week(plan: dict, on: date | None = None) -> int | None:
-    """Numer tygodnia planu dla daty (None poza zakresem)."""
-    try:
-        start = date.fromisoformat(plan["start_date"])
-    except Exception:
-        return None
+    """Numer tygodnia planu dla daty (None poza zakresem); tydzień robiony od nowa przesuwa następne o 7 dni."""
     on = on or date.today()
-    wk = (on - start).days // 7 + 1
-    if 1 <= wk <= int(plan.get("weeks", 0)):
-        return wk
-    return None
+    if not is_current(plan, on):
+        return None
+    powt = powtorzone(plan, on)
+    wk = (on - date.fromisoformat(plan["start_date"])).days // 7 + 1 - len(powt)
+    return min(max([wk, 1, *(w for w, _ in powt)]), int(plan.get("weeks", 0)))
 
 
+def opcjonalny(s: dict) -> bool:
+    """Dzień z „opcjonalny” w nazwie: nikt na niego nie czeka (Filip 2026-12-27: „trening C będzie takim opcjonalnym”)."""
+    return "opcjonaln" in str(s.get("title") or "").lower()
+
+
+def tydzien_osoby(plan: dict, on: date | None = None) -> int:
+    """Tydzień, na którym jest podopieczny: ten z ostatniego treningu albo z „Powtórz Week N”, a od następnego dnia po zrobieniu
+    całego — następny niezrobiony. Gdy nikt nie odhacza treningów, z daty (po końcu planu ostatni, przed startem pierwszy)."""
+    n, on = max(int(plan.get("weeks") or 4), 1), on or date.today()
+    sesje = ensure_sessions(plan)
+    slady = [(str(kiedy or "")[:10], 0, int(k)) for s in sesje for pole in ("started_weeks", "done_weeks")
+             for k, kiedy in (s.get(pole) or {}).items() if str(k).isdigit() and 1 <= int(k) <= n]
+    slady += [(str(r.get("kiedy") or "")[:10], 1, int(r["wk"])) for s in sesje for r in s.get("powtorki") or []]
+    if not slady:
+        koniec = plan_end(plan)
+        return current_week(plan, on) or (n if koniec and on > koniec else 1)
+    dzien, _, w = max(slady)
+    while dzien < on.isoformat() and w < n and all(
+            str(w) in (s.get("done_weeks") or {}) for s in sesje if ma_cwiczenia(s, w) and not opcjonalny(s)):
+        w += 1
+    return w

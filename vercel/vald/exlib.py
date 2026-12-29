@@ -89,7 +89,7 @@ _STORE_KEY = "exercise_library"
 _WLASNE_KEY = "exercise_library_own"
 # id-y z ostatniego odczytu — potrzebne, żeby przy zapisie odróżnić „skasowałem
 # to ćwiczenie" od „ktoś dodał swoje, gdy ja miałem bazę otwartą"
-_ostatni_odczyt: set[str] = set()
+_ostatni_odczyt: dict[str, dict] = {}
 
 
 def _z_nakladka(wspolne: dict, wlasne: dict) -> dict:
@@ -138,22 +138,26 @@ def _load_all() -> dict:
 
 
 def _zapamietaj(data: dict) -> None:
+    odczyt = {e["id"]: dict(e) for e in data.get("exercises", []) if e.get("id")}
     _ostatni_odczyt.clear()
-    _ostatni_odczyt.update(e.get("id") for e in data.get("exercises", [])
-                           if e.get("id"))
+    _ostatni_odczyt.update(odczyt)
 
 
 def _scal(swieze: dict, moje: dict) -> dict:
     """Bazę ćwiczeń dzielą wszystkie przestrzenie, a magazyn zapisuje CAŁY
     dokument — bez scalania zapis drugiego trenera skasowałby ćwiczenie
-    dodane w międzyczasie (Filip 2026-09-18, wyścig zapisu z 08.2026)."""
+    dodane w międzyczasie (Filip 2026-09-18, wyścig zapisu z 08.2026).
+    Wpis, którego nie ruszałem, idzie z magazynu: film podmieniony z czatu wracał do starego,
+    gdy w ciągu 15 s (cache) apka zapisała cokolwiek innego w Bazie (2026-12-29)."""
     moje_ex = moje.get("exercises", [])
     moje_id = {e.get("id") for e in moje_ex}
-    skasowane = _ostatni_odczyt - moje_id
+    skasowane = set(_ostatni_odczyt) - moje_id
+    w_magazynie = {e.get("id"): e for e in swieze.get("exercises", [])}
+    moje_ex = [w_magazynie.get(e["id"]) if e.get("id") and e == _ostatni_odczyt.get(e["id"]) else e
+               for e in moje_ex]
+    moje_ex = [e for e in moje_ex if e is not None]      # None = ktoś obok usunął wpis
     obce = [e for e in swieze.get("exercises", [])
             if e.get("id") not in moje_id and e.get("id") not in skasowane]
-    if not obce:
-        return moje
     out = dict(moje)
     out["exercises"] = moje_ex + obce
     return out
@@ -162,16 +166,14 @@ def _scal(swieze: dict, moje: dict) -> dict:
 def _save_all(data: dict) -> None:
     from . import store
     if store.enabled():
-        store.invalidate(_STORE_KEY)
-        swieze = store.kv_get(_STORE_KEY) or {"exercises": []}
         if store.workspace():
+            store.invalidate(_STORE_KEY)
+            swieze = store.kv_get(_STORE_KEY) or {"exercises": []}
             store.invalidate(_WLASNE_KEY)
             store.kv_put(_WLASNE_KEY, _tylko_moje(swieze, data))
             _zapamietaj(data)
             return
-        data = _scal(swieze, data)
-        store.kv_put(_STORE_KEY, data)
-        _zapamietaj(data)
+        _zapamietaj(store.kv_scal(_STORE_KEY, lambda swieze: _scal(swieze or {"exercises": []}, data)))
         return
     from .library import daily_backup
     daily_backup(EXLIB_PATH)
@@ -272,6 +274,15 @@ def film(mapa: dict[str, str], nazwa: str) -> str:
         if k != n and mapa.get(k):
             return mapa[k]
     return ""
+
+
+def filmy_czesci(mapa: dict[str, str], nazwa: str) -> list[tuple[str, str]]:
+    """[(część, film)] kompleksu „Power clean complex (hang clean high pull + hang power clean)”: jedno ćwiczenie
+    i film do każdej części (Filip 2026-12-28: „i dajesz 2 linki, w jednym ćwiczeniu”). Pusto, gdy to nie kompleks
+    albo którejś części nie ma w Bazie."""
+    m = re.search(r"\(([^()]*\s\+\s[^()]*)\)", nazwa or "")
+    czesci = [(c.strip(), film(mapa, c)) for c in m.group(1).split(" + ")] if m else []
+    return czesci if czesci and all(u for _, u in czesci) else []
 
 
 def add_exercise(name: str, cat: str, sub: str = "", url: str = "") -> bool:

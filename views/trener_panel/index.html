@@ -271,6 +271,7 @@ html.ciemny .konkg button.on{background:#1c2f27;border-color:#43b987;color:#74d6
 .akcje.prawo{justify-content:flex-end}
 .histbtn{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 12px;border:1px dashed #d8d5cc;border-radius:10px;background:transparent;color:#6f6b61}
 .klinki{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.filmy{display:flex;flex-wrap:wrap;gap:8px}
 .klinki .histbtn{margin-left:auto}
 html.ciemny .klinki .histbtn{margin-left:0}
 /* „Ostatnie treningi” — okienko wysuwane od dołu, na widocznej części ekranu */
@@ -573,6 +574,7 @@ const S = {
   ile: {},       // klucz karty → liczba wierszy ustawiona przez + / − seria
   otwarte: {}, sekOtw: {}, notOtw: {},
   autoOk: {},
+  uTrenera: new Set(),      // dni, które trener już ma (klucze jak ctxKlucz) — podaje je strona podopiecznego
   konPam: {},    // ctx → ekran „Zakończ trening” do odtworzenia (konZapisz)
   niezap: [],    // wpisy odrzucone przez serwer, póki zawodnik nie zamknie: [{n, l, p}]
   listy: {},     // ctx → karty, które telefon widział w tym treningu ostatnio
@@ -602,7 +604,8 @@ const S = {
   podglad: false,  // stary plan otwarty do obejrzenia — bez wpisywania
   kon: null,       // ekran „Zakończ trening”: {poz: {klucz: {tak, powod}}, ocena, uwaga, brak}
   wysylka: false,  // link zawodnika: zawodnik kazał wysłać („Wyślij” przy poprawkach)
-  zalatwione: new Set(),   // id potwierdzone albo odrzucone — nie wracają z localStorage
+  zalatwione: new Set(),   // id potwierdzone, odrzucone albo zastąpione — nie wracają z localStorage
+  dane: null,      // ostatnio nałożone dane (zastosuj) — zgranie z drugą kartą nakłada je jeszcze raz
 };
 const root = document.getElementById("root");
 
@@ -808,23 +811,26 @@ function odhacz(k, si) {
   // pola wstawione samym ✓ są oznaczone — przy scalaniu ustępują liczbom
   // wpisanym w międzyczasie przez drugą stronę (weryfikacja R1-02)
   const auto = [];
-  if (!txt(s.reps)) { s.reps = zPlanu(k, si, "reps") || repsDoWstawienia(k, si); if (s.reps) auto.push("reps"); }
-  if (!txt(s.rpe)) { s.rpe = zPlanu(k, si, "rpe"); if (s.rpe) auto.push("rpe"); }
+  // liczba skasowana ręką przed ✓: ta z rozpiski to już jego decyzja, nie podpowiedź — z serwera wracała stara
+  // (symulacja 2026-12-29)
+  const skasowana = (f) => [S.baza[k], (S.kolejka["c|" + k] || {}).baza].some((b) => txt(((b || [])[si] || {})[f]));
+  const wstaw = (f, v) => { s[f] = v; if (v && !skasowana(f)) auto.push(f); };
+  if (!txt(s.reps)) wstaw("reps", zPlanu(k, si, "reps") || repsDoWstawienia(k, si));
+  if (!txt(s.rpe)) wstaw("rpe", zPlanu(k, si, "rpe"));
   const przepisz = S.rola !== "zawodnik" && !(S.meta[k] || {}).cm;
-  if (!txt(s.kg) && przepisz) { s.kg = poprzednia(S.stan[k], si, "kg"); if (s.kg) auto.push("kg"); }
+  if (!txt(s.kg) && przepisz) wstaw("kg", poprzednia(S.stan[k], si, "kg"));
   else if (!txt(s.kg) && ((S.meta[k] || {}).kg_trzeba || [])[si] && poprzednia(S.stan[k], si, "kg") === BW) s.kg = BW;
-  if ((S.meta[k] || {}).strony && !txt(s.kg_l) && przepisz) {
-    s.kg_l = poprzednia(S.stan[k], si, "kg_l"); if (s.kg_l) auto.push("kg_l");
-  }
+  if ((S.meta[k] || {}).strony && !txt(s.kg_l) && przepisz) wstaw("kg_l", poprzednia(S.stan[k], si, "kg_l"));
   if (auto.length) s.auto = auto; else delete s.auto;
 }
 // Filip 2026-12-25: w głównych ćwiczeniach (Main, numery 1–2 — listę liczy Python, kg_trzeba) seria
 // bez ciężaru się nie odhacza. „Bez ciężaru” wpisuje BW i kolejne serie już nie pytają.
 const BW = "BW";
+const cmOk = (v) => { const x = parseFloat(txt(v).replace(",", ".")); return x >= 50 && x <= 400; };
 function brakKg(k, si) {
   const s = S.stan[k].serie[si] || {};
   return S.rola === "zawodnik" && !!((S.meta[k] || {}).kg_trzeba || [])[si] && s.stan !== "ok"
-    && (S.meta[k].cm && S.meta[k].strony ? !txt(s.kg) || !txt(s.kg_l) : !txt(s.kg) && !txt(s.kg_l))      // skok w dal: obie nogi
+    && (S.meta[k].cm ? !cmOk(s.kg) || S.meta[k].strony && !cmOk(s.kg_l) : !txt(s.kg) && !txt(s.kg_l))      // skok w dal: obie nogi
     && poprzednia(S.stan[k], si, "kg") !== BW;
 }
 const opisKg = (p, l) => [l ? p && "P " + p : p, l && "L " + l].filter(Boolean).join(" ");
@@ -892,29 +898,78 @@ function wpisy(n) {
 }
 
 /* ---------------------------------------------------------------- kolejka i wysyłka */
+// Pełna pamięć: zapas planu (przyjdzie z sieci) ustępuje wpisom. Zablokowana (tryb prywatny, przeglądarka w komunikatorze):
+// wpisy znikały po odświeżeniu bez słowa, teraz strona zawodnika mówi o tym od razu (symulacja 2026-12-29)
+function doLS(klucz, v) {
+  try { localStorage.setItem(klucz, v); }
+  catch (e) {
+    Object.keys(localStorage).filter((x) => x.startsWith("aph.zaw.plan.")).forEach((x) => localStorage.removeItem(x));
+    localStorage.setItem(klucz, v);
+  }
+}
+function pamiec(ok) {
+  if (S.rola !== "zawodnik" || (S.pamiecOk !== false) === ok) return;
+  S.pamiecOk = ok;
+  POST({ type: "aph:pamiec", ok });
+}
 function zapiszLS() {
   try {
     // wpisy innej karty z tym samym kluczem zostają — nadpisanie całej listy
     // gubiło kolejkę zamkniętej karty (audyt KOL-3)
-    const moje = Object.values(S.kolejka), ids = new Set(moje.map((op) => String(op.id)));
-    let obce = [];
-    try { obce = JSON.parse(localStorage.getItem(LS) || "[]"); } catch (e) { obce = []; }
-    if (!Array.isArray(obce)) obce = [];
+    const zal = zalatwione(), moje = Object.values(S.kolejka).filter((op) => !zal.has(String(op.id)));
+    const ids = new Set(moje.map((op) => String(op.id)));
+    let obce = wPamieci();
     // obca karta z tym samym ćwiczeniem: jej wpis zostaje obok mojego —
     // serwer scala oba względem ich baz (OFF-V1-05)
-    obce = obce.filter((op) => op && op.id && !ids.has(String(op.id))
-      && !S.zalatwione.has(String(op.id)));
+    obce = obce.filter((op) => op && op.id && !ids.has(String(op.id)) && !zal.has(String(op.id)));
     const ops = moje.concat(obce);
-    if (ops.length) localStorage.setItem(LS, JSON.stringify(ops));
+    if (ops.length) doLS(LS, JSON.stringify(ops));
     else localStorage.removeItem(LS);
-  } catch (e) { /* prywatne okno / blokada — kolejka zostaje w pamięci */ }
+    pamiec(true);
+  } catch (e) { pamiec(false); /* prywatne okno / blokada — kolejka zostaje w pamięci */ }
+  if (S.rola === "zawodnik") try { localStorage.setItem(LS.replace("outbox", "zalatwione"), JSON.stringify([...S.zalatwione].slice(-3000))); } catch (e) {}
+}
+function wPamieci() {
+  try { const ops = JSON.parse(localStorage.getItem(LS) || "[]"); return Array.isArray(ops) ? ops : []; } catch (e) { return []; }
 }
 function wczytajLS() {
-  try {
-    const ops = JSON.parse(localStorage.getItem(LS) || "[]");
-    if (!Array.isArray(ops)) return;
-    for (const op of ops) doKolejki(op);
-  } catch (e) { /* uszkodzony wpis — pomijam */ }
+  try { for (const op of wPamieci()) doKolejki(op); } catch (e) { /* uszkodzony wpis — pomijam */ }
+}
+// wpisy, które w tym telefonie już nie istnieją (wysłane albo zastąpione nowszą wersją): wspólne dla wszystkich kart z tym linkiem
+function zalatwione() {
+  if (S.rola === "zawodnik") for (const id of zLS("zalatwione") || []) S.zalatwione.add(String(id));
+  return S.zalatwione;
+}
+// ekran „Zakończ trening”, czas treningu i „Nie zapisano”: każda zmiana idzie od razu do pamięci telefonu, więc najnowsze jest tam
+function wczytajReszte() {
+  S.niezap = [].concat(zLS("niezap") || S.niezap);
+  S.konPam = zLS("kon") || S.konPam;
+  for (const x of Object.keys(S.konPam)) if (!(Date.now() - (S.konPam[x] || {}).t < TTL)) delete S.konPam[x];
+  S.zegar = zLS("zegar") || S.zegar;
+  for (const x of Object.keys(S.zegar)) if (!(Date.now() - (S.zegar[x] || {}).ost < TTL)) delete S.zegar[x];
+}
+// Ten sam link w drugiej karcie (stuknięty jeszcze raz w wiadomości): wpis zmieniony albo wysłany tam przestaje istnieć i tutaj, a nowszy
+// wchodzi na ekran. Powrót do starej karty cofał poprawione wyniki, a wpis z nowej ginął pod liczbą z rozpiski (symulacja 2026-12-29)
+function zgraj(obudzony) {
+  if (S.rola !== "zawodnik") { wczytajLS(); return; }
+  if (!S.lsGotowy) return;
+  const koniec = JSON.stringify(S.konPam);
+  if (!S.kon || obudzony) wczytajReszte();
+  const innyKoniec = JSON.stringify(S.konPam) !== koniec;
+  if (innyKoniec) S.kon = null;              // ocena i uwaga są już inne w drugiej karcie: „Zakończ trening” otworzy tamte
+  const zal = zalatwione(), ile = oczekujace();
+  for (const [m, op] of Object.entries(S.kolejka)) if (zal.has(String(op.id))) delete S.kolejka[m];
+  const zostalo = oczekujace();
+  wczytajLS();
+  if (!oczekujace()) S.wysylka = false;
+  if (wPamieci().some((op) => op && zal.has(String(op.id)))) zapiszLS();       // karta z dawną wersją zdążyła ją odłożyć z powrotem
+  if (!S.dane || (ile === zostalo && oczekujace() === zostalo && !innyKoniec)) return;
+  S.brudne = {};           // u zawodnika każdy znak jest już w kolejce; karta „w trakcie” zostałaby z liczbami sprzed zgrania
+  zastosuj(S.dane, true);
+  if (obudzony && wPolu()) document.activeElement.blur();
+  // ktoś pisze: liczby już się zgadzają, a ekran przerysuje się po wyjściu z pola
+  if (wPolu() || S.wcisniety) { S.odlozone = S.odlozone || S.dane; renderStopka(); aktualizujPasek(); aktualizujKropki(); }
+  else render();
 }
 function doKolejki(op) {
   if (!(op && op.id && TYPY.has(op.typ) && !S.zalatwione.has(String(op.id))
@@ -927,7 +982,7 @@ function doKolejki(op) {
   else if (String(S.kolejka[m].id) !== String(op.id)) S.kolejka[m + "#" + op.id] = op;
 }
 // to samo miejsce co kolejka (osoba|folder): ekran końca i „Nie zapisano”
-function naLS(co, v) { try { localStorage.setItem(LS.replace("outbox", co), JSON.stringify(v)); } catch (e) {} }
+function naLS(co, v) { try { doLS(LS.replace("outbox", co), JSON.stringify(v)); } catch (e) {} }
 function zLS(co) { try { return JSON.parse(localStorage.getItem(LS.replace("outbox", co)) || "null"); } catch (e) { return null; } }
 // klucz kolejki zawodnika = osoba|folder: po zmianie folderu albo nazwy przez
 // trenera wpisy bez zasięgu leżały pod starym kluczem i nikt ich nie wysyłał
@@ -960,15 +1015,21 @@ function kolejkuj(k) {
     serie: kopiaSerii(st.serie),
     baza: kopiaSerii(S.baza[k] || karta.serie),
     d: dzisiaj(),          // data treningu, nie dotarcia na serwer (SRV-07)
+    po: S.uTrenera.has(ctxKlucz(c)) ? 1 : 0,      // poprawka po wysłaniu, nie stary wpis
     // null = notatki nie ruszam (nie nadpisuję wpisu zawodnika starszą wersją)
     notatka: st.notZm ? String(st.notatka || "") : null,
+    notatka_moje: [],      // wersje tej notatki już wysłane, a niepotwierdzone (SEND)
     // wpisana nazwa („Core” → „Dead bug”): null = bez zmian, jak notatka;
     // nazwa_baza — od czego zaczął telefon (serwer pomija nazwę równą bazie)
     nazwa: st.nazwaZm ? String(st.nazwa || "") : null,
     nazwa_baza: txt(S.nazwaBaza[k] != null ? S.nazwaBaza[k] : karta.nazwa) };
   Object.assign(op, metryczka(karta, S.listy[ctxKlucz(c)]));
   const stara = S.kolejka[miejsceOp(op)];
-  if (stara && stara.typ === "cwiczenie" && Array.isArray(stara.serie)) op.baza = bazaPo(op.baza, stara.serie, op.serie);
+  if (stara && stara.typ === "cwiczenie" && Array.isArray(stara.serie)) {
+    op.baza = bazaPo(op.baza, stara.serie, op.serie, stara.baza || []);
+    if (op.nazwa != null && stara.nazwa != null) op.nazwa_baza = bazaPola(op.nazwa_baza, txt(stara.nazwa), txt(stara.nazwa_baza), txt(op.nazwa));
+    if (stara.notatka_moje) op.notatka_moje = stara.notatka_moje;
+  }
   if (stara) S.zalatwione.add(String(stara.id));   // zastąpiona — z localStorage też znika
   S.kolejka[miejsceOp(op)] = op;   // nowsza wersja ćwiczenia zastępuje starszą
   S.brudne[k] = false;
@@ -980,11 +1041,15 @@ function kolejkuj(k) {
 // cofnięcie do wartości sprzed niepotwierdzonej wersji: bazą tego pola jest
 // wartość z tamtej wersji — serwer mógł ją już zapisać, a pole „równe bazie”
 // brał z planu, więc ✓ wracał po „‹ Cofnij” (audyt TR-01 / OFF-A1)
-function bazaPo(b0, poprz, moje) {
+// Także kilka wersji dalej (każdy znak robi nową): wysłane 7, z powrotem 8 jak w planie i jeszcze jedna zmiana w tej
+// karcie → baza wracała do 8, „nic nie zmienił”, i zostawała 7 (symulacja 2026-12-29). Pole, którego poprzednia
+// wersja nie ruszała, dalej jest nieruszone — zmiana trenera zostaje
+const bazaPola = (b, poprz, poprzBaza, moje) => moje !== b || poprz === poprzBaza ? b : poprz !== b ? poprz : poprzBaza;
+function bazaPo(b0, poprz, moje, bPoprz) {
   const n = Math.max(b0.length, poprz.length, moje.length), out = [];
   for (let i = 0; i < n; i++) {
-    const b = b0[i] || {}, p = poprz[i] || {}, m = moje[i] || {}, o = {};
-    for (const f of POLA) o[f] = txt(m[f]) === txt(b[f]) && txt(p[f]) !== txt(b[f]) ? txt(p[f]) : txt(b[f]);
+    const b = b0[i] || {}, p = poprz[i] || {}, m = moje[i] || {}, q = bPoprz[i] || {}, o = {};
+    for (const f of POLA) o[f] = bazaPola(txt(b[f]), txt(p[f]), txt(q[f]), txt(m[f]));
     if (b.auto && b.auto.length) o.auto = b.auto.slice();
     out.push(o);
   }
@@ -1012,11 +1077,21 @@ const wstrzymane = () => S.rola === "zawodnik" && !S.wysylka
   && !Object.values(S.kolejka).some((op) => op.typ === "koniec");
 function SEND() {
   clearTimeout(S.tWys);
-  const ops = Object.values(S.kolejka);
-  if (!ops.length || !S.gotowy) return;
+  if (S.rola === "zawodnik") zgraj();
+  // Dzień, który trener już ma, a w tym telefonie leżą do niego wpisy sprzed wysłania z innego urządzenia: idą
+  // dopiero po „Wyślij poprawki”, inaczej „Zakończ” innego dnia nadpisywało wysłany trening (2026-12-29)
+  const wszystkie = Object.values(S.kolejka);
+  const ops = wszystkie.filter((op) => op.typ !== "cwiczenie" || op.po || S.wysylka || !S.uTrenera.has(ctxKlucz(op))
+    || wszystkie.some((x) => x.typ === "koniec" && ctxKlucz(x) === ctxKlucz(op)));
+  if (!wszystkie.length || !S.gotowy) return;
   // wstrzymane: nic nie leci, ale „Wyślij” / „Wyślij poprawki” ma się pojawić od razu
   if (wstrzymane()) { aktualizujPasek(); renderStopka(); return; }
   S.ostWys = Date.now();
+  // wysłane wersje notatki: poprawka wpisana, zanim przyszło potwierdzenie, ma je zastąpić, a nie dokleić się do nich
+  // („boli kolano · kolano ok”, symulacja 2026-12-29)
+  const notatki = ops.filter((op) => op.typ === "cwiczenie" && txt(op.notatka) && !(op.notatka_moje || []).includes(op.notatka));
+  for (const op of notatki) op.notatka_moje = (op.notatka_moje || []).slice(-4).concat(op.notatka);
+  if (notatki.length) zapiszLS();
   POST({ type: "streamlit:setComponentValue",
     value: { seq: nowyId(), iid: IID, ops }, dataType: "json" });
   aktualizujPasek();
@@ -1065,7 +1140,7 @@ const htmlKopiuj = (a, kop, f = "kg") => `<button type="button" class="kopiuj" d
 // f: "kg" (przy ćwiczeniu ze stronami = prawa) albo "kg_l" (lewa); kl: klasa koloru
 function poleKg(k, si, a, s, ph, f = "kg", kl = "") {
   const kop = kgDoKopii(k, si, s, f);
-  const jedn = S.meta[k].cm ? "cm" : "kg", etyk = f === "kg_l" ? jedn + " lewa" : kl ? jedn + " prawa" : jedn;
+  const jedn = S.meta[k].cm || S.meta[k].jedn === "cm" ? "cm" : "kg", etyk = f === "kg_l" ? jedn + " lewa" : kl ? jedn + " prawa" : jedn;
   return `<span class="kgpole">${pole(a, f, s[f], ph, "decimal", 12, etyk, kl)}${kop ? htmlKopiuj(a, kop, f) : ""}</span>`;
 }
 // w trakcie pisania (bez przerysowania): przycisk pojawia się w kolejnych
@@ -1112,7 +1187,7 @@ function htmlDet(det, tag, kl) {
   }).join("");
   return `<${tag} class="${kl} chipy">${chipy}</${tag}>`;
 }
-const naglSerii = ({ bez_kg, strony, cm }) => (bez_kg ? "" : strony ? `<span class="hp">Prawa${cm ? ", cm" : ""}</span><span class="hl">Lewa${cm ? ", cm" : ""}</span>` : `<span>${cm ? "cm" : "kg"}</span>`)
+const naglSerii = ({ bez_kg, strony, cm, jedn }) => (bez_kg ? "" : strony ? `<span class="hp">Prawa${jedn === "cm" || cm ? ", cm" : ""}</span><span class="hl">Lewa${jedn === "cm" || cm ? ", cm" : ""}</span>` : `<span>${jedn === "cm" || cm ? "cm" : "kg"}</span>`)
   + (cm ? "" : `<span>powt.</span><span>RPE</span>`);
 function htmlSeria(k, si, cel, guziki) {
   const s = S.stan[k].serie[si] || {}, p = podpowiedzi(k, si), a = `data-k="${esc(k)}" data-si="${si}"`, pyt = htmlKgPyt(k, si);
@@ -1202,20 +1277,20 @@ function htmlPoprzedni(k) {
   const karta = S.meta[k], o = S.rola === "zawodnik" && karta.glowne && (karta.ostatnie || [])[0];
   return o ? `<div class="poprz"><div class="htyt">Poprzedni trening · ${esc(dataH(o))}</div>${htmlSerieH(o)}</div>` : "";
 }
-function wykresKg(pkt) {
+function wykresKg(pkt, jedn) {
   const n = pkt.length;
   if (n < 2) return "";
   const W = 320, H = 118, L = 22, R = 22, T = 26, B = 42, vs = pkt.map((p) => p.v), min = Math.min(...vs), max = Math.max(...vs);
   // cała wysokość to co najmniej 10 % ciężaru, jak na wykresach testów: 1 kg więcej nie wygląda na skok
   const zak = Math.max(max - min, max * .1), lo = (min + max - zak) / 2;
   const x = (i) => L + (W - L - R) * i / (n - 1), y = (v) => T + (H - T - B) * (1 - (v - lo) / zak);
-  let h = `<svg class="hwyk" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ciężar w kolejnych treningach">`
+  let h = `<svg class="hwyk" viewBox="0 0 ${W} ${H}" role="img" aria-label="${jedn === "cm" ? "Odległość" : "Ciężar"} w kolejnych treningach">`
     + `<rect x="0" y="0" width="${W}" height="${H - 18}" rx="4" fill="#1e2126"/>`
     + `<polyline points="${pkt.map((p, i) => x(i).toFixed(1) + "," + y(p.v).toFixed(1)).join(" ")}" fill="none" stroke="#cfccc4" stroke-opacity=".5" stroke-width="1.6" stroke-linejoin="round"/>`;
   pkt.forEach((p, i) => {
     const o = i === n - 1, cx = x(i).toFixed(1), cy = y(p.v), dol = o ? pkt[i - 1].v > p.v : pkt[i + 1].v > p.v;
     h += `<circle cx="${cx}" cy="${cy.toFixed(1)}" r="${o ? 4.4 : 2.9}" fill="${o ? "#cfccc4" : "#1e2126"}" stroke="#cfccc4" stroke-width="1.6"/>`
-      + `<text class="hv${o ? " ost" : ""}" x="${cx}" y="${(cy + (dol ? 17 : -9)).toFixed(1)}" text-anchor="middle">${String(p.v).replace(".", ",")}${o ? " kg" : ""}</text>`
+      + `<text class="hv${o ? " ost" : ""}" x="${cx}" y="${(cy + (dol ? 17 : -9)).toFixed(1)}" text-anchor="middle">${String(p.v).replace(".", ",")}${o ? " " + jedn : ""}</text>`
       + `<text class="hd" x="${cx}" y="${H - 4}" text-anchor="middle">${esc(p.d.replace(/\.\d{4}$/, ""))}</text>`;
   });
   return h + `</svg>`;
@@ -1239,14 +1314,14 @@ function renderArkusz() {
       + `<div class="ahead"><div><div class="aeyebrow">${IKONA_HIST.replace(/"20"/g, '"14"')} Historia ćwiczenia</div>`
       + `<div class="anazwa">${esc(karta.exercise)}</div></div>`
       + `<button type="button" class="azamknij" data-act="arkusz_zamknij" aria-label="Zamknij">✕</button></div>`
-      + (karta.glowne ? wykresKg(ost.filter((o) => o.max > 0).slice(0, 7).reverse().map((o) => ({ d: dataH(o), v: o.max })))
+      + (karta.glowne ? wykresKg(ost.filter((o) => o.max > 0).slice(0, 7).reverse().map((o) => ({ d: dataH(o), v: o.max })), karta.jedn || "kg")
         + ost.map((o) => `<div class="hw"><b>${esc(dataH(o))}</b><div>${htmlSerieH(o)}</div></div>`).join("") + `</div>`
         : `<div class="alista">` + ost.map((o, i) => `<div class="awpis${i ? "" : " pierwszy"}">`
         + `<div class="adata"><small>${esc(o.dzien)}</small><b>${esc(o.dd)}</b><small>${esc(o.mies)}</small></div>`
         + `<div class="atresc"><div class="agora"><b>${esc(o.temu || o.data)}</b></div>`
         + (o.opis ? `<div class="askad">${esc(o.opis)}</div>` : "")
         + (Array.isArray(o.serie) ? o.serie : []).map((x) => `<div class="aser"><b>${esc(x.sr)}</b>`
-          + (x.kg ? `<span>${esc(x.kg)}</span>` : `<span class="brak">bez kg</span>`)
+          + (x.kg ? `<span>${esc(x.kg)}</span>` : `<span class="brak">${karta.jedn === "cm" ? "bez wyniku" : "bez kg"}</span>`)
           + (x.rpe ? `<i>RPE ${esc(x.rpe)}</i>` : "<span></span>") + `</div>`).join("")
         + `</div></div>`).join("") + `</div></div>`);
     el.hidden = false;
@@ -1277,12 +1352,17 @@ try {
 // u siebie, na całym ekranie (Filip 2026-12-25); adres bez numeru otwiera się jak dotąd.
 const filmId = (u) => (/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/.exec(u || "") || [])[1] || "";
 // „aph:film” puszcza, „aph:film_gotuj” wczytuje zawczasu film ćwiczenia, które ktoś właśnie otworzył (2026-12-26)
-function dajFilm(typ, karta) {
-  if (!S.filmy || !karta || !filmId(karta.film)) return;
+function dajFilm(typ, karta, n) {
+  const cz = karta && (karta.filmy || [])[n || 0], url = cz ? cz.film : karta && karta.film;
+  if (!S.filmy || !filmId(url)) return;
   S.filmDany = true;
-  try { parent.postMessage({ type: typ, id: filmId(karta.film), pion: /\/shorts\//.test(karta.film), nazwa: karta.exercise }, "*"); } catch (e) {}
+  try { parent.postMessage({ type: typ, id: filmId(url), pion: /\/shorts\//.test(url), nazwa: cz ? cz.nazwa : karta.exercise }, "*"); } catch (e) {}
 }
 function htmlFilm(karta) {
+  // kompleks: film do każdej części, z jej nazwą na przycisku (Filip 2026-12-28: „i dajesz 2 linki, w jednym ćwiczeniu”)
+  if ((karta.filmy || []).length > 1) return `<span class="filmy">` + karta.filmy.map((cz, i) => S.filmy && filmId(cz.film)
+    ? `<button type="button" class="filmbtn" data-act="film" data-n="${i}" data-k="${esc(kl(karta))}">▶︎ ${esc(cz.nazwa)}</button>`
+    : `<a class="filmbtn" href="${esc(cz.film)}" target="_blank" rel="noopener noreferrer">▶︎ ${esc(cz.nazwa)}</a>`).join("") + `</span>`;
   if (S.filmy && filmId(karta.film)) return `<button type="button" class="filmbtn" data-act="film" data-k="${esc(kl(karta))}">▶︎ Zobacz film</button>`;
   if (karta.film && S.rola === "zawodnik") return `<a class="filmbtn" href="${esc(karta.film)}" target="_blank" rel="noopener noreferrer">▶︎ Zobacz film</a>`;
   return karta.film ? `<a class="film" href="${esc(karta.film)}" target="_blank" rel="noopener noreferrer">▶︎ Zobacz film</a>` : "";
@@ -2060,7 +2140,8 @@ const inneKarty = (s, n) => s.length !== n.length || s.some((x) => (kartaWpisu(m
 function przestawKolejke() {
   if (!S.ctx || !S.karty.length) return;
   const pre = "c|" + ctxKlucz(S.ctx) + "|", ruszone = [];
-  const moje = Object.entries(S.kolejka).filter(([m, op]) => m.startsWith(pre) && op.typ === "cwiczenie");
+  const nasze = () => Object.entries(S.kolejka).filter(([m, op]) => m.startsWith(pre) && op.typ === "cwiczenie");
+  const moje = nasze(), bylo = JSON.stringify(moje);
   if (!moje.length) return;
   const karty = new Map(moje.map(([, op]) => [op, kartaWpisu(op, S.karty)]));
   const bez = poKolei([...karty.keys()].filter((op) => !karty.get(op)));
@@ -2071,15 +2152,16 @@ function przestawKolejke() {
     ruszone.push(op);
   }
   for (const op of ruszone) { const m = pre + op.i; S.kolejka[!nieMaKarty(op) && !S.kolejka[m] ? m : m + "#" + op.id] = op; }
-  zapiszLS();
+  if (JSON.stringify(nasze()) !== bylo) zapiszLS();       // druga czynna karta odpisywała tu dawną wersję tuż po nowej (symulacja 2026-12-29)
 }
 function wPolu() {
   const akt = document.activeElement;
   return !!akt && root.contains(akt) && (akt.tagName === "INPUT" || akt.tagName === "TEXTAREA")
     && document.hasFocus();
 }
-function zastosuj(a) {
+function zastosuj(a, bezRysowania) {
   let kon = null;
+  S.dane = a;
   if (ctxKlucz(a.ctx) !== ctxKlucz(S.ctx)) {
     S.odrzKoniec = ""; S.pewnyKoniec = false; S.kon = null;
     // trener wraca do zawodnika: rozpoczęte ćwiczenie od razu pod kciukiem,
@@ -2136,7 +2218,7 @@ function zastosuj(a) {
   }
   autoOdhacz();
   if (kon) { konOtworz(); if (kon.brak) S.kon.brak = konBrak(); }
-  render();
+  if (!bezRysowania) render();
 }
 // Filip 2026-12-24: Movement Prep i Plyo & Power u zawodnika odhaczone z automatu —
 // sam wpisuje dopiero Main (tam, gdzie jest ciężar). ✓ żyje tylko na ekranie:
@@ -2151,7 +2233,7 @@ function autoOdhacz() {
   for (const karta of S.karty) {
     const k = kl(karta), st = S.stan[k];
     if (!zwin.has(karta.section) || karta.cm || !st || S.kolejka["c|" + k] || S.brudne[k] || S.odrz[k]) continue;
-    if (st.serie.some((x) => x.stan || txt(x.kg) || txt(x.kg_l)) || txt(st.notatka)) continue;
+    if (st.serie.some((x) => POLA.some((f) => txt(x[f]))) || txt(st.notatka)) continue;      // samo „15” bez ✓ = zdjął ✓
     for (let si = 0, n = ileWierszy(k); si < n; si++) odhacz(k, si);
     S.autoOk[k] = true;
   }
@@ -2187,6 +2269,7 @@ function przyjmij(a) {
         // baza zostawała sprzed wysyłki, gdy fokus był w polu (V3-02)
         if (op.typ === "cwiczenie" && op.serie && !m.includes("#")) S.baza[k] = kopiaSerii(op.serie);
         if (op.typ === "cwiczenie" && op.nazwa != null) S.nazwaBaza[k] = String(op.nazwa);
+        if (op.typ === "cwiczenie" && op.notatka != null) S.notBaza[k] = String(op.notatka);
       }
     } else if (odrz.has(String(op.id))) {
       delete S.kolejka[m];
@@ -2235,7 +2318,7 @@ function kolejkujEd(op) {
   render();
   SEND();
 }
-window.addEventListener("message", (ev) => {
+function narysuj(ev) {
   const d = ev.data;
   if (!d || d.type !== "streamlit:render") return;
   const a = d.args || {};
@@ -2256,13 +2339,9 @@ window.addEventListener("message", (ev) => {
   if (S.rola === "zawodnik" && !S.lsGotowy && (a.kolejka || (a.ctx || {}).plan_id)) {
     S.lsGotowy = true;
     LS = "aph.zaw.outbox." + (a.kolejka || a.ctx.plan_id);
-    wczytajLS();
-    S.niezap = [].concat(zLS("niezap") || []);
-    S.konPam = zLS("kon") || {};
-    for (const x of Object.keys(S.konPam)) if (!(Date.now() - (S.konPam[x] || {}).t < TTL)) delete S.konPam[x];
-    S.zegar = zLS("zegar") || {};
-    for (const x of Object.keys(S.zegar)) if (!(Date.now() - (S.zegar[x] || {}).ost < TTL)) delete S.zegar[x];
-    if (a.ctx && przygarnij(a.ctx.plan_id)) zapiszLS();
+    zgraj();
+    if (a.ctx) przygarnij(a.ctx.plan_id);
+    zapiszLS();
     if (S.gotowy && oczekujace()) SEND();
   }
   ustawOffline(!!d.disabled);
@@ -2275,6 +2354,7 @@ window.addEventListener("message", (ev) => {
     document.documentElement.classList.toggle("podglad", S.podglad);
     if (S.podglad) { S.kon = null; if (S.tr) trWyjdz(); }
   }
+  S.uTrenera = new Set(a.u_trenera || []);
   const przerysuj = przyjmij(a);
   const fp = JSON.stringify([a.ctx || null, a.sekcje || [], a.karty || [], a.status || {}]);
   if (fp !== S.fp || przerysuj) { S.fp = fp; S.odlozone = a; }
@@ -2317,6 +2397,12 @@ window.addEventListener("message", (ev) => {
       } catch (e) {}
     }
   }
+}
+window.addEventListener("message", (ev) => {
+  // tylko własna strona: obca podsuwała tu swój skrypt (przegląd 2026-12-29); wprost z pliku otwierają panel testy
+  if (ev.origin !== location.origin && location.protocol !== "file:") return;
+  // trening się nie narysował: strona zawodnika otworzy poprzednią wersję (bezpiecznik w vercel/public/index.html)
+  try { narysuj(ev); } catch (e) { POST({ type: "aph:pad" }); throw e; }
 });
 
 // Streamlit zgłasza zerwane połączenie flagą disabled: pasek zamiast jego
@@ -2335,7 +2421,7 @@ function ustawOffline(off) {
       doc.head.appendChild(el);
     } else if (!off && el) el.remove();
   } catch (e) { /* inna domena ramki — zostaje sam pasek */ }
-  if (!off) { wczytajLS(); if (oczekujace()) SEND(); }
+  if (!off) { zgraj(); if (oczekujace()) SEND(); }
   if (edycjaCzeka() && !wPolu()) render();          // „Anuluj” przy zmianie planu
   aktualizujPasek();
   renderStopka();
@@ -2391,6 +2477,7 @@ function zmienione(k) {
   render();
   SEND();
 }
+const ZMIENIA_WPIS = new Set(["ok", "ok_w", "nie", "odhacz_wiersz", "wszystko", "wszystko_tak", "kopiuj", "kg_szybko", "plus", "minus"]);
 root.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]");
   if (!b || !root.contains(b) || b.disabled) return;
@@ -2398,6 +2485,12 @@ root.addEventListener("click", (e) => {
   // stary plan do obejrzenia: wolno tylko otwierać i zwijać
   if (S.podglad && !PODGLAD_AKCJE.has(b.dataset.act)) return;
   const k = b.dataset.k, si = +b.dataset.si, s = b.dataset.s;
+  // szybki dwuklik: po pierwszym stuknięciu lista się przesuwa i drugie trafiało w przycisk innej serii
+  // (✕ przy serii 3 zmieniał też serię 2 na niezrobioną, symulacja 2026-12-29)
+  const klik = { cel: `${b.dataset.act}|${k}|${b.dataset.si}`, x: e.clientX, y: e.clientY, t: Date.now() }, byl = S.klik;
+  S.klik = e.detail ? klik : null;
+  if (!S.tr && e.detail && byl && byl.cel !== klik.cel && klik.t - byl.t < 450 && Math.hypot(klik.x - byl.x, klik.y - byl.y) < 12
+      && ZMIENIA_WPIS.has(b.dataset.act)) return;
   if (b.dataset.act !== "koniec" && S.pewnyKoniec) { S.pewnyKoniec = false; renderStopka(); }
   const potw = S.potwCofnij;
   S.potwCofnij = null;                // pytanie „Cofnij wszystko” znika przy każdym innym stuknięciu
@@ -2765,7 +2858,7 @@ root.addEventListener("click", (e) => {
       render();
       break;
     case "film":
-      dajFilm("aph:film", S.meta[k]);
+      dajFilm("aph:film", S.meta[k], +b.dataset.n || 0);
       break;
     case "arkusz_zamknij":
       nowyWidok();
@@ -2882,8 +2975,10 @@ root.addEventListener("input", (e) => {
     if (sr.auto) { sr.auto = sr.auto.filter((f) => f !== el.dataset.f); if (!sr.auto.length) delete sr.auto; }
     odswiezPodpowiedzi(k);
   }
-  S.brudne[k] = true;
   S.odrz[k] = "";
+  // każdy znak od razu do pamięci telefonu: strona ubita w trakcie pisania gubiła ostatnią liczbę (symulacja 2026-12-29)
+  if (S.rola === "zawodnik") kolejkuj(k);
+  S.brudne[k] = true;
   // chwila bez pisania = do kolejki i wysyłka, bez czekania na wyjście z pola:
   // restart serwera albo ubita karta gubiły liczbę w polu z fokusem (OFF-11)
   clearTimeout(S.tPisz);
@@ -2952,15 +3047,25 @@ window.addEventListener("pointercancel", puszczony);
 // Streamlit przerysuje stronę; blokada ekranu — to samo
 window.addEventListener("blur", () => { if (splucz() || oczekujace()) SEND(); });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") { if (splucz() || oczekujace()) SEND(); }
+  if (document.visibilityState === "hidden") { if (splucz() || oczekujace()) SEND(); return; }
+  if (S.lsGotowy) zgraj(true);
+  // chwila przerwy: zmiany z drugiej karty dochodzą do obudzonej tuż po powrocie, a stary wpis już by poszedł
+  if (oczekujace() && S.lsGotowy) { clearTimeout(S.tWys); S.tWys = setTimeout(SEND, 300); }
   else if (oczekujace()) SEND();
   else { S.ostWys = 0; ping(true); }     // telefon odblokowany — świeże dane
 });
+window.addEventListener("pageshow", () => { if (S.lsGotowy) zgraj(true); });
+window.addEventListener("storage", (ev) => { if (S.lsGotowy && [LS, LS.replace("outbox", "zalatwione")].includes(ev.key)) zgraj(); });
 window.addEventListener("pagehide", () => { splucz(); });
 window.addEventListener("online", () => { if (oczekujace()) SEND(); });
 setInterval(() => {
   // wpis z zamkniętej karty (ten sam klucz) czekał do ponownego otwarcia (R1-03)
-  if (S.gotowy) { const n0 = oczekujace(); wczytajLS(); if (oczekujace() > n0) S.ostWys = 0; }
+  if (S.gotowy) { const n0 = oczekujace(); zgraj(); if (oczekujace() > n0) S.ostWys = 0; }
+  // wpisu z ekranu nie ma w pamięci telefonu (wyczyszczona, była pełna): wraca do niej. Dopiero za drugim razem, bo tuż po
+  // powrocie do karty może to być wpis wysłany z innej, o czym ta zaraz się dowie (symulacja 2026-12-29)
+  const w = new Set(wPamieci().map((op) => String((op || {}).id))), brak = S.lsGotowy && Object.values(S.kolejka).some((op) => !w.has(String(op.id)));
+  if (brak && S.brakLS) zapiszLS();
+  S.brakLS = brak;
   if (oczekujace() && Date.now() - S.ostWys >= PONOW_MS - 1000) SEND();
 }, PONOW_MS);
 // „ping” = pusta wysyłka: Python czyta plany na świeżo, więc trener widzi

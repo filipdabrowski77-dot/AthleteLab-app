@@ -12,8 +12,25 @@ też wygrywa z prawdziwym Streamlitem w .venv.
 """
 from __future__ import annotations
 
+import threading
+from collections import UserDict
+
+
+class _Sesja(UserDict):
+    """Osobna dla każdego żądania, czyli wątku. Vercel obsługuje kilka żądań naraz w jednym procesie: wspólny słownik przełączał
+    przestrzeń (?ws=…) komuś w połowie zapisu i plany jednego trenera lądowały w miejscu planów drugiego (symulacja 2026-12-29)."""
+    _watek = threading.local()
+
+    def __init__(self):
+        pass
+
+    @property
+    def data(self):
+        return self._watek.__dict__.setdefault("sesja", {})
+
+
 secrets: dict = {}
-session_state: dict = {}
+session_state = _Sesja()
 query_params: dict = {}
 
 

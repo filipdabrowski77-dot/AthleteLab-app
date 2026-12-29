@@ -42,6 +42,20 @@ dziedziczy w apce sam. `=> Nazwa` to jawne wskazanie wpisu z Bazy — zapis
 planu utrwala je jako alias. `!` na końcu nazwy = ćwiczenie nowe, wpisz
 dosłownie, nie szukaj w Bazie. „(easy)", „(medium)", „(high)" po nazwie to
 intensywność tego samego ćwiczenia: w Bazie wystarczy nazwa bez nawiasu.
+
+Kolejny tydzień albo poprawka w planie, który już jest (podopieczny może mieć wpisy):
+
+    plan: Jan Kowalski | GPP 1
+    tydzien: 2
+    trening: A
+    main
+    - 1 Back squat | 4x5 rpe 8
+    - 2b Pull up | -
+    - 3 Front squat | 3x5 rpe 7 | zamiast: Leg press
+
+Pierwsza dawka to Week 2, następna Week 3. Ćwiczenie z pliku dostaje nową dawkę, nowe dochodzi
+od Week 2, „-” zdejmuje je od Week 2, `zamiast:` podmienia. Czego w pliku nie ma, zostaje jak było.
+Nazwy szukam najpierw w tym dniu planu (wystarczy początek: „Power clean complex”), potem w Bazie.
 """
 from __future__ import annotations
 
@@ -116,6 +130,7 @@ def _oczysc(t: str) -> str:
     t = re.sub(r"(\d)\s*x\s*(\d)", r"\1 x \2", t, flags=re.I)
     t = re.sub(r"(?<= x )80?12\b", "8-12", t)  # „2x812”, „2x8012”
     t = re.sub(r"(\d)x", r"\1 x", t)
+    t = re.sub(r"(?<=\d x)(?=\(|amrap|max)", " ", t, flags=re.I)      # „4 x(2+2)”, „1 xAMRAP”
     t = re.sub(r"\s+", " ", t).strip(" ,.")
     return t
 
@@ -152,7 +167,12 @@ def _dawka_prosta(t: str) -> str | None:
     m = re.match(rf"^({_ZAKRES}) x ({_ZAKRES})\s*(sec)?\s*(?:(?:@\s*)?{_RPE}|@\s*(.+))?$",
                  t, flags=re.I)
     if not m:
-        return None
+        # powtórzenia inne niż sama liczba („(2+2)”, „5/str”, „do odcinki”, „10 m”) i na końcu RPE
+        # albo procent: bez „@” intensywność zostawała w polu powtórzeń (2026-12-29)
+        m = re.match(rf"^({_ZAKRES}) x ([^@%]*?[^@%\s,])[\s,]+({_RPE}|{_ZAKRES}\s?%)$", t, flags=re.I)
+        if not m or re.search(r"\brpe\b|\s\+\s", m.group(2), re.I):
+            return None
+        return f"{m.group(1)} x {m.group(2)} @ " + (f"rpe {m.group(4).replace('.', ',')}" if m.group(4) else m.group(3))
     serie, reps, sec, rpe, inny = m.groups()
     out = f"{serie} x {reps}" + (" sec" if sec else "")
     if rpe:
@@ -340,6 +360,30 @@ def intensywnosc(nazwa: str) -> tuple[str, str]:
     return (nazwa[:m.start()], m.group().strip().lower()) if m else (nazwa, "")
 
 
+_INT_OPIS = {"easy": ("60% intencji", "szybki kontakt z ziemią, niska wysokość"),
+             "medium": ("80% intencji", "szybki kontakt z ziemią, średnia wysokość"),
+             "high": ("max intencja", "jak najszybszy kontakt z ziemią, jak najwyższe odbicie")}
+
+
+def opis_intensywnosci(nazwa: str) -> str:
+    """Zdanie do skoku z „(easy)”, „(medium)” albo „(high)” w nazwie (Filip 2026-12-28: „wyjaśniaj easy, medium
+    i high tak, jak było w PDF-ach zawsze”). Deep tier i hamowanie mają być miękko, więc tam sam procent."""
+    ile = _INT_OPIS.get(intensywnosc(nazwa or "")[1].strip("()"))
+    if not ile:
+        return ""
+    slowo = intensywnosc(nazwa)[1].strip("()").capitalize()
+    miekko = re.search(r"deep tier|decel|landing|\bstick\b", nazwa, re.I)
+    return f"{slowo} intensity: {ile[0] if miekko else ', '.join(ile)}."
+
+
+def uwagi_ze_zdaniem(it: dict) -> str:
+    """Uwagi ćwiczenia, a za nimi zdanie o intensywności, jeśli jeszcze go tam nie ma."""
+    uw, zd = str(it.get("note") or "").strip(), opis_intensywnosci(it.get("exercise") or "")
+    if not zd or re.search(r"\b(?:easy|medium|high) intensity\b", uw, re.I):
+        return uw
+    return f"{uw}{'' if uw[-1:] in '.!?' else '.'} {zd}" if uw else zd
+
+
 def dopasuj_nazwe(tekst: str, nazwy: list[str], aliasy: dict | None = None,
                   ile: int = 3) -> dict:
     """{'nazwa': str, 'pewnosc': float, 'kandydaci': [(nazwa, pewnosc), …],
@@ -460,14 +504,17 @@ def _data_naglowka(p: str) -> date | None:
     raise ValueError(p)
 
 
+_OD_TYGODNIA = re.compile(r"(?:tydzie[nń]|week)\s*:?\s*(\d{1,2})", re.I)
+
+
 def parsuj_dyktando(tekst: str) -> dict:
     """Plik dyktanda → {'plan': {...}, 'treningi': [{'title', 'items': [...]}],
-    'tygodnie': liczba podana w nagłówku albo 0}.
+    'tygodnie': liczba podana w nagłówku albo 0, 'od_tygodnia': N z linii „tydzien: N” albo 0}.
     Pozycja: {'section','slot','tekst','wskazana','nowe','dawki':[…],'tempo','note'}."""
     plan = {"athlete": "", "name": "", "start": "", "weeks": 4, "group": ""}
     treningi: list[dict] = []
     sekcja = ""
-    tygodnie = nagl = 0          # podane w nagłówku; linia nagłówka
+    tygodnie = nagl = od = 0     # podane w nagłówku; linia nagłówka; „tydzien: N”
     for nr, linia in enumerate(tekst.splitlines(), 1):
         l = linia.strip()
         if not l or l.startswith("#"):
@@ -509,6 +556,11 @@ def parsuj_dyktando(tekst: str) -> dict:
             treningi.append({"title": tytul, "items": []})
             sekcja = ""
             continue
+        if m := _OD_TYGODNIA.fullmatch(l):
+            od = int(m.group(1))
+            if not od or any(t["items"] for t in treningi):
+                raise ValueError(f"linia {nr}: „{l}” wpisz raz, przed pierwszym ćwiczeniem (od Week 1 w górę)")
+            continue
         if low in _SEKCJE:
             sekcja = _SEKCJE[low]
             continue
@@ -533,7 +585,7 @@ def parsuj_dyktando(tekst: str) -> dict:
                 raise ValueError(f"linia {nr}: nie wiem, do jakiej sekcji należy „{nazwa}” — "
                                  "dopisz nad nim linię prep, plyo albo main")
             it = {"section": sekcja, "slot": slot, "tekst": nazwa, "wskazana": wskazana,
-                  "nowe": nowe, "dawki": [], "tempo": "", "note": "", "linia": nr}
+                  "nowe": nowe, "dawki": [""] * (od - 1), "tempo": "", "note": "", "linia": nr}
             for p in pola[1:]:
                 pl = p.lower()
                 if pl.startswith("tempo:"):
@@ -542,6 +594,10 @@ def parsuj_dyktando(tekst: str) -> dict:
                     it["note"] = p.split(":", 1)[1].strip()
                 elif pl.startswith("przerwa:"):
                     it["rest"] = p.split(":", 1)[1].strip()
+                elif pl.startswith("zamiast:"):
+                    if not od:
+                        raise ValueError(f"linia {nr}: „zamiast:” działa z linią „tydzien: N” nad ćwiczeniami")
+                    it["zamiast"] = p.split(":", 1)[1].strip()
                 elif pl.startswith("w") and re.match(r"^w\d+\s*:", pl):
                     # jawny tydzień: „w3: 3 x 5"
                     nr_t = int(re.match(r"^w(\d+)", pl).group(1))
@@ -552,31 +608,73 @@ def parsuj_dyktando(tekst: str) -> dict:
                     it["dawki"].append(p)
             # dawki ponad liczbę tygodni zapisywały się, ale nikt ich nie widział
             ile = max([n for n, d in enumerate(it["dawki"], 1) if d] or [0])
+            if any(it["dawki"][:max(od - 1, 0)]):
+                raise ValueError(f"linia {nr}: „{nazwa}” ma dawkę na tydzień sprzed Week {od}")
             if tygodnie and ile > tygodnie:
                 raise ValueError(f"linia {nr}: „{nazwa}” ma dawki na {ile} tyg., a plan {tygodnie}")
             plan["weeks"] = max(plan["weeks"], ile)
             treningi[-1]["items"].append(it)
             continue
         raise ValueError(f"linia {nr}: nie rozumiem: {linia!r}")
-    return {"plan": plan, "treningi": treningi, "tygodnie": tygodnie}
+    return {"plan": plan, "treningi": treningi, "tygodnie": tygodnie, "od_tygodnia": od}
 
 
 # ---------------------------------------------------------------- budowa planu
-def rozstrzygnij(pozycje: list[dict], nazwy: list[str], aliasy_: dict) -> list[dict]:
-    """Dopisuje do każdej pozycji 'nazwa', 'pewnosc', 'kandydaci', 'zrodlo'."""
+_ILE_PRZERWY = r"(\d+(?:\s*[-–]\s*\d+)?\s*(?:sekund\w*|sek|sec|s|minut\w*|min)\b\.?)"
+_PRZERWA = re.compile(rf"[\s,;]+(?:{_ILE_PRZERWY}\s*przerw\w*|przerw\w*\s*:?\s*{_ILE_PRZERWY})\s*$", re.I)
+
+
+def _z_dnia(tekst: str, w_dniu: list[str], nazwy: list[str]) -> str:
+    """Ćwiczenie, które już stoi w tym dniu planu: ta sama nazwa (także spoza Bazy albo bez „(easy)”) lub skrócona,
+    gdy pasuje tylko do jednego: „Power clean complex” → „Power clean complex (hang clean high pull + …)”.
+    Pełna nazwa innego wpisu z Bazy zostaje tym wpisem (`nazwy`)."""
+    male = lambda t: " ".join((t or "").lower().split())
+    rozne = list(dict.fromkeys(w_dniu))
+    for rowne in ([n for n in rozne if male(n) == male(tekst)], [n for n in rozne if male(intensywnosc(n)[0]) == male(tekst)]):
+        if len(rowne) == 1:
+            return rowne[0]
+    slowa = set(_tokeny(tekst))
+    if not slowa or male(tekst) in {male(n) for n in nazwy}:
+        return ""
+    pasuja = [n for n in rozne if slowa <= set(_tokeny(n))]
+    return pasuja[0] if len(pasuja) == 1 else ""
+
+
+def cwiczenia_dnia(dane: dict, tr: dict) -> list[str]:
+    """Nazwy z treningu, do którego dopisuje „tydzien: N”; [] = nowy dzień albo nowy plan."""
+    from .training import ensure_sessions
+    if not dane["od_tygodnia"]:
+        return []
+    try:
+        sesje = ensure_sessions(_plan_do_poprawki(dane))
+        s = _dzien(sesje, tr["title"]) if tr["title"] else sesje[0] if len(sesje) == 1 else None
+    except ValueError:                 # powód odmowy poda popraw_plan
+        return []
+    return [i.get("exercise") or "" for i in (s or {}).get("items") or []]
+
+
+def rozstrzygnij(pozycje: list[dict], nazwy: list[str], aliasy_: dict, w_dniu: list[str] = ()) -> list[dict]:
+    """Dopisuje do każdej pozycji 'nazwa', 'pewnosc', 'kandydaci', 'zrodlo'. `w_dniu`: ćwiczenia, które już są w tym
+    treningu („tydzien: N”) — szukam najpierw wśród nich."""
     for it in pozycje:
         if it.get("nowe"):
             it.update({"nazwa": it["tekst"], "pewnosc": 1.0, "kandydaci": [], "zrodlo": "nowe"})
         elif it.get("wskazana"):
-            w = dopasuj_nazwe(it["wskazana"], nazwy)      # też „X (medium)”, gdy w Bazie jest X
+            w = dopasuj_nazwe(it["wskazana"], [*nazwy, *w_dniu])      # też „X (medium)”, gdy w Bazie jest X
             if w["zrodlo"] != "baza":
                 it.update({"nazwa": it["wskazana"], "pewnosc": 0.0, "kandydaci": [],
                            "zrodlo": "wskazana-brak"})
             else:
                 it.update({"nazwa": w["nazwa"], "pewnosc": 1.0,
                            "kandydaci": [], "zrodlo": "wskazana"})
+        elif w_dniu and (jest := _z_dnia(it["tekst"], w_dniu, nazwy)):
+            it.update({"nazwa": jest, "pewnosc": 1.0, "kandydaci": [], "zrodlo": "dzien"})
         else:
             it.update(dopasuj_nazwe(it["tekst"], nazwy, aliasy_))
+        for i, d in enumerate(it["dawki"]):        # „3x3 rpe 8, 40 sek przerwy”: przerwa ma swoje pole
+            m = _PRZERWA.search(d)
+            if m and not d.lower().startswith("cluster"):
+                it["dawki"][i], it["rest"] = d[:m.start()], it.get("rest") or " ".join(_oczysc(m.group(1) or m.group(2)).split())
         it["dawki_norm"] = [normalizuj_dawke(d) if d else "" for d in it["dawki"]]
         # edytor ma kolumnę Tempo tylko w Main; w Prep i Plyo uwaga znikała tam trenerowi
         # z oczu, a w PDF brakowało jej wcale (2026-12-24)
@@ -747,15 +845,20 @@ def nowy_tytul(sesje: list[dict], zajete=()) -> str:
 
 
 def _dodaj_dzien(sesje: list[dict], nowa: dict) -> None:
-    """Nowy dzień na koniec planu. Własny tytuł pokazuje literę ze swojego miejsca, więc gdy
-    na końcu powtarzałby literę innego dnia („Main lower” po samym „Trening B”), wchodzi
-    w ostatnie miejsce, w którym litery się nie powtarzają (2026-12-24)."""
+    """Nowy dzień na swoje miejsce: „Dzień A” podyktowany po „Dzień B” stoi przed nim, bo tak
+    ustawiają się zakładki na telefonie (2026-12-29). Własny tytuł idzie na koniec, a że pokazuje
+    literę ze swojego miejsca, więc gdy na końcu powtarzałby literę innego dnia („Main lower” po
+    samym „Trening B”), w ostatnie miejsce, w którym litery się nie powtarzają (2026-12-24)."""
     from .training import litera_treningu
+    klucze = [klucz_dnia(s.get("title"), i) for i, s in enumerate(sesje)]
+    k, sama = klucz_dnia(nowa.get("title")), re.compile("[A-Z]").fullmatch
+    dalej = [i for i, x in enumerate(klucze) if sama(k) and sama(x) and x > k and (sesje[i].get("title") or "").strip()]
 
     def powtorzone(ses):
         litery = [litera_treningu(s, i) for i, s in enumerate(ses)]
         return len(litery) - len(set(litery))
-    uklad = min(([*sesje[:g], nowa, *sesje[g:]] for g in range(len(sesje), -1, -1)), key=powtorzone)
+    miejsca = [*dalej[:1], *range(len(sesje), -1, -1)]
+    uklad = min(([*sesje[:g], nowa, *sesje[g:]] for g in miejsca), key=powtorzone)
     if powtorzone(uklad) > powtorzone(sesje):
         raise ValueError(f"trening „{nowa['title']}” miałby na ekranie literę innego dnia — "
                          f"podyktuj „trening: {klucz_dnia(nowy_tytul(sesje))}”")
@@ -767,7 +870,7 @@ def _tylko_pewne(dane: dict, prog: float) -> list[str]:
     from . import exlib
     nazwy, al, niepewne = [e["name"] for e in exlib.exercises()], aliasy(), []
     for tr in dane["treningi"]:
-        rozstrzygnij(tr["items"], nazwy, al)
+        rozstrzygnij(tr["items"], nazwy, al, cwiczenia_dnia(dane, tr))
         niepewne += [it for it in tr["items"] if it["pewnosc"] < prog]
     if niepewne:
         raise ValueError("nierozstrzygnięte nazwy: " + ", ".join(
@@ -786,10 +889,136 @@ def _nowe_dni(dane: dict) -> list[dict]:
     return sesje
 
 
+def _dzien(sesje: list[dict], tytul: str) -> dict | None:
+    """Trening z planu, którego dotyczy tytuł z dyktanda; None = nowy dzień."""
+    from .training import litera_treningu
+    dni = [klucz_dnia(s.get("title"), i) for i, s in enumerate(sesje)]
+    klucz = klucz_dnia(tytul)
+    if klucz in dni:
+        return sesje[dni.index(klucz)]
+    litery = [litera_treningu(s, i) for i, s in enumerate(sesje)]
+    if klucz in litery:
+        wlasny = sesje[litery.index(klucz)]["title"]
+        raise ValueError(f"trening „{tytul}”: literę {klucz} ma już „{wlasny}” — "
+                         f"podyktuj „trening: {wlasny}” albo inną literę")
+    return None
+
+
+def _wyjasnij_intensywnosc(sesje: list[dict], nazwy: set) -> None:
+    """Zdanie o easy / medium / high w uwagach ćwiczeń z dyktanda. PDF go nie drukuje, bo ma je w legendzie."""
+    for s in sesje:
+        for it in s.get("items") or []:
+            if it.get("exercise") in nazwy:
+                it["note"] = uwagi_ze_zdaniem(it)
+
+
+def _popraw_cwiczenie(s: dict, it: dict, od: int, ile: int) -> None:
+    """Jedna pozycja z dyktanda „tydzien: N” w treningu `s`, który już jest w planie."""
+    from .training import _EXEC_FIELDS, item_weeks, normalize_slots, week_params
+    items = s["items"]
+    gdzie = f"linia {it['linia']}: „{it['nazwa']}”"
+    male = lambda t: " ".join((t or "").lower().split())
+    kreska = {"sets_n": "", "reps": "-", "intent": "", "rest": ""}
+
+    def zrobiony(x, w):
+        return (s.get("done_weeks") or {}).get(str(w)) or any((item_weeks(x).get(str(w)) or {}).get(f) for f in _EXEC_FIELDS)
+
+    def ustaw(x, dawki):
+        for w in dawki:
+            if zrobiony(x, w):
+                raise ValueError(f"{gdzie}: Week {w} ma już wpisy zawodnika, popraw go w edytorze")
+        x["weeks"] = {**item_weeks(x), **{str(w): d for w, d in dawki.items()}}
+
+    dawki = {w: _dawka_na_tydzien(d) for w, d in enumerate(it["dawki_norm"], 1) if d}
+    stare = None
+    if it.get("zamiast"):
+        naz = [x.get("exercise") or "" for x in items if male(x.get("exercise")) != male(it["nazwa"])]
+        r = dopasuj_nazwe(_z_dnia(it["zamiast"], naz, []) or it["zamiast"], naz, aliasy())
+        if r["pewnosc"] < 0.6 or naz.count(r["nazwa"]) != 1:
+            raise ValueError(f"{gdzie}: nie wiem, zamiast czego — w treningu są: {', '.join(naz)}")
+        stare = next(x for x in items if x.get("exercise") == r["nazwa"])
+        if not dawki:                             # sama podmiana: dawki zostają po poprzednim
+            dawki = {w: {k: week_params(stare, w).get(k, "") for k in kreska} for w in range(od, ile + 1)
+                     if w == od or item_weeks(stare).get(str(w))}
+    jest = [x for x in items if male(x.get("exercise")) == male(it["nazwa"])]
+    if len(jest) > 1:                             # to samo ćwiczenie dwa razy w dniu: rozstrzyga numer
+        jest = [x for x in jest if male(x.get("slot")) == male(it.get("slot"))]
+        if len(jest) != 1:
+            raise ValueError(f"{gdzie} jest w tym treningu dwa razy — podaj numer, np. „- 2b {it['nazwa']} | …”")
+    if jest:
+        x = jest[0]
+        for w, d in dawki.items():                # przerwy nie podał = zostaje ta, co była
+            d["rest"] = it.get("rest") or ("" if d["reps"] == "-" else d["rest"] or week_params(x, w).get("rest", ""))
+        ustaw(x, dawki)
+        for pole in ("tempo", "note"):
+            if it.get(pole):
+                x[pole] = it[pole]
+    else:
+        if not any(d["reps"] != "-" for d in dawki.values()):
+            raise ValueError(f"{gdzie}: nie ma go w tym treningu, a nowe ćwiczenie musi mieć dawkę")
+        for d in dawki.values():
+            d["rest"] = it.get("rest") or d["rest"]
+        x = {"section": it["section"], "slot": it.get("slot") or (stare or {}).get("slot", ""), "exercise": it["nazwa"],
+             "note": it.get("note", ""), "tempo": it.get("tempo", ""), "weeks": {str(w): d for w, d in dawki.items()}}
+
+        def kolej(y):
+            m = re.match(r"\s*(\d+)\s*([a-hA-H]?)", str(y.get("slot") or ""))
+            sek = next((i for i, p in enumerate(("Prep", "Plyo", "Main")) if (y.get("section") or "").startswith(p)), 3)
+            return sek, *((int(m.group(1)), m.group(2).lower()) if m else (999, ""))
+        items.insert(items.index(stare) + 1 if stare else
+                     max([i + 1 for i, y in enumerate(items) if kolej(y) <= kolej(x)] or [0]), x)
+    if stare:
+        ustaw(stare, {od: dict(kreska)})
+        for w in [w for w in stare["weeks"] if w.isdigit() and int(w) > od]:
+            if zrobiony(stare, w):
+                raise ValueError(f"{gdzie}: Week {w} w „{stare['exercise']}” ma już wpisy zawodnika")
+            del stare["weeks"][w]
+    # zdjęte ze wszystkich tygodni i bez wpisów = nie ma go w planie
+    items[:] = [y for y in items if y not in (stare, x) or any(
+        any(w.get(f) for f in _EXEC_FIELDS) or w.get("sets_n") or w.get("reps") not in ("-", "", None)
+        for w in item_weeks(y).values()) or not item_weeks(y)]
+    normalize_slots(items)
+
+
+def popraw_plan(plan: dict, dane: dict) -> dict:
+    """„tydzien: N”: dawki od Week N wchodzą do planu, który już jest; wcześniejsze tygodnie, wpisy zawodnika
+    i ćwiczenia, których nie ma w dyktandzie, zostają (2026-12-29: Week 2 po zrobionym Week 1 kończył się odmową).
+    Wołać po rozstrzygnięciu nazw; ValueError = nic nie zapisywać."""
+    from .training import ensure_sessions, new_id
+    od, sesje = dane["od_tygodnia"], ensure_sessions(plan)
+    ile = max([od, int(plan.get("weeks") or 1), dane["tygodnie"]]
+              + [n for t in dane["treningi"] for it in t["items"] for n, d in enumerate(it["dawki"], 1) if d])
+    for t in dane["treningi"]:
+        if not t["title"] and len(sesje) != 1:
+            raise ValueError("dopisz nad ćwiczeniami, który to trening, np. „trening: A”")
+        s = _dzien(sesje, t["title"]) if t["title"] else sesje[0]
+        if s is None:
+            _dodaj_dzien(sesje, {"id": new_id(), "title": t["title"], "items": zbuduj_items(t["items"]),
+                                 "done_date": "", "plan_date": ""})
+            continue
+        for it in t["items"]:
+            _popraw_cwiczenie(s, it, od, ile)
+    plan["sessions"], plan["weeks"] = sesje, ile
+    return plan
+
+
+def _plan_do_poprawki(dane: dict) -> dict:
+    p = dane["plan"]
+    plan = istniejacy_plan(osoba(p["athlete"]), p["name"])
+    if plan is None:
+        from .training import get_plans
+        ma = ", ".join(f"„{x['name']}”" for x in get_plans(osoba(p["athlete"]))) or "żadnego"
+        raise ValueError(f"„tydzien: {dane['od_tygodnia']}” dopisuje do planu, który już jest, a {p['athlete']} "
+                         f"nie ma planu „{p['name']}” (ma: {ma})")
+    return plan
+
+
 def plan_do_pdf(dane: dict, prog: float = 0.999) -> dict:
     """Plan z dyktanda na sam PDF, w apce nic nie powstaje (Filip 2026-12-26: „pytaj mnie, czy PDF,
     czy aplikacja, żeby nie robić bezsensownej roboty”)."""
     _tylko_pewne(dane, prog)
+    if dane["od_tygodnia"]:
+        return popraw_plan(_plan_do_poprawki(dane), dane)
     p = dane["plan"]
     return {"athlete": p["athlete"], "name": p["name"], "weeks": int(p["weeks"] or 4),
             "start_date": p["start"] or date.today().isoformat(), "sessions": _nowe_dni(dane)}
@@ -803,12 +1032,18 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
     zakładania drugiego planu. Rzuca ValueError, gdy któraś nazwa nie jest
     rozstrzygnięta (pewność < prog) — najpierw popraw plik (`=> Nazwa` albo `!`)."""
     from .shell import _folder, _przypisz_zawodnika
-    from .training import create_plan, folder_osoby, litera_treningu, new_id, upsert_plan
+    from .training import create_plan, folder_osoby, new_id, upsert_plan
     p = dane["plan"]
     p["athlete"] = osoba(p["athlete"])
     if not (p["athlete"] and p["name"]):
         raise ValueError("nagłówek 'plan:' musi mieć zawodnika i nazwę planu")
     nazwy = _tylko_pewne(dane, prog)
+    if dane["od_tygodnia"]:
+        plan = popraw_plan(_plan_do_poprawki(dane), dane)
+        _wyjasnij_intensywnosc(plan["sessions"], {it["nazwa"] for tr in dane["treningi"] for it in tr["items"]})
+        upsert_plan(plan)
+        _utrwal_aliasy(dane, nazwy)
+        return plan
     import datetime as _dt
     podane = {klucz_dnia(tr["title"]) for tr in dane["treningi"] if tr["title"]}
     plan = istniejacy_plan(p["athlete"], p["name"])
@@ -818,29 +1053,22 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
                    for n, d in enumerate(it["dawki"], 1) if d] or [0])
         if ile > int(plan.get("weeks") or 4):
             raise ValueError(f"dyktando ma dawki na {ile} tyg., a plan „{plan['name']}” ma "
-                             f"{int(plan.get('weeks') or 4)} — dodaj tydzień w edytorze albo skróć dawki")
+                             f"{int(plan.get('weeks') or 4)} — kolejny tydzień dopisuje linia „tydzien: {ile}”")
         sesje = ensure_sessions(plan)
         for tr in dane["treningi"]:
-            dni = [klucz_dnia(s.get("title"), i) for i, s in enumerate(sesje)]
             # bez nazwy = kolejny wolny dzień; litera z liczby treningów trafiała
             # w istniejący „Trening B” i podmieniała jego rozpiskę (2026-12-24)
             tytul = tr["title"] or nowy_tytul(sesje, podane)
-            klucz = klucz_dnia(tytul)
-            stara = sesje[dni.index(klucz)] if klucz in dni else None
+            stara = _dzien(sesje, tytul)
             if stara is None:
-                litery = [litera_treningu(s, i) for i, s in enumerate(sesje)]
-                if klucz in litery:
-                    wlasny = sesje[litery.index(klucz)]["title"]
-                    raise ValueError(f"trening „{tytul}”: literę {klucz} ma już „{wlasny}” — "
-                                     f"podyktuj „trening: {wlasny}” albo inną literę")
                 _dodaj_dzien(sesje, {"id": new_id(), "title": tytul, "items": zbuduj_items(tr["items"]),
                                      "done_date": "", "plan_date": ""})
             # zakończony trening bez wpisanych serii też jest zrobiony: podmiana zostawiała datę,
             # ocenę i uwagę przy ćwiczeniach, których zawodnik nie robił (2026-12-24)
             elif _ma_wykonanie(stara.get("items")) or any(
                     stara.get(k) for k in ("done_weeks", "ocena_weeks", "uwaga_weeks", "powtorki")):
-                raise ValueError(f"trening „{tytul}” ma już wpisy zawodnika — "
-                                 "popraw go w edytorze, nie z dyktanda")
+                raise ValueError(f"trening „{tytul}” ma już wpisy zawodnika — kolejny tydzień "
+                                 "dopisuje linia „tydzien: N”, a zrobiony popraw w edytorze")
             else:
                 # znaczniki z apki (strony, nazwa do wpisania) zostają przy tym
                 # samym ćwiczeniu — dyktando ich nie zna
@@ -854,10 +1082,12 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
                             it[f] = True
                 stara["items"] = nowe
         plan["sessions"] = sesje
+        _wyjasnij_intensywnosc(sesje, {it["nazwa"] for tr in dane["treningi"] for it in tr["items"]})
         upsert_plan(plan)
     else:
         start = date.fromisoformat(p["start"]) if p["start"] else date.today()
         sesje = _nowe_dni(dane)  # dni przed create_plan: ono już zapisuje, a odmowa ma nie zostawić pustego planu
+        _wyjasnij_intensywnosc(sesje, {it["nazwa"] for tr in dane["treningi"] for it in tr["items"]})
         plan = create_plan(p["athlete"], p["name"], start, int(p["weeks"] or 4),
                            group=_folder(p.get("group", "")) or folder_osoby(p["athlete"]))      # „triathlon” to folder „Triathlon”
         plan["created"] = _dt.datetime.now().isoformat(timespec="seconds")
@@ -868,14 +1098,118 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
     # w profilu, do którego zawodnik odklikuje treningi (2026-09-18:
     # plany z dyktanda były niewidoczne na liście podopiecznych)
     _przypisz_zawodnika(plan["athlete"])
-    # utrwal potwierdzone dopasowania: „=> Nazwa" i aliasy z dyktanda
+    _utrwal_aliasy(dane, nazwy)
+    return plan
+
+
+def _utrwal_aliasy(dane: dict, nazwy: list[str]) -> None:
+    """Potwierdzone dopasowania („=> Nazwa") trafiają do aliasów."""
     for tr in dane["treningi"]:
         for it in tr["items"]:
-            if it["zrodlo"] == "wskazana" and it["tekst"].lower() != it["nazwa"].lower():
-                # „=> Broad jump (medium)”, a w Bazie sam „Broad jump”: alias prowadzi do wpisu
-                dodaj_alias(it["tekst"], it["nazwa"] if it["nazwa"] in nazwy
-                            else intensywnosc(it["nazwa"])[0])
-    return plan
+            # „=> Broad jump (medium)”, a w Bazie sam „Broad jump”: alias prowadzi do wpisu
+            wpis = it["nazwa"] if it["nazwa"] in nazwy else intensywnosc(it["nazwa"])[0]
+            if it["zrodlo"] == "wskazana" and it["tekst"].lower() != it["nazwa"].lower() \
+                    and wpis in {*nazwy, *(intensywnosc(n)[0] for n in nazwy)}:       # ćwiczenie tylko z planu nie ma wpisu
+                dodaj_alias(it["tekst"], wpis)
+
+
+def numery_dwa_razy(items: list[dict], od: int, do: int) -> list[str]:
+    """„Week 2: numer 3 mają Leg press i Front squat” — dopisane ćwiczenie dostało zajęty numer. Prep numerów nie pokazuje."""
+    from .training import poza_tygodniem
+    linie = []
+    for w in range(od, do + 1):
+        kto: dict = {}
+        for x in items:
+            if x.get("section") != "Prep" and str(x.get("slot") or "").strip() and not poza_tygodniem(x, w):
+                kto.setdefault((x.get("section"), str(x["slot"]).strip().lower()), []).append(x.get("exercise") or "")
+        linie += [f"Week {w}: numer {n} mają {' i '.join(k)}" for (_, n), k in kto.items() if len(k) > 1]
+    return linie
+
+
+def superserie_rozne(items: list[dict], od: int, do: int) -> list[str]:
+    """„Week 2: 2a 3 serie, 2b 4 serie” — superseria, w której ktoś na telefonie skończy wcześniej."""
+    from .training import poza_tygodniem
+    from .ui_training import _trk_serie_plan
+    grupy: dict = {}
+    for it in items:
+        m = re.match(r"\s*(\d+)\s*[a-hA-H]", str(it.get("slot") or ""))
+        if m:
+            grupy.setdefault((it.get("section"), m.group(1)), []).append(it)
+    linie = []
+    for g in grupy.values():
+        for w in range(od, do + 1):
+            ile = [(x["slot"], _trk_serie_plan(x, w)[0]) for x in g if not poza_tygodniem(x, w)]
+            if len({n for _, n in ile}) > 1:
+                linie.append(f"Week {w}: " + ", ".join(f"{s} — {n}" for s, n in ile) + " serii")
+    return linie
+
+
+def bez_filmu(nazwy: list[str]) -> list[str]:
+    """Ćwiczenia bez filmu i podobne wpisy z Bazy, które film mają, z planem, w którym były ostatnio
+    (Filip 2026-12-28: „powinno do wszystkiego być”, „ostatnio dawałem” — film leżał pod inną nazwą)."""
+    from . import exlib
+    from .training import ensure_sessions, get_all_plans
+    mapa, linie, gdzie = exlib.url_map(), [], {}
+    brak = [n for n in dict.fromkeys(nazwy) if not exlib.film(mapa, n)]
+    if not brak:
+        return []
+    for p in sorted(get_all_plans(), key=lambda p: p.get("start_date") or "", reverse=True):
+        for s in ensure_sessions(p):
+            for it in s.get("items") or []:
+                gdzie.setdefault((it.get("exercise") or "").strip().lower(), p.get("name") or "")
+    filmy = [e["name"] for e in exlib.exercises() if exlib.film(mapa, e["name"])]
+    for n in brak:
+        rdzen = intensywnosc(n)[0]
+        podobne = sorted(((x, _podobienstwo(rdzen, x)) for x in filmy), key=lambda t: -t[1])[:5]
+        linie.append(n + ("" if not podobne or podobne[0][1] < .3 else "   podobne z filmem: " + ", ".join(
+            x + (f" (ostatnio {gdzie[x.lower()]})" if gdzie.get(x.lower()) else "") for x, o in podobne if o >= .3)))
+    return linie
+
+
+def _podobne_w_dniu(dane: dict) -> list[str]:
+    """„tydzien: N” dopisuje ćwiczenie, a w tym dniu stoi już takie z tymi samymi słowami: „Bench press” obok „Paused bench press”."""
+    linie = []
+    for tr in dane["treningi"]:
+        w_dniu = cwiczenia_dnia(dane, tr)
+        ruszone = {it["nazwa"] for it in tr["items"]} | {_z_dnia(it.get("zamiast") or "", w_dniu, []) for it in tr["items"]}
+        for it in tr["items"]:
+            a = set(_tokeny(it["nazwa"]))
+            jest = [n for n in dict.fromkeys(w_dniu) if n not in ruszone and (b := set(_tokeny(n))) and (a <= b or b <= a)]
+            if jest and it["nazwa"] not in w_dniu:
+                linie.append(f"{tr['title'] or 'trening'}: {it['nazwa']} wejdzie jako nowe, a w tym dniu stoi już {', '.join(jest)}")
+    return linie
+
+
+def raport_zmian(przed: dict, po: dict, dane: dict) -> str:
+    """Co się zmieni w planie, który już jest: dawka z poprzedniego tygodnia → od Week N, dzień po dniu."""
+    from .training import ensure_sessions, nazwa_dnia, poza_tygodniem, week_params
+    od, do = dane["od_tygodnia"], max([dane["od_tygodnia"]] + [n for t in dane["treningi"] for it in t["items"]
+                                                             for n, d in enumerate(it["dawki"], 1) if d])
+    tyg = [w for w in range(max(od - 1, 1), do + 1)]
+    male = lambda t: " ".join((t or "").lower().split())
+
+    def dawka(it, w):
+        return "nie ma" if poza_tygodniem(it, w) else _dawka_tekst(week_params(it, w)) or "bez dawki"
+    ile = [int(p.get("weeks") or 1) for p in (przed, po)]
+    linie = [f"PO ZMIANIE („{po.get('name')}”, " + (f"{ile[0]} → {ile[1]} tyg." if ile[0] != ile[1] else f"{ile[1]} tyg.") + ")"]
+    stare = {s["id"]: {(male(i.get("exercise")), male(i.get("slot"))): i for i in s.get("items") or []}
+             for s in ensure_sessions(przed)}
+    for nr, s in enumerate(ensure_sessions(po)):
+        mial, wiersze, ruszone = stare.get(s["id"]), [], False
+        for it in s.get("items") or []:
+            byl = (mial or {}).get((male(it.get("exercise")), male(it.get("slot")))) or next(
+                (i for (n, _), i in (mial or {}).items() if n == male(it.get("exercise"))), None)
+            tak = byl is None or any(dawka(byl, w) != dawka(it, w) for w in range(od, do + 1)) \
+                or any((byl.get(p) or "") != (it.get(p) or "") for p in ("note", "tempo"))
+            ruszone |= tak
+            dopisek = "".join(f"   {t}: {it.get(p)}" for p, t in (("tempo", "tempo"), ("note", "uwagi"))
+                              if it.get(p) and (byl is None or (byl.get(p) or "") != it[p]))
+            wiersze.append(f"  {'*' if tak else ' '} {it.get('slot') or '':>3} {it.get('exercise', ''):<44} "
+                           + " | ".join(f"W{w}: {dawka(it, w)}" for w in tyg) + dopisek)
+        linie.append(f"\n{nazwa_dnia(s, nr)}" + (" — NOWY DZIEŃ" if mial is None else "" if ruszone else
+                                                 f": bez zmian, w Week {od} dawki jak wcześniej"))
+        linie += wiersze if ruszone or mial is None else []
+    return "\n".join(linie) + "\n\n* = zmienione; reszta zostaje, jak była"
 
 
 def raport(dane: dict) -> str:
@@ -885,17 +1219,20 @@ def raport(dane: dict) -> str:
     al = aliasy()
     linie = []
     p = dane["plan"]
-    linie.append(f"PLAN: {osoba(p['athlete'])} | {p['name']} | start {p['start'] or 'dziś'} | "
-                 f"{p['weeks']} tyg." + (f" | folder {p['group']}" if p['group'] else ""))
+    if dane["od_tygodnia"]:
+        linie.append(f"DOPISUJĘ OD WEEK {dane['od_tygodnia']}: {osoba(p['athlete'])} | {p['name']}")
+    else:
+        linie.append(f"PLAN: {osoba(p['athlete'])} | {p['name']} | start {p['start'] or 'dziś'} | "
+                     f"{p['weeks']} tyg." + (f" | folder {p['group']}" if p['group'] else ""))
     for tr in dane["treningi"]:
-        rozstrzygnij(tr["items"], nazwy, al)
+        rozstrzygnij(tr["items"], nazwy, al, cwiczenia_dnia(dane, tr))
         linie.append(f"\nTRENING {tr['title'] or '?'}")
         sek = None
         for it in tr["items"]:
             if it["section"] != sek:
                 sek = it["section"]
                 linie.append(f"  [{sek}]")
-            znak = {"baza": "=", "alias": "≈", "wskazana": "→", "nowe": "+",
+            znak = {"baza": "=", "dzien": "=", "alias": "≈", "wskazana": "→", "nowe": "+",
                     "podobne": "≈" if it["pewnosc"] >= 0.999 else "?", "brak": "✗", "wskazana-brak": "✗"}[it["zrodlo"]]
             kand = ""
             if it["zrodlo"] == "podobne":
@@ -906,8 +1243,32 @@ def raport(dane: dict) -> str:
                     (f"   uwagi: {it['note']}" if it["note"] else "")
             linie.append(f"  {it.get('slot') or ' ':>3} {znak} {it['tekst']:<38} → "
                          f"{it['nazwa']:<38} {it['pewnosc']:.2f}   {dawki}{extra}{kand}")
-    linie.append("\nznaki: = w Bazie, ≈ alias albo pewne, → wskazane, + nowe, ? podobne (potwierdź), ✗ brak")
+    linie.append("\nznaki: = w Bazie" + (" albo w tym dniu planu" if dane["od_tygodnia"] else "")
+                 + ", ≈ alias albo pewne, → wskazane, + nowe, ? podobne (potwierdź), ✗ brak")
     dawki = dawki_do_sprawdzenia(dane)
     if dawki:
         linie.append("\nsprawdź dawki:\n  " + "\n  ".join(dawki))
+    podobne = _podobne_w_dniu(dane)
+    if podobne:
+        linie.append("\nto samo ćwiczenie?\n  " + "\n  ".join(podobne))
+    dni = [(tr["title"] or "?", zbuduj_items(tr["items"])) for tr in dane["treningi"]]
+    if dane["od_tygodnia"] and all(it["pewnosc"] >= 0.999 for tr in dane["treningi"] for it in tr["items"]):
+        try:
+            przed = _plan_do_poprawki(dane)
+            po = popraw_plan(json.loads(json.dumps(przed)), dane)
+        except ValueError as e:
+            return "\n".join([*linie, f"\nNIE ZAPISZĘ: {e}"])
+        linie.append("\n" + raport_zmian(przed, po, dane))
+        dni = [(s.get("title") or "?", s.get("items") or []) for s in po["sessions"]]
+    ile = max([dane["od_tygodnia"] or 1] + [n for tr in dane["treningi"] for it in tr["items"]
+                                            for n, d in enumerate(it["dawki"], 1) if d])
+    zajete = [f"{t}, {x}" for t, items in dni for x in numery_dwa_razy(items, dane["od_tygodnia"] or 1, ile)]
+    if zajete:
+        linie.append("\nten sam numer dwa razy:\n  " + "\n  ".join(zajete))
+    rozne = [f"{t}, {x}" for t, items in dni for x in superserie_rozne(items, dane["od_tygodnia"] or 1, ile)]
+    if rozne:
+        linie.append("\nsuperserie z różną liczbą serii:\n  " + "\n  ".join(rozne))
+    filmy = bez_filmu([it["nazwa"] for tr in dane["treningi"] for it in tr["items"]])
+    if filmy:
+        linie.append("\nbez filmu:\n  " + "\n  ".join(filmy))
     return "\n".join(linie)

@@ -25,12 +25,16 @@ from __future__ import annotations
 import gzip
 import http.client
 import json
+import logging
 import os
+import random
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from datetime import datetime, timezone
 
 _TABLE = "kv"
 # s — własne zapisy odświeżają cache od razu (kv_put), więc TTL dotyczy
@@ -38,7 +42,8 @@ _TABLE = "kv"
 # zawodnika. 1.5 s oznaczało, że każde kliknięcie szło po sieci na nowo
 # (8 kluczy × 100-800 ms = ponad sekunda na akcję).
 _TTL = 15.0
-_cache: dict[str, tuple[float, dict | None]] = {}
+_cache: dict[str, tuple] = {}          # klucz → (kiedy, wartość, wersja)
+_odczyt = threading.local()            # .wpisy: {klucz: wpis cache, który ten wątek ostatnio przeczytał}
 
 
 def _kopia(v):
@@ -256,25 +261,42 @@ def kv_get(name: str) -> dict | None:
     name = _kv_name(name)
     hit = _cache.get(name)
     if hit and (time.monotonic() - hit[0]) < _TTL:
+        _zapamietaj_odczyt(name, hit)
         return _kopia(hit[1])
     url, key = creds
 
     def _fetch(k: str):
         def _raz():
             req = urllib.request.Request(
-                f"{url}/rest/v1/{_TABLE}?key=eq.{k}&select=value",
+                f"{url}/rest/v1/{_TABLE}?key=eq.{k}&select=value,updated_at",
                 headers=_headers(key, {"Accept-Encoding": "gzip"}), method="GET")
             with urllib.request.urlopen(req, timeout=10) as r:
                 return json.loads(_czytaj(r).decode("utf-8"))
         rows = _z_ponowieniem(_raz, f"przy odczycie '{k}'")
-        return rows[0]["value"] if rows else None
+        return (rows[0]["value"], rows[0].get("updated_at")) if rows else (None, None)
 
-    val = _fetch(name)
+    val, wersja = _fetch(name)
     # brak wpisu też trafia do cache: nowy trener nie ma jeszcze większości
     # kluczy i każdy ekran pytał o nie od nowa (14 zapytań, ~2,5 s na
     # kliknięcie u Maćka, 2026-09-28). Własny zapis nadpisuje to w kv_put.
-    _cache[name] = (time.monotonic(), val)
+    hit = _cache[name] = (time.monotonic(), val, wersja)
+    _zapamietaj_odczyt(name, hit)
     return _kopia(val)
+
+
+def _zapamietaj_odczyt(name: str, hit: tuple) -> None:
+    _odczyt.wpisy = {**getattr(_odczyt, "wpisy", {}), name: hit}
+
+
+def _moj_odczyt(name: str) -> tuple:
+    """Wpis, który przeczytał ten wątek; druga karta mogła już podmienić cache na nowszy stan."""
+    name = _kv_name(name)
+    return getattr(_odczyt, "wpisy", {}).get(name) or _cache.get(name) or ()
+
+
+def _wersja(name: str) -> str | None:
+    """updated_at z ostatniego odczytu."""
+    return next(iter(_moj_odczyt(name)[2:]), None)
 
 
 def kv_get_many(names: "list[str]") -> dict:
@@ -296,7 +318,7 @@ def kv_get_many(names: "list[str]") -> dict:
     pelne = [_kv_name(n) for n in braki]
     lista = ",".join(urllib.parse.quote(k, safe="") for k in pelne)
     req = urllib.request.Request(
-        f"{url}/rest/v1/{_TABLE}?key=in.({lista})&select=key,value",
+        f"{url}/rest/v1/{_TABLE}?key=in.({lista})&select=key,value,updated_at",
         headers=_headers(key, {"Accept-Encoding": "gzip"}), method="GET")
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -305,9 +327,9 @@ def kv_get_many(names: "list[str]") -> dict:
         return {}          # cicho — wołający pobierze klucze pojedynczo
     teraz = time.monotonic()
     for k in pelne:                 # nieznalezione = pusty wpis w cache
-        _cache[k] = (teraz, None)
+        _cache[k] = (teraz, None, None)
     for w in wiersze:
-        _cache[w["key"]] = (teraz, w["value"])
+        _cache[w["key"]] = (teraz, w["value"], w.get("updated_at"))
     return {n: _kopia(_cache[_kv_name(n)][1]) for n in names
             if _kv_name(n) in _cache and _cache[_kv_name(n)][1] is not None}
 
@@ -318,8 +340,8 @@ def kv_put(name: str, value: dict) -> None:
     if creds is None:
         return
     url, key = creds
-    name = _kv_name(name)
-    body = json.dumps([{"key": name, "value": value}]).encode("utf-8")
+    name, wersja = _kv_name(name), _nowa_wersja()
+    body = json.dumps([{"key": name, "value": value, "updated_at": wersja}]).encode("utf-8")
     req = urllib.request.Request(
         f"{url}/rest/v1/{_TABLE}?on_conflict=key",
         data=body, method="POST",
@@ -328,7 +350,85 @@ def kv_put(name: str, value: dict) -> None:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.read()
     _z_ponowieniem(_raz, f"przy zapisie '{name}'")
-    _cache[name] = (time.monotonic(), _kopia(value))
+    _cache[name] = (time.monotonic(), _kopia(value), wersja)
+
+
+def _nowa_wersja() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _zamien(name: str, value: dict) -> bool:
+    """Zapis tylko do wersji, którą ten wątek przed chwilą odczytał. False = ktoś zapisał w międzyczasie i nic nie zmieniłem.
+    Bez numeru wersji (pusty klucz) albo gdy serwer nie przyjmuje takiego zapisu: zwykły zapis."""
+    creds, pelna, byla = _creds(), _kv_name(name), _wersja(name)
+    if creds is None or not byla:
+        kv_put(name, value)
+        return True
+    url, key = creds
+    wersja = _nowa_wersja()
+    req = urllib.request.Request(
+        f"{url}/rest/v1/{_TABLE}?key=eq.{pelna}&updated_at=eq.{urllib.parse.quote(byla, safe='')}&select=key",
+        data=json.dumps({"value": value, "updated_at": wersja}).encode("utf-8"), method="PATCH",
+        headers=_headers(key, {"Prefer": "return=representation"}))
+
+    def _raz():
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(_czytaj(r).decode("utf-8"))
+    try:
+        wiersze = _z_ponowieniem(_raz, f"przy zapisie '{pelna}'")
+    except RuntimeError as e:
+        if not isinstance(e.__cause__, urllib.error.HTTPError):
+            raise
+        logging.getLogger(__name__).warning("zapis warunkowy odrzucony, zwykły zapis: %s", e)
+        kv_put(name, value)
+        return True
+    if not wiersze:
+        return False
+    _cache[pelna] = (time.monotonic(), _kopia(value), wersja)
+    return True
+
+
+def kv_scal(name: str, zloz) -> dict:
+    """Zapis połączony ze świeżym stanem: zloz(wartość z magazynu albo None) → to, co ma zostać zapisane (zwracane).
+    Zapis z telefonu trafiający dokładnie między ten odczyt a zapis był nadpisywany bez śladu (2026-12-29): teraz czytam
+    i łączę jeszcze raz. Po ośmiu takich zderzeniach zwykły zapis."""
+    odbita = None
+    for proba in range(9):
+        if proba:
+            time.sleep(random.uniform(0, .1 * proba))      # dwa programy zapisujące równo rozjeżdżają się
+        invalidate(name)
+        wartosc = zloz(kv_get(name))
+        wersja = _wersja(name)
+        if proba == 8 or (proba and wersja == odbita):     # to drugie: odbity, choć nikt nie zapisał
+            kv_put(name, wartosc)
+        elif not _zamien(name, wartosc):
+            odbita = wersja
+            continue
+        return wartosc
+
+
+_BRAK = object()
+
+
+def scal_slowniki(baza: dict, moje: dict, swieze: dict) -> dict:
+    """Dokument zmieniony w dwóch miejscach: klucz, który zmieniłem od odczytu (`baza`), zostaje
+    mój, reszta idzie z magazynu. Schodzi w głąb zagnieżdżonych słowników."""
+    out = {}
+    for k in dict.fromkeys([*swieze, *moje]):
+        b, m, s = (d.get(k, _BRAK) for d in (baza, moje, swieze))
+        if isinstance(m, dict) and isinstance(s, dict):
+            v = scal_slowniki(b if isinstance(b, dict) else {}, m, s)
+        else:
+            v = s if m == b else m
+        if v is not _BRAK:
+            out[k] = v
+    return out
+
+
+def surowy(name: str) -> dict | None:
+    """Stan z ostatniego odczytu, bez kopii — tylko do porównań, nie zmieniać."""
+    hit = _moj_odczyt(name)
+    return hit[1] if hit else None
 
 
 def swiezy(name: str, sekundy: float) -> bool:
@@ -342,5 +442,43 @@ def invalidate(name: str | None = None) -> None:
     """Wyrzuć cache (po zapisie z innego procesu / test)."""
     if name is None:
         _cache.clear()
+        _odczyt.wpisy = {}
     else:
         _cache.pop(_kv_name(name), None)
+        getattr(_odczyt, "wpisy", {}).pop(_kv_name(name), None)
+
+
+# Codzienna kopia na dysku (2026-12-29): plany z wynikami, Baza i profile leżą tylko w chmurze, a każdy zapis
+# wymienia cały dokument. Kont i kluczy nie kopiuję.
+_DO_KOPII = ("training_plans", "training_plans_kosz", "exercise_library", "exercise_aliases", "athlete_profiles",
+             "plan_groups", "plan_todos", "film_pominiete", "testy_skoki")
+
+
+def _chmura() -> bool:
+    """Prawdziwa baza w chmurze, nie próbna z testów."""
+    creds = _creds()
+    return creds is not None and creds[0].endswith(".supabase.co")
+
+
+def kopia_dnia():
+    """Raz dziennie dokumenty trenera z chmury do <ValdLibrary>/backups/chmura.RRRRMMDD.json; zostaje 30 ostatnich dni.
+    Tylko prawdziwa baza i główna przestrzeń. Kłopot z siecią albo dyskiem nie zatrzymuje apki: ponowię przy następnym wejściu."""
+    from datetime import date
+    from . import library
+    kat = library.LIBRARY_DIR / "backups"
+    plik = kat / f"chmura.{date.today():%Y%m%d}.json"
+    if plik.exists() or not library.LIBRARY_DIR.is_dir() or not _chmura() or workspace():
+        return None
+    dane = kv_get_many(list(_DO_KOPII))
+    if not (dane.get("training_plans") or {}).get("plans"):
+        return None
+    try:
+        kat.mkdir(exist_ok=True)
+        tmp = plik.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(dane, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, plik)
+        for stary in sorted(kat.glob("chmura.*.json"))[:-30]:
+            stary.unlink()
+    except OSError:
+        return None
+    return plik

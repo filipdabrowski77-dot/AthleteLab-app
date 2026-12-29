@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import threading
 
 import pandas as pd
 import streamlit as st
@@ -20,8 +21,9 @@ from .library import get_athletes_summary
 from .profiles import list_profile_names
 from .training import (
     _POLA_TYGODNI,
+    _STORE_KEY,
     copy_plan_to_athlete,
-    current_week as current_week_of,
+    czeka_na_poprzedni,
     dopasuj_wiersze,
     ensure_sessions,
     find_plan_by_token,
@@ -34,6 +36,9 @@ from .training import (
     ma_cwiczenia,
     nazwa_dnia as _tr_nazwa_dnia,
     plan_end,
+    rozpiska_pozycji,
+    scal_edytor,
+    tydzien_osoby,
     upsert_plan,
     week_params,
     zapamietaj_nazwe,
@@ -211,12 +216,12 @@ def _tr_dyktando_dialog() -> None:
     al = dk.aliasy()
     niepewne = []
     for t in dane["treningi"]:
-        dk.rozstrzygnij(t["items"], nazwy, al)
+        dk.rozstrzygnij(t["items"], nazwy, al, dk.cwiczenia_dnia(dane, t))
         niepewne += [it for it in t["items"] if it["pewnosc"] < 0.999]
     p_ = dane["plan"]
     _kto = dk.osoba(p_["athlete"])
     _istn = dk.istniejacy_plan(_kto, p_["name"])
-    _tyg = int((_istn or p_).get("weeks") or 4)
+    _tyg = max(int((_istn or p_).get("weeks") or 4), dane["od_tygodnia"])
     _tr_n = len(dane["treningi"])
     _poz = sum(len(t["items"]) for t in dane["treningi"])
     st.markdown(f"**{_kto or '(brak zawodnika)'}** · "
@@ -227,7 +232,9 @@ def _tr_dyktando_dialog() -> None:
     _info = []
     if _kto != p_["athlete"]:
         _info.append(f"„{p_['athlete']}” zapiszę jako „{_kto}” — ta osoba już jest w apce.")
-    if _istn is not None:
+    if _istn is not None and dane["od_tygodnia"]:
+        _info.append(f"Dopiszę dawki od Week {dane['od_tygodnia']}. Wcześniejsze tygodnie, wpisy zawodnika i link zostają.")
+    elif _istn is not None:
         _tyt = {dk.klucz_dnia(s.get("title"), i) for i, s in enumerate(_istn.get("sessions") or [])}
         _pod = [t["title"] for t in dane["treningi"] if t["title"] and dk.klucz_dnia(t["title"]) in _tyt]
         _nowe = [t["title"] or "kolejny dzień" for t in dane["treningi"] if t["title"] not in _pod]
@@ -327,12 +334,12 @@ def _tr_copy_plan_dialog(plan_id: str) -> None:
                     | set(list_profile_names())
                     | {p.get("athlete", "") for p in get_all_plans()})
                    - {""} - set(podpiete(load_profiles())))
-    target = st.selectbox("Zawodnik docelowy", options=names,
+    target = st.selectbox("Zawodnik docelowy", options=names, index=None, placeholder="Wybierz zawodnika",
                           key=f"trcp_ath_{plan_id}")
     start = st.date_input("Start planu u zawodnika",
                           value=pd.Timestamp.now().date(),
                           key=f"trcp_start_{plan_id}")
-    if st.button("Kopiuj", type="primary", use_container_width=True,
+    if st.button("Kopiuj", type="primary", use_container_width=True, disabled=not target,
                  key=f"trcp_go_{plan_id}"):
         newp = copy_plan_to_athlete(plan, target, start)
         # ekran się nie zmienia, więc ten napis to jedyny znak, że kopia jest
@@ -345,12 +352,19 @@ def _pp_reset(plan_id: str, sid: str) -> None:
     (draft po zamknieciu X bez zapisu jest odrzucany, jak w kazdym edytorze)."""
     # pp_ = wartosc widgetu komponentu — trwa po zamknieciu dialogu i bez
     # popa wracalaby jako "nowy" seq (draft wskrzeszony po reopen)
-    for pre in ("ppw_", "ppui_", "pp_pdfc_", "ppseq_", "ppzap_", "pp_"):
+    for pre in ("ppw_", "ppbaza_", "ppui_", "pp_pdfc_", "ppznak_", "pp_"):
         st.session_state.pop(f"{pre}{plan_id}_{sid}", None)
-    st.session_state["pp_dirty"] = False
+    st.session_state.update(pp_dirty=False, pp_zapisz_i_wyjdz=False)
 
 
 def _tr_workout_body(plan_id: str, sid: str) -> None:
+    """Edytor treningu. Klik w trakcie zapisu uruchamia nowy przebieg, zanim stary skończy: nowy czeka,
+    inaczej zapisałby to samo drugi raz i ćwiczenie stało w planie podwójnie (symulacja 2026-12-29)."""
+    with st.session_state.setdefault("pp_zamek", threading.RLock()):
+        _tr_workout_tresc(plan_id, sid)
+
+
+def _tr_workout_tresc(plan_id: str, sid: str) -> None:
     """Struktura treningu wg Filipa: Prep → Plyo & Power → Main (superserie
     1a/1b… prefill z przerwami między grupami). Dawka jako JEDNA kolumna
     "Sets x reps" (+ RPE/Intent, Notatka, Rest), rozpisywana PER TYDZIEŃ:
@@ -377,6 +391,31 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
     from vald import exlib as _exl_pp, wyglad
 
     _ppk = f"ppw_{key}"
+    _pbk = f"ppbaza_{key}"
+    # co już załatwione z wiadomości panelu: {"seq", "zapis", "tygodnie"} i {"toast"} do pokazania. Zwykły słownik:
+    # sięgnięcie do st.session_state przerywa przebieg, gdy w międzyczasie przyszło następne kliknięcie
+    _znak = st.session_state.setdefault(f"ppznak_{key}", {})
+
+    def _pp_baza(ses: dict, tygodnie: int, nr: int = 0, b: "dict | None" = None) -> int:
+        """Migawka treningu, na której stoją wiersze edytora — po niej _pp_save poznaje, co
+        w tym czasie zmieniło się w planie obok (czat, telefon). Panel odsyła jej numer (`_bv`):
+        wiadomość wysłana przed odpowiedzią wiąże się ze swoją wersją (2026-12-29)."""
+        b = st.session_state.setdefault(_pbk, {}) if b is None else b
+        nr = nr or max(b, default=0) + 1
+        b[nr] = {"items": copy.deepcopy(ses.get("items") or []), "name": _tr_nazwa_dnia(ses, idx),
+                 "date": ses.get("plan_date", "") or "", "weeks": int(tygodnie)}
+        for stary in sorted(b)[:-6]:
+            del b[stary]
+        return nr
+
+    def _pp_obok() -> "tuple[dict, bool, bool]":
+        """(migawka edytora, inne ćwiczenia w planie?, cokolwiek inne?) wobec świeżego planu."""
+        b = (st.session_state.get(_pbk) or {}).get(_wk.get("_bv")) or {}
+        if not b:
+            return {}, False, False
+        inne = [rozpiska_pozycji(i) for i in b["items"]] != [rozpiska_pozycji(i) for i in w.get("items") or []]
+        return b, inne, inne or (b["name"], b["date"], b["weeks"]) != (
+            _tr_nazwa_dnia(w, idx), w.get("plan_date", "") or "", int(plan.get("weeks") or weeks_n))
 
     # pusta sekcja dostaje gotowe wiersze do wypelnienia — Filip 2026-09-02:
     # „jak tworze nowy plan daj bazowo 4 / 4 / 8, jako puste, zebym nie
@@ -426,6 +465,7 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                 "date": ses.get("plan_date", ""),   # data rozpiski ≠ done_date (wykonanie)
                 "weeks": int(plan.get("weeks") or weeks_n),
                 "exercises": _exs,
+                "_bv": _pp_baza(ses, int(plan.get("weeks") or weeks_n)),
             }
         return st.session_state[_ppk]
     _wk = _pp_cache()
@@ -504,10 +544,38 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
         for e in nowe:
             e["_film"], e["_wpis"] = False, "" if _n(e["exercise"]) in znane else e["exercise"]
 
-    def _pp_save() -> int:
-        """Zapis do planu; zwraca, ile wierszy czeka na nazwe cwiczenia."""
+    def _pp_save(prosba: str = "") -> int:
+        """Zapis do planu; zwraca, ile wierszy czeka na nazwe cwiczenia. Przerwany przed upsert_plan nie zapisał nic
+        i `prosba` (numer „Zapisz” z panelu) czeka na następny przebieg; po upsert_plan nic go już nie przerywa."""
+        nonlocal plan, sessions, idx, w
         _pp_filmy()
-        ops = list(_wk.pop("weekOps", None) or [])
+        bazy, _yt_pp = st.session_state.setdefault(_pbk, {}), _exl_pp.url_map()
+        # plan prosto z magazynu, nie z cache (15 s): zmiana z czatu sprzed chwili ma się liczyć
+        from . import store
+        store.invalidate(_STORE_KEY)
+        _sw = next((p for p in get_all_plans() if p["id"] == plan_id), None)
+        _ses = ensure_sessions(_sw) if _sw else []
+        _i = next((i for i, x in enumerate(_ses) if x.get("id") == sid), None)
+        if _sw is None:                # plan usunięty obok leży w koszu — zapis nie wskrzesza go po cichu
+            from .shell import dymek as _dymek
+            _dymek("Ten plan został przed chwilą usunięty. Zmian nie zapisano.", icon="⚠️", duration="long")
+            st.session_state["pp_dirty"] = False
+            st.session_state.pop("tr_open_workout", None)
+            st.rerun()
+        if _i is None:                 # dzień usunięty obok wraca z moją edycją, reszta planu prosto z magazynu
+            _ses.append(w)
+            _i = len(_ses) - 1
+        plan, sessions, idx, w = _sw, _ses, _i, _ses[_i]
+        ops = list(_wk.get("weekOps") or [])
+        baza, inne, obok = _pp_obok()
+        # to, co właśnie zapisuję: wiadomość wysłana, zanim panel dostanie odpowiedź, stoi na tym, a nie na otwarciu
+        wyslane = (_wk.get("_bv"), {"items": copy.deepcopy(_pp_items()), "name": (_wk.get("name") or "").strip(),
+                                    "date": _wk.get("date", ""), "weeks": int(_wk.get("weeks") or weeks_n)})
+        if inne:
+            def _prz(it: dict) -> dict:
+                return {**it, "weeks": _pp_shift(dict(it.get("weeks") or {}), ops)}
+            _wk["exercises"] = scal_edytor(_wk.get("exercises") or [], [_prz(i) for i in baza["items"]],
+                                           [_prz(i) for i in w.get("items") or []])
         stare = list(sessions[idx].get("items") or []) \
             if idx < len(sessions) else []
         archiwum = [x for x in (w.get("removed_items") or []) if isinstance(x, dict)]
@@ -544,9 +612,10 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
         tytul = (_wk.get("name") or "").strip()
         nowa.update({"id": sid,
                      # „Day A” pokazane z automatu to nie jest tytul trenera
-                     "title": w.get("title", "") if tytul == _tr_nazwa_dnia(w, idx) else tytul,
+                     "title": w.get("title", "") if tytul in (_tr_nazwa_dnia(w, idx), baza.get("name")) else tytul,
                      "items": items,
-                     "plan_date": _wk.get("date", "")})
+                     "plan_date": w.get("plan_date", "") if baza and _wk.get("date", "") == baza["date"]
+                     else _wk.get("date", "")})
         # usuniete cwiczenia z wynikami zawodnika → archiwum, w numeracji po zmianie
         # tygodni — inaczej „(usunięte)” lądowało w cudzych tygodniach (V4-03)
         nowa["removed_items"] = [
@@ -582,20 +651,29 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
                 for _k in _POLA_TYGODNI:
                     if s_.get(_k):
                         s_[_k] = _pp_shift(s_[_k], ops)
-        plan["weeks"] = int(_wk.get("weeks") or plan.get("weeks", 4))
+        nowe_tyg = int(_wk.get("weeks") or weeks_n)
+        plan["weeks"] = nowe_tyg + (int(plan.get("weeks") or weeks_n) - baza["weeks"] if baza else 0)
         upsert_plan(plan)
+        _wk.pop("weekOps", None)
+        _znak["tygodnie"] = [*_znak.get("tygodnie", []), *(o["id"] for o in ops if o.get("id"))]
+        _znak["toast"] = "Plan zapisany" + (" razem ze zmianami zrobionymi obok" if inne else "")
+        if prosba:
+            _znak["zapis"] = prosba
+        # wiersze zostaja na swoich miejscach, takze puste miedzy nimi: ktos juz moze
+        # pisac dalej, a przestawiony wiersz dostawalby cudzy wpis (2026-12-24)
+        for j, (e, it) in enumerate(zip(wiersze, items)):
+            e.update({**copy.deepcopy(it), "film": _exl_pp.film(_yt_pp, it["exercise"]),
+                      "_zr": [j, it["exercise"]]})
+        _wk.update(name=_tr_nazwa_dnia(nowa, idx), date=nowa["plan_date"], weeks=plan["weeks"])
+        _wk["_bv"] = _pp_baza(nowa, plan["weeks"], 0 if obok or not baza else _wk["_bv"], bazy)
+        w = nowa                       # inaczej mój własny zapis wyglądał na zmianę obok i układał wiersze od nowa
+        if wyslane[0] and wyslane[0] != _wk["_bv"]:
+            bazy[wyslane[0]] = wyslane[1]
         try:                    # ślad do „Ostatnio edytowane" na Start
             from .shell import touch_recent as _tr_touch
             _tr_touch(plan["id"])
         except Exception:
             pass
-        # wiersze zostaja na swoich miejscach, takze puste miedzy nimi: ktos juz moze
-        # pisac dalej, a przestawiony wiersz dostawalby cudzy wpis (2026-12-24)
-        _yt_pp = _exl_pp.url_map()
-        for j, (e, it) in enumerate(zip(wiersze, items)):
-            e.update({**copy.deepcopy(it), "film": _exl_pp.film(_yt_pp, it["exercise"]),
-                      "_zr": [j, it["exercise"]]})
-        _wk["name"] = _tr_nazwa_dnia(nowa, idx)
         return len(_pp_bez_nazwy())
 
     def _pp_library(sec_key: str) -> None:
@@ -661,49 +739,52 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
            for t in _ath_pp.lower().split()):
         _ath_pp = ""     # nazwa planu juz zawiera zawodnika — bez dubla
 
-    _uik, _seqk = f"ppui_{key}", f"ppseq_{key}"
+    _uik = f"ppui_{key}"
     ui = st.session_state.get(_uik) or {}
 
     # ── wartosc komponentu z poprzedniego SEND konsumujemy PRZED renderem:
     #    iframe ma dostac aktualny stan (inaczej jest o krok wstecz — od 2.
     #    edycji cofa wpisana wartosc i zabiera fokus). Wartosc trzyma sie
     #    miedzy rerunami, wiec akcje tylko dla nowego seq (inaczej petla).
+    #    seq i prosba o zapis sa zalatwione dopiero po wykonaniu: przebieg
+    #    przerwany nastepnym kliknieciem powtarza sie w calosci (2026-12-29).
     _val = st.session_state.get(f"pp_{key}")
-    _ack = _val.get("seq") if isinstance(_val, dict) else None
-    if isinstance(_val, dict) and "dirty" in _val \
-            and _val.get("seq") != st.session_state.get(_seqk):
-        # wiersz z dawką bez nazwy nie wszedł do planu — wciąż jest co stracić
-        st.session_state["pp_dirty"] = bool(_val.get("dirty") or _pp_bez_nazwy())
-
-    # „Zapisz i wróć" z paska nad edytorem — zapis żyje w tym domknięciu,
-    # więc pasek tylko podnosi flagę, a wykonanie jest tutaj
-    if st.session_state.pop("pp_zapisz_i_wyjdz", False):
-        from .shell import dymek
-        _bez = _pp_save()
-        st.session_state["pp_dirty"] = False
-        st.session_state.pop("tr_open_workout", None)
-        dymek("Zapisano" + (f". Pominięto {_bez} {_odmiana(_bez, 'wiersz', 'wiersze', 'wierszy')}"
-                            " bez nazwy ćwiczenia." if _bez else ""), icon="✅")
-        st.rerun()
-    if isinstance(_val, dict) and _val.get("seq") != st.session_state.get(_seqk):
-        st.session_state[_seqk] = _val.get("seq")
+    _val = _val if isinstance(_val, dict) else {}
+    _ack, _act = _val.get("seq"), _val.get("action")
+    # prosba o zapis jedzie z kazda wiadomoscia, az na nia odpowiem: klik zaraz po
+    # „Zapisz” potrafi zastapic tamta wiadomosc, zanim ten przebieg ja zobaczy
+    _zap = _val.get("zapis") or ({"id": _ack} if _act == "save" else {})
+    _czeka = bool(_zap) and _zap.get("id") != _znak.get("zapis")
+    _nowa = bool(_val) and (_ack != _znak.get("seq") or _czeka)
+    if _nowa:
         ui = _val.get("ui") or {}
         st.session_state[_uik] = ui
         if isinstance(_val.get("workout"), dict):
             _wk.clear()
             _wk.update(_val["workout"])
-        if _val.get("weekOps"):    # ramka otwarta przed aktualizacja apki wysyla je osobno
-            _wk["weekOps"] = list(_val["weekOps"])
-        _act = _val.get("action")
-        # prosba o zapis jedzie z kazda wiadomoscia, az na nia odpowiem: klik zaraz po
-        # „Zapisz” potrafi zastapic tamta wiadomosc, zanim ten przebieg ja zobaczy
-        _zap = _val.get("zapis") or ({"id": _ack} if _act == "save" else {})
-        if _zap and _zap.get("id") != st.session_state.get(f"ppzap_{key}"):
-            st.session_state[f"ppzap_{key}"] = _zap.get("id")
-            _wk["weekOps"] = list(_zap.get("ops") or []) + list(_wk.get("weekOps") or [])
-            _bez = _pp_save()
+        # ramka otwarta przed aktualizacja apki wysyla weekOps osobno; przesuniecie juz zapisane nie idzie drugi raz
+        _wk["weekOps"] = [o for o in [*((_zap.get("ops") or []) if _czeka else []),
+                                      *(_val.get("weekOps") or _wk.get("weekOps") or [])]
+                          if o.get("id") not in _znak.get("tygodnie", ())]
+        if "dirty" in _val:
+            # wiersz z dawką bez nazwy nie wszedł do planu — wciąż jest co stracić
+            st.session_state["pp_dirty"] = bool(_val.get("dirty") or _czeka or _pp_bez_nazwy())
+
+    # „Zapisz i wróć" z paska nad edytorem — zapis żyje w tym domknięciu,
+    # więc pasek tylko podnosi flagę, a wykonanie jest tutaj
+    if st.session_state.get("pp_zapisz_i_wyjdz"):
+        from .shell import dymek
+        _bez = _pp_save(_zap.get("id") or "")
+        st.session_state.pop("tr_open_workout", None)      # najpierw: przerwany tutaj nie wraca do edytora
+        st.session_state.update(pp_zapisz_i_wyjdz=False, pp_dirty=False)
+        dymek(_znak.pop("toast", "Plan zapisany").replace("Plan zapisany", "Zapisano") + (
+            f". Pominięto {_bez} {_odmiana(_bez, 'wiersz', 'wiersze', 'wierszy')}"
+            " bez nazwy ćwiczenia." if _bez else ""), icon="✅")
+        st.rerun()
+    if _nowa:
+        if _czeka:
+            _bez = _pp_save(_zap.get("id"))
             st.session_state["pp_dirty"] = bool(_bez)
-            st.toast("Plan zapisany", icon="✅")
             if _bez:               # toast: komunikat nad edytorem był poza ekranem
                 st.toast(f"{_bez} {_odmiana(_bez, 'wiersz czeka', 'wiersze czekają', 'wierszy czeka')}"
                          " na nazwę ćwiczenia — wpisz ją i zapisz ponownie.", icon="⚠️", duration="long")
@@ -722,6 +803,16 @@ def _tr_workout_body(plan_id: str, sid: str) -> None:
 
         elif _act == "library":
             _pp_library(_val.get("section") or "Main")    # st.rerun() → Baza
+        _znak["seq"] = _ack
+    if _znak.get("toast"):         # także za przebieg, który zapisał i został przerwany
+        from .shell import dymek
+        (dymek if st.session_state.get("wk_back") else st.toast)(_znak["toast"], icon="✅")   # wychodzi → na następnym ekranie
+        _znak.pop("toast")
+
+    # plan zmienił się obok, a tu nic nie czeka na zapis → edytor pokazuje świeżą wersję
+    if not st.session_state.get("pp_dirty") and _pp_obok()[2]:
+        st.session_state.pop(_ppk, None)
+        _wk = _pp_cache()
 
     w_pdf = ui.get("view") == "podglad" and ui.get("pvMode") == "pdf"
     pdf_uri, pdf_bytes, pdf_err = "", b"", ""
@@ -819,11 +910,13 @@ def _pv_etykiety(w_sekcji: list, section: str) -> list:
     """Treści kółek całej sekcji. Sekcja mieszana (część pozycji bez numeru,
     część z 1a/1b — Plyo z dyktanda) numeruje się po kolei blokami: 1, 2, 3,
     4a, 4b. Z osobna dawało „1, 2, 3” obok „1a, 1b” w jednej sekcji (test
-    linku 2026-10-09). Numer w Plyo i tak nie drukuje się w PDF."""
+    linku 2026-10-09). Numer w Plyo i tak nie drukuje się w PDF.
+    `w_sekcji` to ćwiczenia jednego tygodnia: gdy para jest w nim zdjęta, samotne „2a” to „2”."""
     etyk = [_pv_slot_label(it, idx, section) for idx, (_, it) in enumerate(w_sekcji)]
     sloty = [str(it.get("slot", "") or "").strip() for _, it in w_sekcji]
     if _PV_SEKCJE.get(section, (0, 0, 0, False))[3] or all(sloty) or not any(sloty):
-        return etyk
+        nr = [re.sub(r"(?<=\d)[a-hA-H]$", "", e) for e in etyk]
+        return [n if nr.count(n) == 1 else e for e, n in zip(etyk, nr)]
     out, nr, poprz = [], 0, None
     for slot in sloty:
         m = re.match(r"(\d+)(.*)", slot)
@@ -1009,10 +1102,10 @@ def _render_plan_workout_body(plan: dict, sub: str,
         return
 
     # tydzień planu — przełączany, zmienia dawki WSZYSTKICH treningów;
-    # start = tydzień wynikający z dzisiejszej daty. Poza zakresem planu
-    # NIE wolno po cichu wpaść na Week 1 (zaległy trening w poniedziałek
-    # po końcu bloku nadpisałby wyniki z tygodnia 1) — po końcu domyślnie
-    # OSTATNI tydzień + wyraźny baner.
+    # start = tydzień, na którym jest ta osoba (tak jak na jej telefonie), a gdy
+    # nikt nie odhacza treningów — z daty. Sama data otwierała Week 4 komuś, kto
+    # jest w Week 1, i tam trafiały wyniki (symulacja 2026-12-29). Po końcu bloku
+    # domyślnie OSTATNI tydzień + wyraźny baner, nigdy po cichu Week 1.
     _today = pd.Timestamp.now().date()
     _end = plan_end(plan)
     _started = True
@@ -1023,9 +1116,7 @@ def _render_plan_workout_body(plan: dict, sub: str,
         pass
     wkk = f"gym_wk_{plan['id']}"
     if st.session_state.get(wkk) not in range(1, weeks_n + 1):
-        cw = current_week_of(plan)
-        if cw is None:
-            cw = weeks_n if (_end and _today > _end) else 1
+        cw = tydzien_osoby(plan)
         # tryb trenera: tydzień z adresu — odświeżenie wraca w to samo miejsce
         _qw = str(st.query_params.get("w") or "") if trener else ""
         if _qw.isdigit() and 1 <= int(_qw) <= weeks_n:
@@ -1037,8 +1128,8 @@ def _render_plan_workout_body(plan: dict, sub: str,
     if not trener:
         pass
     elif _end and _today > _end:
-        st.warning(f"Plan zakończył się {_end:%d.%m.%Y}. Wpisy trafią "
-                   f"do Week {wk} — nowy plan wybierzesz wyżej.")
+        st.warning(f"Plan zakończył się {_end:%d.%m.%Y}. Wpisy trafią do Week {wk}"
+                   + (" — nowy plan wybierzesz wyżej." if f"trk_plan_{plan['id']}" in st.session_state else "."))
     elif not _started:
         st.info(f"Plan startuje {plan.get('start_date', '')[8:10]}."
                 f"{plan.get('start_date', '')[5:7]}.")
@@ -1501,14 +1592,21 @@ def _trk_reps_hinty(it: dict, wk: int, n: int) -> list:
     return (out + [""] * n)[:n]
 
 
-def _trk_seria_txt(s: dict) -> str:
+def _trk_jednostka(it: dict) -> str:
+    """Skok w dal mierzy się w cm, także w historii ćwiczenia (Filip 2026-12-28: „nie chcę w kilogramach, tylko w centymetrach”)."""
+    from .dyktando import intensywnosc
+    from .training import TESTY_CM
+    return "cm" if " ".join(intensywnosc(str(it.get("exercise") or ""))[0].lower().split()) in TESTY_CM else "kg"
+
+
+def _trk_seria_txt(s: dict, jedn: str = "kg") -> str:
     """„85×6 @9" / „40 kg" / „×10" / „✓" — jedna zrobiona seria; przy
     ćwiczeniu ze stronami „P 27,5 L 32,5×6"."""
     from .training import przecinek_dziesietny
     kg = _trk_kg_txt(s)
     reps = str(s.get("reps") or "").strip()
     rpe = przecinek_dziesietny(s.get("rpe"))
-    txt = (f"{kg}×{reps}" if kg and reps else kg if kg == "BW" else f"{kg} kg" if kg
+    txt = (f"{kg}×{reps}" if kg and reps else kg if kg == "BW" else f"{kg} {jedn}" if kg
            else _trk_razy(reps) if reps else "✓")
     return txt + (f" @{rpe}" if rpe else "")
 
@@ -1556,7 +1654,7 @@ def _trk_ostatnio(plan: dict, it: dict, wk: int, plany=(), sess: dict | None = N
     def _wynik(serie: list, prefiks: str) -> tuple:
         kg = next((przecinek_dziesietny(s.get(pole)) for s in serie
                    if str(s.get(pole) or "").strip()), "")
-        return f"{prefiks}: " + " · ".join(_trk_seria_txt(s) for s in serie), kg
+        return f"{prefiks}: " + " · ".join(_trk_seria_txt(s, _trk_jednostka(it)) for s in serie), kg
 
     def _z_tygodnia(tyg, prefiks: str):
         ok = _ok(tyg)
@@ -1632,7 +1730,7 @@ def _trk_historia(it: dict, wk: int, sess: dict | None, plan: dict = {}) -> list
         d_ = _trk_data(sess, w_)
         nw = str((ws.get(str(w_)) or {}).get("wpisana_nazwa") or "").strip()
         out.append(f"Week {nr_tygodnia(plan, w_)}" + (f" · {d_}" if d_ else "") + (f" · {nw}" if nw else "") + ": "
-                   + " · ".join(_trk_seria_txt(x) for x in ok))
+                   + " · ".join(_trk_seria_txt(x, _trk_jednostka(it)) for x in ok))
     return out
 
 
@@ -1735,7 +1833,7 @@ def _trk_temu(d) -> str:
             else f"{n // 7} tyg. temu" if n < 60 else f"{n // 30} mies. temu")
 
 
-def _trk_serie_grupy(ok: list) -> list:
+def _trk_serie_grupy(ok: list, jedn: str = "kg") -> list:
     """Zrobione serie, kolejne jednakowe razem — „serie × powtórzenia”, kg,
     RPE osobno (okienko rysuje je jak kafelki): [{"sr": „1 × 5”, "kg": „52,5”,
     "rpe": „8”}, {"sr": „2 × 7”, "kg": „50 kg”, "rpe": „8”}]."""
@@ -1756,7 +1854,7 @@ def _trk_serie_grupy(ok: list) -> list:
             t = f"{n} " + ("seria" if n == 1 else "serie" if 2 <= n % 10 <= 4
                            and not 12 <= n % 100 <= 14 else "serii")
         if re.fullmatch(r"\d+(?:,\d+)?", kg) or kg.startswith(("P ", "L ")):
-            kg += " kg"
+            kg += f" {jedn}"
         out.append({"sr": t, "kg": kg, "rpe": rpe})
     return out
 
@@ -1813,7 +1911,7 @@ def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=(), il
             # osobnymi wierszami) — jeden dzień, jeden wpis
             klucz = (p_.get("id"), s_.get("id"), str(k), s_.get("nr"))      # nr: który raz (powtórzony tydzień)
             if klucz in kand:
-                kand[klucz][3].extend(_trk_serie_grupy(ok))
+                kand[klucz][3].extend(_trk_serie_grupy(ok, _trk_jednostka(it)))
                 kand[klucz][1]["max"] = max(kand[klucz][1]["max"], _trk_max_kg(ok))
             else:
                 nw = str((tyg or {}).get("wpisana_nazwa") or "").strip()
@@ -1821,7 +1919,7 @@ def _trk_ostatnie(plan: dict, it: dict, wk: int, sess: dict | None, plany=(), il
                 # 2026-11-11: „po kliknięciu widać z datami serie i trening”)
                 opis = f"{pref}{trening} · Week {nr}{dopisek_powtorki(s_.get('nr') or ktory_raz(p_, int(k)))}" + (f" · {nw}" if nw else "")
                 kand[klucz] = (iso or przyb, dict(data_, opis=opis, max=_trk_max_kg(ok)), f"{pref}W{nr}" + (f" · {nw}" if nw else ""),
-                               _trk_serie_grupy(ok))
+                               _trk_serie_grupy(ok, _trk_jednostka(it)))
 
     for p_ in [plan] + [q for q in plany if q.get("id") != plan.get("id")]:
         pref = "" if p_ is plan else f"{p_.get('name', '')} · "
@@ -1861,6 +1959,7 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
     _exl = __import__("vald.exlib", fromlist=["url_map"])
     yt = _exl.url_map() if zawodnik else {}
     kat = _exl.kat_map() if zawodnik else {}
+    from .dyktando import uwagi_ze_zdaniem
     from .training import poza_tygodniem, test_cm
     for sec in kolejnosc:
         acc, tint = _pv_sekcja_kolory(sec)
@@ -1883,9 +1982,12 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 f"Rest {p['rest']}" if p.get("rest") else "",
                 f"Tempo {it['tempo']}" if it.get("tempo") else "") if x)
             n_plan, reps_plan, reps_hint = _trk_serie_plan(it, wk)
+            # „6/str rpe 7” (dawne dyktanda) i „6 na nogę”: pole powtórzeń na telefonie ma dostać „6/str”, inaczej jest puste
+            reps_hint = re.sub(r"^([^@]*?)\s*rpe\s*[\d.,]+(?:\s*-\s*[\d.,]+)?$", r"\1", reps_hint.strip(), flags=re.I)
+            reps_hint = re.sub(r"(?<=\d)\s+na\s+(?:stronę|strone|str|nogę|noge)\.?$", "/str", reps_hint, flags=re.I)
+            strony = bool(it.get("strony")) or test_cm(it, wk) == "SLBJ"        # skok na jednej nodze: lewa i prawa osobno
             ostatnio, kg_hint = _trk_ostatnio(plan, it, wk, plany, sess)
-            kg_hint_l = _trk_ostatnio(plan, it, wk, plany, sess, pole="kg_l")[1] \
-                if it.get("strony") else ""
+            kg_hint_l = _trk_ostatnio(plan, it, wk, plany, sess, pole="kg_l")[1] if strony else ""
             # główne ćwiczenie ma na telefonie całą historię na wierzchu (Filip 2026-12-26)
             glowne = zawodnik and sec not in _TRK_ZWINIETE and _trk_glowne(str(it.get("exercise") or "").strip(), kat)
             serie = []
@@ -1904,7 +2006,7 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 "reps_plan": reps_plan, "reps_hint": reps_hint, "reps_hinty": _trk_reps_hinty(it, wk, n_plan),
                 "ostatnio": ostatnio, "kg_hint": kg_hint, "serie": serie,
                 # Filip 2026-10-14: ciężar osobno prawa (kg) / lewa (kg_l)
-                "strony": bool(it.get("strony")), "kg_hint_l": kg_hint_l,
+                "strony": strony, "kg_hint_l": kg_hint_l,
                 # „Core” — zawodnik / trener wpisuje, co zrobił
                 "nazwa_wpis": bool(it.get("nazwa_do_wpisania")),
                 "nazwa": str(p.get("wpisana_nazwa") or "").strip(),
@@ -1913,7 +2015,7 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 "ostatnie": _trk_ostatnie(plan, it, wk, sess, plany, 12 if glowne else 4) if zawodnik else [],
                 "glowne": glowne,
                 "slot_plan": str(it.get("slot") or ""),
-                "uwagi": str(it.get("note") or "").strip(),
+                "uwagi": uwagi_ze_zdaniem(it),        # „(easy)”, „(medium)”, „(high)” z wyjaśnieniem
                 "dawka_pelna": _trk_dawka_pelna(p),
                 "rpe_plan": _trk_rpe_plan(it, wk, n_plan),
                 "kg_trzeba": [] if not zawodnik else [True] * n_plan if test_cm(it, wk) else _trk_kg_trzeba(it, sec, etykiety[idx], wk, n_plan, kat),
@@ -1922,6 +2024,8 @@ def _trk_dane(plan: dict, sess: dict, wk: int, plany=(), zawodnik: bool = False)
                 # timer dopiero od Main Strength (Filip 2026-09-30)
                 "przerwa": 0 if sec in _TRK_ZWINIETE else _trk_przerwa(p.get("rest")),
                 "film": _trk_film(_exl.film(yt, it.get("exercise"))),
+                "filmy": [{"nazwa": n[:1].upper() + n[1:], "film": _trk_film(u)} for n, u in _exl.filmy_czesci(yt, it.get("exercise"))],
+                "jedn": _trk_jednostka(it),
                 # dawne nazwy: telefon poznaje po nich swoje niewysłane wpisy (2026-12-24)
                 "bylo": list(it.get("bylo") or []),
             })
@@ -1958,7 +2062,7 @@ def _trk_tekst(v, n: int) -> str:
     return str(v if v is not None else "").strip()[:n]
 
 
-def _trk_op_cwiczenie(plan: dict, sess: dict, wk: int, op: dict) -> str:
+def _trk_op_cwiczenie(plan: dict, sess: dict, wk: int, op: dict, osobno: bool = False) -> str:
     """Pełny stan jednego ćwiczenia. Zwraca "" albo powód odrzucenia."""
     from .training import SERIA_OK, oznacz_start, zapisz_cwiczenie
     serie = op.get("serie")
@@ -1991,20 +2095,31 @@ def _trk_op_cwiczenie(plan: dict, sess: dict, wk: int, op: dict) -> str:
         i = int(op.get("i"))
     except (TypeError, ValueError):
         i = -1                                  # zostaje szukanie po nazwie
-    baza = op.get("baza")
+    baza, usuniete = op.get("baza"), False
     if isinstance(baza, list):
         # telefon podaje, od czego zaczął: scalam pole po polu z tym, co jest
         # w planie teraz — trener i zawodnik w tym samym ćwiczeniu nie kasują
         # sobie serii, spóźniony wpis (brak zasięgu) nie cofa cudzych zmian
         from .training import scal_serie
-        i = _trk_miejsce(sess, wk, op, i)
-        if i < 0:
+        i = -1 if osobno else _trk_miejsce(sess, wk, op, i)
+        usuniete = i < 0
+    if usuniete:
+        if len(sess.get("removed_items") or []) >= 60:
             return "Plan zmienił się — wpisz ponownie"
+        _trk_do_usunietych(sess, wk, op, czyste, notatka)
+    elif isinstance(baza, list):
         tyg = week_params(sess["items"][i], wk)
         czyste = scal_serie(baza[:_TRK_MAX_SERII], czyste, tyg.get("sets_done") or [])
         # notatka: druga strona dopisała swoją w międzyczasie — obie zostają
         # (zawodnik bez zasięgu kasował notatkę trenera, R1-05)
         obecna = str(tyg.get("session_note") or "").strip()
+        # wcześniejsza wersja notatki z tego samego telefonu (doszła, potwierdzenie nie):
+        # poprawka ją zastępuje, a nie dokleja się do niej (symulacja 2026-12-29)
+        moje = op.get("notatka_moje")
+        for m in [_trk_tekst(x, 500) for x in (moje if isinstance(moje, list) else [])[-9:]]:
+            if m and (obecna == m or obecna.endswith(" · " + m)):
+                obecna = obecna[:-len(m)].rstrip(" ·")
+                break
         nb = op.get("notatka_baza")
         if notatka is not None and isinstance(nb, str) and obecna \
                 and obecna != nb.strip() and notatka.strip() != nb.strip():
@@ -2015,14 +2130,28 @@ def _trk_op_cwiczenie(plan: dict, sess: dict, wk: int, op: dict) -> str:
             elif obecna not in notatka:
                 notatka = _trk_tekst(f"{obecna} · {notatka}" if notatka.strip() else obecna, 500)
         op = dict(op, exercise=sess["items"][i].get("exercise", ""))
-    if not zapisz_cwiczenie(plan, sess["id"], i, wk, czyste, notatka=notatka,
-                            exercise=str(op.get("exercise") or ""), wpisana=nazwa):
+    if not usuniete and not zapisz_cwiczenie(plan, sess["id"], i, wk, czyste, notatka=notatka,
+                                             exercise=str(op.get("exercise") or ""), wpisana=nazwa):
         return "Plan zmienił się — wpisz ponownie"
     if any(s["stan"] == SERIA_OK for s in czyste) \
             and str(wk) not in (sess.get("started_weeks") or {}) \
             and str(wk) not in (sess.get("done_weeks") or {}):
         oznacz_start(plan, sess["id"], wk, str(op.get("d") or ""))   # trener na desktopie: „w toku"
     return ""
+
+
+def _trk_do_usunietych(sess: dict, wk: int, op: dict, serie: list, notatka: str | None) -> None:
+    """Trener usunął ćwiczenie, zanim doszły wpisy z telefonu: zostają przy usuniętym, tak jak przy usunięciu po
+    wysłaniu, i widać je w tym treningu (symulacja 2026-12-29: serie i notatka przepadały)."""
+    from .training import _EXEC_FIELDS, _dopisz_do_usunietych, rozpiska_z_tekstu, zapisz_cwiczenie
+    nazwa, dawki, nr = _trk_tekst(op.get("exercise"), 80), op.get("dawki"), op.get("nr")
+    dawka = str(dawki[nr] or "") if isinstance(dawki, list) and isinstance(nr, int) and 0 <= nr < len(dawki) else ""
+    it = {"exercise": nazwa, "slot": "", "section": "Main", "nr_tel": nr if isinstance(nr, int) else None,
+          "weeks": {str(wk): rozpiska_z_tekstu(dawka[:80])}}
+    zapisz_cwiczenie({"sessions": [{"id": "u", "items": [it]}]}, "u", 0, wk, serie, notatka=notatka or None)
+    wpisy = {k: v for k, v in item_weeks(it)[str(wk)].items() if k in _EXEC_FIELDS and v}
+    if wpisy:
+        _dopisz_do_usunietych(sess, it, {str(wk): wpisy})
 
 
 def _trk_miejsce(sess: dict, wk: int, op: dict, i: int) -> int:
@@ -2126,6 +2255,14 @@ def _trk_op_zamien(plan: dict, sess: dict, wk: int, op: dict) -> str:
     return ""
 
 
+def _trk_raz(op: dict) -> int:
+    """Z którego podejścia do tygodnia jest wpis: 1 = pierwsze, 2 = po „Powtórz Week”…"""
+    try:
+        return max(int(op.get("raz") or 1), 1)
+    except (TypeError, ValueError):
+        return 1
+
+
 # typ operacji z komponentu → obsługa (test kontraktu pilnuje zgodności z JS)
 _TRK_EDYCJE = ("usun", "dodaj", "zamien")
 _TRK_OPS_TEL = 50           # ile id zmian rozpiski pamięta trening
@@ -2152,8 +2289,8 @@ def _trk_zastosuj(ops, zastosowane: list, dozwolone: dict | None = None) -> dict
         return _trk_zastosuj_bez_blokady(ops, zastosowane, dozwolone)
 
 
-def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) -> dict:
-    from .training import _kosz_load, _kosz_save, ktory_raz
+def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None, zepsute: frozenset = frozenset()) -> dict:
+    from .training import _kosz_load, _kosz_save, _ma_wpisy, dawne_podejscie, ktory_raz, powtorz_tydzien
     ack: list = []
     odrzucone: list = []
     blad = ""
@@ -2184,6 +2321,8 @@ def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) ->
             continue        # odczyt padł: bez ack i bez odrzucenia — telefon ponowi
         obsluga = _TRK_OPY.get(op.get("typ"))
         wynik = op.get("typ") in ("cwiczenie", "koniec")
+        # wyniki obok zepsutego ćwiczenia, tak jak przy usuniętym
+        jak = {"osobno": True} if oid in zepsute and op.get("typ") == "cwiczenie" else {}
         plan = plany.get(op.get("plan_id"))
         if plan is not None and plan["id"] not in bylo:
             bylo[plan["id"]] = json.dumps(plan, sort_keys=True, default=str)
@@ -2212,18 +2351,32 @@ def _trk_zastosuj_bez_blokady(ops, zastosowane: list, dozwolone: dict | None) ->
             ack.append(oid)
             zastosowane.append(oid)
             continue
-        if obsluga is None:
-            powod = "Nieznana operacja"
-        elif plan is None:
-            powod = "Plan nie istnieje"
-        elif sess is None:
-            powod = "Trening nie istnieje"
-        elif not 1 <= wk <= int(plan.get("weeks") or 0):
-            powod = "Zły tydzień"
-        elif op.get("typ") in ("cwiczenie", "koniec") and str(op.get("raz") or 1) != str(ktory_raz(plan, wk)):
-            powod = f"Week {wk} jest już otwarty od nowa"      # spóźniony wpis z poprzedniego razu
-        else:
-            powod = obsluga(plan, sess, wk, op)
+        try:
+            if f"osobno {oid}" in zepsute:
+                powod = "Nie udało się zapisać"
+            elif obsluga is None:
+                powod = "Nieznana operacja"
+            elif plan is None:
+                powod = "Plan nie istnieje"
+            elif sess is None:
+                powod = "Trening nie istnieje"
+            elif not 1 <= wk <= int(plan.get("weeks") or 0):
+                powod = "Zły tydzień"
+            elif wynik and _trk_raz(op) < ktory_raz(plan, wk):
+                # spóźniony wpis sprzed „Powtórz Week” (druga karta, drugi telefon): do wyników tamtego podejścia, a przepadał
+                # (symulacja 2026-12-29)
+                dawny = dawne_podejscie(plan, sess, wk, _trk_raz(op))
+                powod = obsluga({"weeks": plan["weeks"], "sessions": [dawny]}, dawny, wk, op, **jak)
+                if _ma_wpisy(dawny, wk) and not any(r is dawny for r in sess.get("powtorki") or []):
+                    sess["powtorki"] = [*(sess.get("powtorki") or []), dawny]
+            else:
+                if wynik and _trk_raz(op) > ktory_raz(plan, wk):   # powtórka cofnięta na drugim telefonie, a tu już zrobiona
+                    powtorz_tydzien(plan, wk, f"wraca-{oid}")
+                powod = obsluga(plan, sess, wk, op, **jak)
+        except Exception:
+            # jedno zepsute ćwiczenie w planie zatrzymywało cały trening i telefon ponawiał bez końca: od nowa na czystym
+            # planie, a ten wpis obok (symulacja 2026-12-29)
+            return _trk_zastosuj_bez_blokady(ops, zastosowane, dozwolone, zepsute | {f"osobno {oid}" if oid in zepsute else oid})
         if powod:
             odrzucone.append({"id": oid, "powod": powod})
             continue
@@ -2337,7 +2490,7 @@ def _plan_zawodnika(token: str) -> tuple:
     cand = [p for p in _plany_z_linku(token) if any(s_.get("items") for s_ in (p.get("sessions") or []))]
     # najnowszy z trwających: nowy plan często rusza przed końcem poprzedniego, a link pokazywał stary jeszcze do dwóch
     # tygodni (2026-12-27); w przerwie między blokami najbliższy przyszły (R3-08), dalej ostatni rozpoczęty (V6-04)
-    trwaja, przyszle = [p for p in cand if is_current(p)], [p for p in cand if kiedy(p)[0] > dzis]
+    trwaja, przyszle = [p for p in cand if is_current(p) and not czeka_na_poprzedni(p, cand)], [p for p in cand if kiedy(p)[0] > dzis]
     plan = (max(trwaja, key=kiedy) if trwaja else min(przyszle, key=kiedy) if przyszle
             else max(cand, key=kiedy) if cand else find_plan_by_token(token))
     if plan is None or token.strip() == plan.get("share_token"):
@@ -2428,10 +2581,10 @@ def _trk_lista_zawodnikow(plans: list) -> None:
         if ath and ath.lower() not in ukryci:
             po_osobie.setdefault(ath, []).append(p)
     teraz, reszta = [], []
-    for ath in sorted(po_osobie, key=str.lower):
+    for ath in sorted(po_osobie, key=shell._goly):
         ps = sorted(po_osobie[ath], reverse=True,
                     key=lambda p: p.get("start_date") or p.get("created") or "")
-        cur = [p for p in ps if is_current(p)]
+        cur = [p for p in ps if is_current(p) and not czeka_na_poprzedni(p, ps)]
         (teraz if cur else reszta).append((ath, (cur or ps)[0]))
     if not teraz and not reszta:
         st.info("Brak planów.")

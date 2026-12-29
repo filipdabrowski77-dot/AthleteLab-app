@@ -489,12 +489,18 @@ def get_athlete_test_days(name: str, test_type: str) -> list[tuple[str, int]]:
     return [(d.strftime("%Y-%m-%d"), int(n)) for d, n in counts.items() if d is not None]
 
 
+def typ_testu(v) -> str:
+    """Typ testu jak w apce („CMJ”, „HOP”…); test spoza tej listy (ASH, Hamstring, skok w dal) zostaje przy swoim kodzie."""
+    from .parser import _match_test_type
+    t = _match_test_type(v)
+    return str(v) if t == "UNKNOWN" and pd.notna(v) else t
+
+
 def delete_athlete_test_day(name: str, test_type: str, day: str) -> int:
     """Usuń wszystkie rep'y zawodnika dla danego typu testu z konkretnego DNIA
     (YYYY-MM-DD). Zwraca liczbę usuniętych wierszy.
     Wszystkie rep'y tego samego dnia + typu testu = "jeden test" z perspektywy
     użytkownika (sesja testowa). Dzień to granica naturalna."""
-    from .parser import _match_test_type
     df = load_library()
     if df is None or df.empty:
         return 0
@@ -502,7 +508,7 @@ def delete_athlete_test_day(name: str, test_type: str, day: str) -> int:
         return 0
     clean = " ".join(str(name).split())
     df_clean_names = df["Name"].astype(str).map(lambda s: " ".join(s.split()))
-    type_matched = df["Test Type"].apply(_match_test_type)
+    type_matched = df["Test Type"].map(typ_testu)
     try:
         target_day = pd.to_datetime(day, errors="coerce").date()
     except Exception:

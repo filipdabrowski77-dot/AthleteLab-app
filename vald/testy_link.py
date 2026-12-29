@@ -43,7 +43,7 @@ _WYBOR = [
 ]
 _ILE_DNI = 12     # tyle ostatnich dni testów na wykresie
 _ASH = ("SHLDISOI", "SHLDISOY", "SHLDISOT")
-_SLUPKI = ("IMTP", "RSAIP", "RSKIP", *_ASH)      # testy siły: słupki 3D jak na Przeglądzie
+_SLUPKI = ("IMTP", "ISOSQT", "RSAIP", "RSKIP", "SLHNTI", "SLHNNI", *_ASH)      # testy siły: słupki 3D jak na Przeglądzie
 
 
 def _klucz_osoby(osoba: str, folder: str = "") -> str:
@@ -114,8 +114,8 @@ def _opis_ash(testy: dict, czeka: set) -> dict:
             "litery": litery, "cel": pt_dane._CEL_RFD}
 
 
-def dla_osoby(vald: str, plec: str = "") -> dict | None:
-    """Karty testów osoby (nazwa jak w VALD) z danych Performance testing."""
+def dla_osoby(vald: str, plec: str = "", wybor: list | None = None) -> dict | None:
+    """Karty testów osoby (nazwa jak w VALD) z danych Performance testing; wybor: inne bloki (telefon trenera)."""
     from . import pt_dane
     rsi_tab, eur_tab = _strefy_rsi(plec), tabela_stref("EUR_ZONES")
     if not (rsi_tab and eur_tab):        # bez app.py obok strefy znikały z linku po cichu (2026-12-26)
@@ -140,7 +140,7 @@ def dla_osoby(vald: str, plec: str = "") -> dict | None:
         return p
 
     out = []
-    for tytul, wiersze in _WYBOR:
+    for tytul, wiersze in wybor or _WYBOR:
         met, nazwy = [], []
         for typ, wid, nazwa in wiersze:
             t = testy.get(typ)
@@ -296,10 +296,11 @@ def dopilnuj() -> bool:
     True, gdy liczył. Tylko na komputerze z biblioteką testów: chmura i drugi trener jej nie mają,
     więc zostawiliby wszystkich bez wyników."""
     global _ostatni_znak
-    from . import library, store
+    from . import library, store, telefon_trenera
     znak = library.LIBRARY_DIR == library._LOCAL_DIR and _znak()
-    if not znak or znak == _ostatni_znak or store.workspace() or store.tylko_plany() or not _lista():
-        return False
-    opublikuj()
-    _ostatni_znak = znak
-    return True
+    nowe = bool(znak and znak != _ostatni_znak and not store.workspace() and not store.tylko_plany() and _lista())
+    if nowe:
+        opublikuj()
+        _ostatni_znak = znak
+    telefon_trenera.dopilnuj()      # ten sam wątek: testy i TO DO w apce trenera na telefonie (Filip 2026-12-29)
+    return nowe

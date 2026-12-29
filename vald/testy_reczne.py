@@ -15,6 +15,7 @@ from . import library
 KOL = "Jump Distance [cm]"
 ZAKRES = (50, 400)                      # cm; poza tym to literówka
 NOGI = {"L": "Left", "P": "Right"}
+TYPY = ("BJ", "SLBJ")
 
 
 def liczba(x) -> float | None:
@@ -35,8 +36,29 @@ def _lista(proby) -> list:
     return [v for v in map(liczba, proby or []) if v is not None]
 
 
+def _dobre(proby) -> list:
+    """Próby wpisane na telefonie: literówka albo metry zamiast cm wypada sama, a nie z całym testem (2026-12-29)."""
+    out = []
+    for x in proby:
+        try:
+            out += _lista([x])
+        except ValueError:
+            continue
+    return out
+
+
 def _id(*x) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "aph:" + "|".join(map(str, x))))
+
+
+def _zapisane(nazwa: str, dzien: str) -> dict:
+    """{typ: [TestId]} testów wpisanych tego dnia. Po zmianie nazwiska TestId dalej jest ten sam, więc brany stąd, nie z nazwy."""
+    df = library.get_athlete_data(nazwa)
+    if df is None or KOL not in df.columns:
+        return {}
+    df = df[df["Test Type"].isin(TYPY)]
+    df = df[df["Date"].astype(str).str[:10] == dzien]
+    return {typ: list(cz["TestId"].drop_duplicates()) for typ, cz in df.groupby("Test Type")}
 
 
 def wpisz(nazwa: str, dzien: str, wyniki: dict) -> int:
@@ -45,25 +67,31 @@ def wpisz(nazwa: str, dzien: str, wyniki: dict) -> int:
     nazwa = " ".join(nazwa.split())
     if dt.date.fromisoformat(dzien) > dt.date.today():
         raise ValueError("data testu jest z przyszłości")
-    wiersze, puste = [], []
+    wiersze, puste, byly = [], [], _zapisane(nazwa, dzien)
     for typ in wyniki:
         nr, nogi = 0, wyniki[typ] if typ == "SLBJ" else {"": wyniki[typ]}
+        test = (byly.get(typ) or [_id(nazwa, typ, dzien)])[0]
         for noga, proby in nogi.items():
-            for cm in _lista(proby):
+            lista = _lista(proby)
+            for i, cm in enumerate(lista):
                 nr += 1
                 wiersze.append({
-                    "Name": nazwa, "Test Type": typ, "TestId": _id(nazwa, typ, dzien),
-                    "TrialId": _id(nazwa, typ, dzien, nr), "Rep": 0, "Reps": 1, "TrialLimb": NOGI.get(noga, "Both"),
+                    "Name": nazwa, "Test Type": typ, "TestId": test,
+                    # z wyniku, nie z kolejności: „nie licz” zostaje przy swojej próbie, gdy dopisana albo usunięta jest inna
+                    "TrialId": _id(test, noga, f"{cm:g}", lista[:i].count(cm)), "Rep": 0, "Reps": 1,
+                    "TrialLimb": NOGI.get(noga, "Both"),
                     # próby idą po kolei; południe UTC, żeby dzień był ten sam w Warszawie
                     "Date": pd.Timestamp(dzien) + pd.Timedelta(hours=12, minutes=nr), KOL: cm})
         if not nr:
             puste.append(typ)
     if library.LIBRARY_PATH.exists():
         library.daily_backup(library.LIBRARY_PATH)
-    for typ in puste:
-        if library.delete_athlete_test_series(nazwa, _id(nazwa, typ, dzien)):      # i nie wraca z planu
-            library.blacklist_tests([{"testId": _id(nazwa, typ, dzien), "athlete": nazwa, "test_type": typ, "day": dzien,
-                                      "reason": "skasowane w apce", "added_at": f"{dt.date.today()}"}])
+    for typ in wyniki:
+        for test in byly.get(typ, [])[0 if typ in puste else 1:]:
+            library.delete_athlete_test_series(nazwa, test)
+            if typ in puste:            # i nie wraca z planu
+                library.blacklist_tests([{"testId": test, "athlete": nazwa, "test_type": typ, "day": dzien,
+                                          "reason": "skasowane w apce", "added_at": f"{dt.date.today()}"}])
     if not wiersze:
         return 0
     for typ in {w["Test Type"] for w in wiersze}:       # dzień skasowany i wpisany od nowa
@@ -78,7 +106,7 @@ def dni(nazwa: str) -> dict:
     if df is None or KOL not in df.columns:
         return {}
     out: dict = {}
-    for _, w in df[df["Test Type"].isin(["BJ", "SLBJ"])].sort_values("Date").iterrows():
+    for _, w in df[df["Test Type"].isin(TYPY)].sort_values("Date").iterrows():
         d = out.setdefault(w["Date"].strftime("%Y-%m-%d"), {})
         if w["Test Type"] == "BJ":
             d.setdefault("BJ", []).append(float(w[KOL]))
@@ -92,9 +120,7 @@ def z_planu(nazwa: str, plany: list) -> int:
     """Wyniki wpisane przez zawodnika w planie: skok w dal rozpisany jako „test”, z zakończonego
     treningu. Dzień, który ma już ten test albo z którego test skasowano, zostaje, jaki jest."""
     from .training import test_cm, week_params
-    sa = {(d, typ) for d, w in dni(nazwa).items() for typ in w}
-    sa |= set(library.get_deleted_test_days(nazwa))
-    zapisane = 0
+    sa, zapisane = None, 0
     for p in plany:
         if " ".join((p.get("athlete") or "").split()) != " ".join(nazwa.split()):
             continue
@@ -104,14 +130,14 @@ def z_planu(nazwa: str, plany: list) -> int:
                 wyniki: dict = {}
                 for it in s.get("items") or []:
                     typ = test_cm(it, int(wk))
+                    if typ and sa is None:      # biblioteka czytana tylko u kogoś, kto ma w planie taki test
+                        sa = {(d, t) for d, w in dni(nazwa).items() for t in w} | set(library.get_deleted_test_days(nazwa))
                     if not typ or (dzien, typ) in sa:
                         continue
                     serie = week_params(it, int(wk)).get("sets_done") or []
-                    try:
-                        wyniki[typ] = (_lista(x.get("kg") for x in serie) if typ == "BJ" else
-                                       {"L": _lista(x.get("kg_l") for x in serie), "P": _lista(x.get("kg") for x in serie)})
-                    except ValueError:      # wpisał coś innego niż cm; trener poprawi to ręcznie
-                        continue
+                    L, P = (_dobre(x.get(k) for x in serie) for k in ("kg_l", "kg"))
+                    if L or P:
+                        wyniki[typ] = P if typ == "BJ" else {"L": L, "P": P}
                 if wyniki and dzien:
                     zapisane += wpisz(nazwa, dzien, wyniki)
     return zapisane

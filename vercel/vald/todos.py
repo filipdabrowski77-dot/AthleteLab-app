@@ -42,7 +42,11 @@ def _load() -> dict:
 def _save(data: dict) -> None:
     from . import store
     if store.enabled():
-        store.kv_put(_STORE_KEY, data)
+        # zadanie dopisane obok (z czatu, w drugim oknie) po moim odczycie zostaje
+        po_id = lambda d: {t.get("id"): t for t in (d or {}).get("todos") or []}
+        baza = po_id(store.surowy(_STORE_KEY))
+        store.kv_scal(_STORE_KEY, lambda swieze: {**(swieze or {}), "todos": list(
+            store.scal_slowniki(baza, po_id(data), po_id(swieze)).values())})
         return
     daily_backup(TODOS_PATH)
     TODOS_PATH.parent.mkdir(parents=True, exist_ok=True)

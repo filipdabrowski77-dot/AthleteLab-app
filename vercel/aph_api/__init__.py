@@ -41,11 +41,21 @@ def _ws(ws: str) -> None:
     store.set_workspace(czysta)
 
 
+def _swieze_plany(ws: str) -> None:
+    """„Pokaż plan” i „zapisz trening” to na Vercelu osobne serwery, każdy pamięta plany przez 15 s: po wysłaniu treningu telefon
+    dostawał plan sprzed wysłania, czyli pusty dzień „w toku” (symulacja 2026-12-29). Każde żądanie czyta plany od nowa."""
+    _ws(ws)
+    from vald import store
+    for n in ("training_plans", "training_plans_kosz"):
+        store.invalidate(n)
+
+
 def _poprzednie(plan: dict, plany: list) -> list:
     """Inne plany tej osoby, które mają ćwiczenia — od najnowszego. Rozpisany z góry plan, który
-    jeszcze się nie zaczął, nie jest „wykonany” (2026-12-26)."""
+    jeszcze się nie zaczął, nie jest „wykonany” (2026-12-26), także taki, który czeka na koniec powtórki."""
+    from vald.training import czeka_na_poprzedni
     return sorted((p for p in plany if p.get("id") != plan.get("id")
-                   and str(p.get("start_date") or "") <= str(date.today())
+                   and str(p.get("start_date") or "") <= str(date.today()) and not czeka_na_poprzedni(p, plany)
                    and any(s_.get("items") for s_ in (p.get("sessions") or []))),
                   key=lambda p: str(p.get("start_date") or ""), reverse=True)
 
@@ -57,6 +67,23 @@ def _testy(plan: dict) -> dict | None:
         return {k: v for k, v in w.items() if k != "plany"} if w else None
     except Exception:
         return None
+
+
+def _opcja(s: dict) -> bool:
+    return "opcjonaln" in str(s.get("title") or "").lower()
+
+
+def _pominiete(sesje: list, s: dict, n_tyg: int) -> list:
+    """Tygodnie, w których dzień opcjonalny przestał czekać: reszta tygodnia zrobiona i zaczął się następny tydzień
+    kalendarza (Filip 2026-12-27: „trening C będzie opcjonalny, jeżeli nie będzie miał meczu w weekend, to będzie to robił”)."""
+    from vald.training import ma_cwiczenia
+    out = []
+    for w in range(1, n_tyg + 1) if _opcja(s) else ():
+        daty = [str((x.get("done_weeks") or {}).get(str(w)) or "")[:10] for x in sesje if not _opcja(x) and ma_cwiczenia(x, w)]
+        if str(w) not in (s.get("done_weeks") or {}) and daty and all(daty) \
+                and date.fromisoformat(max(daty)).isocalendar()[:2] < date.today().isocalendar()[:2]:
+            out.append(str(w))
+    return out
 
 
 def ladunek(token: str, ws: str = "", stary: str = "", trwa: str = "") -> dict | None:
@@ -97,11 +124,15 @@ def ladunek(token: str, ws: str = "", stary: str = "", trwa: str = "") -> dict |
             "ma_cw": bool(s.get("items")),
             "done": sorted(str(k) for k in (s.get("done_weeks") or {})),
             "started": sorted(str(k) for k in (s.get("started_weeks") or {})),
+            "opcja": _opcja(s), "pomin": _pominiete(sesje, s, n_tyg),
         })
     dane = {}
     for s in sesje:
         for wk in range(1, n_tyg + 1):
-            dane[f"{s.get('id')}|{wk}"] = ut._trk_dane(plan, s, wk, plany, zawodnik=True)
+            try:
+                dane[f"{s.get('id')}|{wk}"] = ut._trk_dane(plan, s, wk, plany, zawodnik=True)
+            except Exception:                # zepsute ćwiczenie: ten dzień się nie otworzy, reszta planu tak (symulacja 2026-12-29)
+                continue
     osoba = (plan.get("athlete") or "").strip()
     return {
         "plan": {"id": plan.get("id", ""), "nazwa": plan.get("name", ""),
@@ -187,6 +218,7 @@ def obsluz_plan(h) -> None:
     if _bez_bazy(h):
         return
     q = _zapytanie(h.path)
+    _swieze_plany(q.get("ws") or "")
     try:
         wynik = ladunek((q.get("plan") or "").strip(), q.get("ws") or "",
                         (q.get("stary") or "").strip()[:40], (q.get("trwa") or "").strip()[:40])
@@ -235,12 +267,14 @@ def obsluz_zapisz(h) -> None:
     token = (q.get("plan") or (cialo.get("plan") if isinstance(cialo, dict) else "") or "").strip()
     ws = q.get("ws") or ""
     ops = cialo.get("ops") if isinstance(cialo, dict) else []
+    _swieze_plany(ws)
     try:
         wynik = zapisz(token, ops, ws)
         if wynik is None:
             odpowiedz(h, 404, {"blad": "Ten link jest nieaktywny"})
             return
-        swieze = ladunek(token, ws, trwa=next((str(op.get("plan_id") or "") for op in ops or [] if isinstance(op, dict)), "")) or {}
+        # plan, który telefon ma na ekranie: po „Zakończ” przeskakiwał na stary, gdy w kolejce były jeszcze jego wpisy (2026-12-29)
+        swieze = ladunek(token, ws, trwa=(q.get("trwa") or "").strip() or next((str(op.get("plan_id") or "") for op in ops or [] if isinstance(op, dict)), "")) or {}
     except (RuntimeError, OSError) as e:
         odpowiedz(h, 503, {"blad": "Nie mogę teraz zapisać.", "szczegoly": str(e)[:200],
                            "ack": [], "odrzucone": []})

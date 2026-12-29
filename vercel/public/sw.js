@@ -12,14 +12,23 @@ self.addEventListener("install", (e) => {
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((ks) => Promise.all(ks.filter((k) => k !== PAMIEC).map((k) => caches.delete(k))))
+    .then((ks) => Promise.all(ks.filter((k) => k.startsWith("aph-zaw-") && k !== PAMIEC).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
-function zCzasem(req, ms) {
+function zCzasem(p, ms) {
   return new Promise((ok, zle) => {
     const t = setTimeout(() => zle(new Error("czas")), ms);
-    fetch(req).then((r) => { clearTimeout(t); ok(r); }, (err) => { clearTimeout(t); zle(err); });
+    p.then((r) => { clearTimeout(t); ok(r); }, (err) => { clearTimeout(t); zle(err); });
   });
+}
+// Z sieci tylko nasza strona i tylko cała: błąd serwera, obca strona albo urwana w połowie otwierały się zamiast dobrej
+// kopii z telefonu i nie dało się trenować (symulacja 2026-12-29)
+async function zSieci(req, klucz) {
+  const r = await fetch(req), kopia = r.clone();
+  const t = klucz.endsWith(".png") ? "" : await r.clone().text();
+  if (!r.ok || !klucz.endsWith(".png") && !(/<\/html>\s*$/.test(t) && t.includes("streamlit:setComponentValue"))) throw new Error("nie ta strona");
+  caches.open(PAMIEC).then((c) => c.put(klucz, kopia)).catch(() => {});
+  return r;
 }
 self.addEventListener("fetch", (e) => {
   const req = e.request;
@@ -28,10 +37,10 @@ self.addEventListener("fetch", (e) => {
   if (u.origin === self.location.origin) {
     const klucz = u.pathname === "/index.html" ? "/" : u.pathname;
     if (!SKORUPA[klucz]) return;                       // /api/ i reszta: prosto do sieci
-    e.respondWith(zCzasem(req, 6000).then((r) => {
-      if (r && r.ok) { const kopia = r.clone(); caches.open(PAMIEC).then((c) => c.put(klucz, kopia)); }
-      return r;
-    }).catch(() => caches.open(PAMIEC).then((c) => c.match(klucz)).then((r) => r || Response.error())));
+    const siec = zSieci(req, klucz);
+    e.waitUntil(siec.catch(() => {}));                 // wolna sieć: teraz kopia z telefonu, a świeża dochodzi na następny raz
+    e.respondWith(zCzasem(siec, 6000).catch(() => caches.open(PAMIEC).then((c) => c.match(klucz)).then((r) => r || siec))
+      .catch(() => Response.error()));
     return;
   }
   // czcionka: z pamięci, w tle odświeżana

@@ -14,6 +14,7 @@ try{ if(getComputedStyle(parent.document.querySelector(".stApp")).colorScheme===
    Tokeny i geometria = zatwierdzony design. NIE edytować bez zgody.
    ========================================================================== */
 :root{
+  --zrob:color-mix(in srgb,var(--ser-ok) 60%,var(--card));
   --ink:#1c1b18; --dim:#6f6b61; --mute:#8a867c; --mute2:#a09c92; --faint:#b8b4aa;
   --page:#fbfbf9; --card:#fff; --tint:#f8f7f4; --hover:#fbfaf7; --fill:#f2f1ec;
   --line:#d8d5cc; --line2:#e6e3db; --hair:#eeece6; --hair2:#f2f1ec;
@@ -68,7 +69,7 @@ html[data-tryb=ciemny]{
   --cien-h:rgba(0,0,0,.4); --cien-m:rgba(0,0,0,.55); --cien-o:rgba(0,0,0,.85);
   --scrim:rgba(0,0,0,.55); --scrim2:rgba(0,0,0,.5);
   --czerw:#f07167; --czerw-h:rgba(240,113,103,.22); --pom:#f09a40; --pom-h:rgba(240,154,64,.22);
-  --trwa-fg:#74d6a4; --trwa:#1b3d2e; --trwa-l:#2e5f48; --ok-fg:#74d6a4; --ok-bg:#1b3d2e;
+  --zrob:color-mix(in srgb,#1b3d2e 62%,#202329); --trwa-fg:#74d6a4; --trwa:#1b3d2e; --trwa-l:#2e5f48; --ok-fg:#74d6a4; --ok-bg:#1b3d2e;
   --akt-fg:#74d6a4; --akt:#1b3d2e; --wyb:#1d3028; --baza-fg:#74d6a4; --baza:#1b3d2e;
   --ser-ok-fg:#74d6a4; --ser-ok:#1b3d2e; --ser-no-fg:#f7a093; --ser-no:#472521;
   --rpe:#f5a959; --rpe-bg:#4a3419; --nota-fg:#d6e7ff; --nota:#1d2b42; --nota-l:#62a5f6;
@@ -215,7 +216,6 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   border-bottom:1px solid var(--hair2);background:transparent;padding:11px 14px;cursor:pointer}
 .nrow:last-child{border-bottom:0}
 .nrow:hover{background:var(--hover)}
-.nrow .d{font-size:12px;font-weight:600;color:var(--mute);width:46px;flex-shrink:0;font-variant-numeric:tabular-nums}
 .nrow .t{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 14px;flex:1;min-width:0;
   font-size:13.5px;color:var(--dim);overflow-wrap:anywhere}
 .nrow .t b{font-weight:600;color:var(--ink)}
@@ -317,6 +317,19 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .coachbtn i{width:26px;height:26px;border-radius:999px;background:var(--glowny);color:var(--glowny-fg);font-size:12px;
   font-weight:700;font-style:normal;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .coachbtn s{color:var(--mute2);text-decoration:none;font-size:11px}
+/* dzwonek obok trenera i rozwijana lista (Filip 2026-12-28: „ikonka powiadomień po lewo od Coach Filip”, „już nie kafelkowo, tylko przejrzysta lista”) */
+.topbar{--nowe:#f3b244}
+.dzw{position:relative;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;margin-right:8px;padding:0;
+  border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);cursor:pointer}
+.dzw:hover,.dzw[aria-expanded="true"]{background:var(--fill)} .dzw svg{width:18px;height:18px}
+.dzw em{position:absolute;top:-5px;right:-5px;min-width:19px;padding:0 5px;border-radius:20px;background:var(--nowe);color:#1d1a12;
+  font-style:normal;font-size:11.5px;font-weight:800;line-height:19px;text-align:center}
+.powmenu{position:absolute;right:40px;top:58px;z-index:30;width:360px;max-height:min(70vh,540px);overflow-y:auto;overscroll-behavior:contain;
+  background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:0 8px 28px var(--cien-m)}
+.powmenu .nrow .t{flex-wrap:nowrap} .powmenu .nrow b,.powmenu .co{display:block} .powmenu .co{margin-top:2px;font-size:12.5px;color:var(--mute)}
+.powmenu .nrow>i{width:8px;height:8px;flex:none;border-radius:50%} .powmenu .nowe>i{background:var(--nowe)}
+.powmenu .nowe{background:color-mix(in srgb,var(--nowe) 11%,var(--card))} .powmenu .nowe:hover{background:color-mix(in srgb,var(--nowe) 18%,var(--card))}
+.powmenu .wiecej{width:100%;padding:11px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:600;cursor:pointer} .powmenu .wiecej:hover{background:var(--hover)}
 .undobar{display:flex;align-items:center;gap:12px;margin:14px 40px 0;padding:10px 14px;
   background:var(--pasek);box-shadow:var(--pasek-l);color:#fff;border-radius:8px;font-size:13px;max-width:640px}
 .undobar b{font-weight:700}
@@ -519,6 +532,7 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   letter-spacing:.05em;color:var(--mute4);background:var(--fill2);padding:2px 6px;border-radius:5px}
 .rozwin{margin-top:7px;align-self:flex-start}
 .pusto.mini{padding:12px;font-size:12.5px}
+.pusto.zprz{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px 12px 16px}
 .btn.danger{background:#b8442f;border:1px solid #b8442f;color:#fff;font-weight:650}
 .btn.danger:hover{background:#a13c2a}
 
@@ -551,6 +565,7 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   .topbar{padding:12px 14px 0}
   .undobar{margin:12px 14px 0}
   .coachmenu{right:14px}
+  .powmenu{right:14px;width:min(360px,calc(100vw - 28px))}
   h1{font-size:24px}
   .cols{grid-template-columns:minmax(0,1fr)}
   .grid2{grid-template-columns:minmax(0,1fr)}
@@ -649,7 +664,8 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .hej .dzien::first-letter{text-transform:uppercase}
 .hej-akcje{display:flex;gap:8px;flex-wrap:wrap}
 .start-cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
-.start-cols>div{min-width:0}
+.start-cols>div{min-width:0} .start-cols.jedna{grid-template-columns:minmax(0,1fr)}
+.blokt{cursor:default} .blokt .lic{display:none}
 .grupa{margin:0 0 18px}
 .grupa h3{margin:0 0 7px 2px;font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--mute);
   display:flex;align-items:center;gap:7px}
@@ -825,7 +841,7 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .segrows .seg:hover{border-color:var(--line7);color:var(--ink)}
 .segrows .seg.on{background:var(--glowny);border-color:var(--glowny-l);color:var(--glowny-fg)}
 
-/* ---- plan zawodnika: siatka Week × Day, pod nią tydzień, trening albo „Week to week” (Filip 2026-12-27) ---- */
+/* ---- plan zawodnika: siatka Week × Day, pod nią tydzień albo trening; „Cały plan” zamiast siatki (Filip 2026-12-27 i 28) ---- */
 .page.cv{padding-top:20px}
 .cvg{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;margin:0 0 12px}
 .cvg .wroc{margin:0}
@@ -833,11 +849,11 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .cv .sub{font-size:13.5px} .cv .sub>*{white-space:nowrap}
 .cv .sub button{border:0;background:none;padding:0;font:inherit;font-weight:650;color:var(--ink);cursor:pointer}
 .cv .sub button:hover{text-decoration:underline;text-underline-offset:3px}
-.wxd{display:grid;grid-template-columns:212px repeat(var(--n),minmax(0,1fr));max-width:calc(212px + var(--n)*240px);margin:18px 0 0;
+.wxd{display:grid;grid-template-columns:204px repeat(var(--n),minmax(0,1fr));max-width:calc(204px + var(--n)*240px);margin:18px 0 0;
   background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:var(--cien);overflow:hidden}
 .wxd>*{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;min-width:0;min-height:48px;padding:6px 14px;border:0;
   border-top:1px solid var(--hair3);border-left:1px solid var(--hair3);background:none;color:var(--faint);font:inherit;text-align:left}
-.wxd>.srog,.wxd>.snag{border-top:0} .wxd>.srog,.wxd>.sday{border-left:0}
+.wxd>.srog{padding:0 10px} .wxd>.srog,.wxd>.snag{border-top:0} .wxd>.srog,.wxd>.sday{border-left:0}
 .wxd>button{cursor:pointer} .wxd>button:hover{background:var(--hov)}
 .wxd b{font-size:14px;font-weight:750;line-height:1.3;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .wxd span{font-size:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
@@ -872,61 +888,73 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 .uwz{white-space:nowrap} .uwz u{text-decoration:none;font-weight:600;color:var(--mute)} [data-act="uw_cw"]:hover .uwz u,[aria-expanded="true"]>* .uwz u{color:var(--ink)}
 .uwt{grid-column:2 / -1;margin:1px 0 5px;font-size:13px;font-weight:500;line-height:18px;color:var(--ink2);overflow-wrap:anywhere;white-space:pre-line}
 .nzu{min-width:0}
-.wtresc .odh .dw>span:first-child::after{content:" ✓";font-weight:800;color:var(--ser-ok-fg)}
-.wtresc .srs{margin:1px 0 4px;grid-template-columns:auto auto 1fr;gap:0 8px}
+.odh .dw>span:first-child::after{content:" ✓";font-weight:800;color:var(--ser-ok-fg)}
+.wtresc .pz{display:contents} .wtresc .kt{grid-column:2 / -1;justify-self:start;margin:2px 0 5px}
 .bf{display:inline-block;width:6px;height:6px;margin-left:7px;border-radius:50%;background:var(--red-fg);vertical-align:2px}
 /* plan i wykonanie tym samym zapisem, wiersz pod wierszem: „2 × 6 RPE 8” i „2 × 6 · 95 kg · RPE 8” (Filip 2026-12-27) */
 .dw{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;color:var(--ink2)}
 .dw i{font-style:normal;margin-left:5px;color:var(--mute);white-space:nowrap} .dw .t{color:var(--mute)}
-.srs{display:grid;grid-template-columns:minmax(54px,auto) minmax(62px,auto) 1fr;gap:0 14px;justify-items:start;font-weight:650;color:var(--ser-ok-fg);font-variant-numeric:tabular-nums}
-.srs>span:nth-child(3n){font-weight:600} .srs .ponad{color:var(--uwaga)}
+.srs{display:grid;grid-template-columns:auto auto 1fr;gap:0 8px;justify-items:start;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.ks{display:contents} .srs .kg{font-weight:800} .srs .rp{font-weight:600;color:var(--mute)} .srs .kg,.srs .rp{white-space:nowrap} .srs .ponad{color:var(--uwaga)}
+/* kafelek = zrobione; plan stoi nad nim bez tła */
+.kt{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 8px;min-width:0;max-width:100%;padding:4px 8px 5px;border-radius:8px;background:var(--zrob)}
 .srs .nie,.srs .brak{grid-column:1 / -1} .srs .nie{color:var(--alarm)} .srs .brak{color:var(--mute);font-weight:500}
 .nt{display:flex;align-items:flex-start;gap:7px;min-width:0;margin-top:3px;color:var(--ink);--tlo-zn:var(--card)}
 .nt svg{flex:none;width:15px;height:15px;margin-top:2px;color:var(--uwaga)} .nt span{min-width:0;overflow-wrap:anywhere;white-space:pre-line}
 /* jeden trening: plan i wykonanie w kolumnach */
-.cvh{display:flex;align-items:center;flex-wrap:wrap;gap:8px 22px;margin:18px 0 10px}
+.cvh{display:flex;align-items:center;flex-wrap:wrap;gap:10px 18px;margin:18px 0 12px}
 .cvh h2{margin:0;font-size:19px;font-weight:800;letter-spacing:-.01em;overflow-wrap:anywhere}
-.cvh h2 span{margin-left:7px;font-size:15px;font-weight:650;letter-spacing:0;color:var(--mute)}
+.cvh h2 span{display:block;margin-top:3px;font-size:14.5px;font-weight:650;letter-spacing:0;color:var(--mute)}
 .cvh .prawo{display:flex;gap:8px;margin-left:auto}
-.cvs{display:flex;flex-wrap:wrap;gap:4px 20px}
-.cvs>span{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}
-.cvs s{text-decoration:none;font-size:12.5px;font-weight:600;color:var(--mute)}
-.cvs b{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums}
-.cvs small{font-size:12.5px;font-weight:700;color:var(--mute)}
-.cvs .nie b{color:var(--alarm)} .cvs .tok b{color:var(--warn-fg)}
-.cv>.nt{margin:0 0 14px;font-size:14.5px;--tlo-zn:var(--bg)}
+.cvs{display:flex;flex-wrap:wrap;gap:8px}
+.cvs>span{display:flex;flex-direction:column;gap:3px;min-width:84px;padding:9px 13px 8px;white-space:nowrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:var(--cien)}
+.cvs s{text-decoration:none;font-size:11.5px;font-weight:650;line-height:14px;color:var(--mute)}
+.cvs b{font-size:21px;font-weight:800;line-height:25px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.cvs small{font-size:13px;font-weight:700;letter-spacing:0;color:var(--mute)}
+.cvs .nie{background:var(--ser-no);border-color:var(--red-line)} .cvs .nie :is(s,b){color:var(--ser-no-fg)} .cvs .tok b{color:var(--warn-fg)}
+.cvh>.nt{flex:1 1 240px;margin:0;font-size:14.5px;line-height:20px;--tlo-zn:var(--page)}
 .cvk{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:var(--cien)}
-.cvr{display:grid;grid-template-columns:26px minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.05fr);gap:0 18px;align-items:start;padding:11px 18px;border-top:1px solid var(--hair3);
+.cvr{display:grid;grid-template-columns:26px minmax(0,1.15fr) minmax(0,.95fr) minmax(0,1.6fr) minmax(0,1fr);gap:0 18px;align-items:first baseline;padding:11px 18px;border-top:1px solid var(--hair3);
   font-size:14px;line-height:21px}
 .cvk.bezpop .cvr{grid-template-columns:26px minmax(0,1.25fr) minmax(0,1fr) minmax(0,2fr)}
 .cvk.bezz .cvr{grid-template-columns:26px minmax(0,1.4fr) minmax(0,1.2fr) minmax(0,1fr)} .cvk.bezz.bezpop .cvr{grid-template-columns:26px minmax(0,1.1fr) minmax(0,1fr)}
-.cvr.razem{border-top:0;padding-top:0}         /* superseria (1a, 1b) razem, kreska dopiero przed następnym numerem */
+.cvk .wsekh{background:var(--fill2)} .cvk .wsek{border-color:var(--line)}
+.cvk .wsek:last-child>.wsekh:last-child{border-bottom-left-radius:calc(var(--r-m) - 1px);border-bottom-right-radius:calc(var(--r-m) - 1px)}      /* zwinięta ostatnia sekcja nie wystaje z rogów karty */
+.sup{position:relative;border-top:1px solid var(--hair3);padding:5px 0} .wsekh+.sup{border-top:0} .sup>.cvr{border-top:0;padding-top:6px;padding-bottom:6px}
+.sup::before{content:"";position:absolute;left:8px;top:11px;bottom:11px;width:2px;border-radius:2px;background:var(--acc)}      /* kreska spina superserię, jak na telefonie */
 .cvr.gl{position:sticky;top:0;z-index:3;border-top:0;border-bottom:1px solid var(--line);border-radius:var(--r-m) var(--r-m) 0 0;background:var(--card);padding:8px 18px;
   font-size:12px;font-weight:700;color:var(--mute)}
 .nr{font-size:13px;font-weight:800;color:var(--acc)}
 .nzu>b{font-size:14.5px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
 .cvr>.uwpl{font-size:13px;color:var(--dim);overflow-wrap:anywhere;white-space:pre-line}
-.cvz{min-width:0}
-@media (min-width:1251px){ .cvz .srs{grid-template-columns:minmax(80px,auto) minmax(62px,auto) 1fr} }      /* „2 × 30 sec” i „2 × 6” z ciężarem w jednej kolumnie */
-.cvpop{min-width:0;font-size:13px} .cvpop .srs{color:var(--mute);font-weight:500;gap:0 10px} .cvpop .srs>span{font-weight:500}
+.cvz{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-width:0} .cvz .nt{flex:1 1 180px;margin:0}
+.kfs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0} .kfs .brak{font-size:13px;color:var(--mute)}
+.kf{display:grid;grid-template-columns:max-content 1fr;gap:0 8px;min-width:84px;padding:5px 11px 6px;border-radius:9px;background:var(--zrob);
+  font-size:12.5px;font-weight:600;line-height:17px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+.kf b{order:-1;grid-column:1 / -1;font-size:15.5px;font-weight:750;line-height:20px;color:var(--ink)}
+.kf.bk{align-items:baseline} .kf.bk>span:first-child{font-size:14.5px;font-weight:700;line-height:20px;color:var(--ink)} .kf .ponad{color:var(--uwaga)}
+.kf.nie{display:block;font-size:13.5px;font-weight:700;line-height:20px;background:var(--ser-no);color:var(--ser-no-fg)}
+.cvpop{min-width:0;font-size:13px} .cvpop .srs{color:var(--mute);gap:0 10px} .cvpop .srs span{font-weight:500}
 .cvpop s{text-decoration:none;font-size:12px;font-weight:600;color:var(--mute)}
 .cvpop em,.cvw .kom>em{font-style:normal;font-weight:700;color:var(--ink2);white-space:nowrap}
 .cvpop em{margin-left:8px}
 /* jeden dzień tydzień po tygodniu */
 .cvw{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);box-shadow:var(--cien)}
-.cvw .rz{display:grid;grid-template-columns:212px repeat(var(--n),minmax(0,1fr))}
+.cvw .rz{display:grid;grid-template-columns:204px repeat(var(--n),minmax(0,1fr))}
 .cvw .rz+.rz{border-top:1px solid var(--hair3)}
 .cvw .naz{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:10px 12px 11px 16px;line-height:19px} .cvw .naz>.nr{flex:none;width:22px}
-.cvw .kom{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:10px 9px 11px 12px;border-left:1px solid var(--hair3);overflow-wrap:anywhere;font-size:13px;line-height:18px}
+.cvw .kom{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:10px 8px 11px 12px;border-left:1px solid var(--hair3);overflow-wrap:anywhere;font-size:13px;line-height:18px}
 .cvw .kom.brak{color:var(--faint)}
-.cvw .kom .dw{color:var(--mute)}
-.cvw .kom .srs{grid-template-columns:auto auto 1fr;gap:0 8px}
+.cvw .kom{container-type:inline-size} .cvw .kom .dw{color:var(--ink2)} .cvw .kt{align-self:stretch;margin-top:2px} .cvw .kt em{margin-left:auto;font-style:normal;font-size:12.5px;font-weight:700;color:var(--ink2);white-space:nowrap}
+@container (max-width:185px){ .srs{display:block} .ks{display:flex;flex-wrap:wrap;gap:0 7px} .srs :is(.kg,.rp):empty{display:none} .srs>span{display:block} }      /* wąska kolumna: w drugim wierszu staje całe RPE, a nie pół dawki */
+.cvw .sup{padding:0;border-top:1px solid var(--line)} .cvw .sek+.sup{border-top:0} .cvw .sup::before{left:7px;top:10px;bottom:10px}
 .cvw .gl{position:sticky;top:0;z-index:3;background:var(--card);border-radius:var(--r-m) var(--r-m) 0 0;box-shadow:0 1px 0 var(--line)}
-.cvw .gl .naz{align-items:center;gap:6px}
+.cvw .gl .naz{align-items:center;padding-left:10px}
+.segs.pw{flex-wrap:nowrap} .segs.pw .seg{padding:5px 10px} .cvh .segs.dni{max-width:100%} .segs.dni .seg{padding:7px 16px;font-size:14px;font-weight:700;overflow-wrap:anywhere}
 .cvw .gl .kom{gap:1px;border-top:0;border-right:0;border-bottom:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .cvw .gl .kom:hover b{text-decoration:underline;text-underline-offset:3px}
 .cvw .gl b{font-size:14.5px;font-weight:750} .cvw .gl span{font-size:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
-.cvw .sek{background:var(--fill2)}
+.cvw .sek{background:var(--fill2)} .cvw .wsek{border-color:var(--line)}
 .cvw .sek .naz{padding:0} .cvw .sek .wsekh{padding:9px 12px 9px 16px} .cvw .sek .wsekh s{margin-left:auto}
 .cvw .sek .kom{flex-direction:row;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--mute);padding-top:6px;padding-bottom:6px}
 .cvw .btn:disabled{opacity:.35;cursor:default}
@@ -934,7 +962,7 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
 
 @media (max-width:1250px){.wxd>*{padding:6px 10px} .wxd .wpisy{gap:1px 7px} .wxd .zn{font-size:12px;gap:3px}}
 @media (max-width:1000px){
-  .cvr.gl{display:none}
+  .cvr.gl{display:none} .cvr.gl+.wsek{border-top:0} .cvr.gl+.wsek>.wsekh{border-top-left-radius:calc(var(--r-m) - 1px);border-top-right-radius:calc(var(--r-m) - 1px)}
   .cvr,.cvk.bezpop .cvr,.cvk.bezz .cvr,.cvk.bezz.bezpop .cvr{grid-template-columns:26px minmax(0,1fr) minmax(0,1.2fr)}
   .cvr>.dw{grid-area:2 / 2} .cvr>.cvz,.cvr>.uwpl{grid-area:1 / 3 / 3} .cvpop{grid-column:3;margin-top:6px} .cvpop:empty{display:none}
   .cvk.bezz .cvr>.nzu,.cvk.bezz .cvr>.dw{grid-column:2 / 4}
@@ -954,9 +982,9 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   .page.cv{padding-top:54px}
   .wxd{grid-template-columns:repeat(var(--n),minmax(0,1fr));max-width:none}
   .wxd>*{padding:6px 5px 6px 6px} .wxd b{font-size:12.5px} .wxd span{font-size:11px} .wxd .zn{font-size:11.5px} .wxd em{font-size:10px}
-  .wxd>.srog{display:none} .wxd>.sday{grid-column:1 / -1;min-height:0;padding:9px 10px 7px;flex-direction:row;align-items:baseline;justify-content:flex-start;gap:8px}
+  .wxd>.srog{grid-column:1 / -1;min-height:0;padding:8px 10px 0} .wxd>.srog:empty{display:none} .wxd>.sday{grid-column:1 / -1;min-height:0;padding:9px 10px 7px;flex-direction:row;align-items:baseline;justify-content:flex-start;gap:8px}
   .wxd>.sday+*,.wxd>.srog+.snag{border-left:0}
-  .cvh .prawo{margin-left:0;flex-basis:100%}
+  .cvh .prawo{margin-left:0;flex-basis:100%} .cvh h2{flex-basis:100%} .cvs{gap:6px} .cvs>span{min-width:0;padding:8px 10px 7px} .cvs b{font-size:19px}
   .cvr,.cvk.bezpop .cvr,.cvk.bezz .cvr,.cvk.bezz.bezpop .cvr{grid-template-columns:26px minmax(0,1fr);padding:11px 13px 12px}
   .cvr>.nzu,.cvr>.dw,.cvr>.cvz,.cvr>.uwpl,.cvpop,.cvk.bezz .cvr>.nzu,.cvk.bezz .cvr>.dw{grid-area:auto / 2} .cvr>.cvz{margin-top:3px}
   .cvw .rz{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
@@ -968,7 +996,11 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
   .kalst .brak{order:3;flex-basis:100%}
   .zad{flex-wrap:wrap;gap:8px 12px}
   .zad .co{flex:1 1 60%}
-  .start-cols{gap:22px;margin-top:22px}
+  .start-cols{gap:10px;margin-top:22px}
+  .blokt{margin:0;padding:0 14px;min-height:52px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);cursor:pointer}
+  .blokt h2{margin-right:auto} .blokt .lic{display:inline-flex} .blokt::after{content:"▸";color:var(--dim);font-size:12px}
+  .otw>.blokt{margin-bottom:12px} .otw>.blokt::after{content:"▾"}
+  .zwt:not(.otw)>:not(.blokt),.zwt:not(.otw)>.blokt .btn{display:none}
   .zad .iconbtn,.kst .iconbtn{min-width:36px;min-height:36px}
   .segrows .seg{padding:9px 12px}
 }
@@ -982,8 +1014,22 @@ h1{font-size:30px;font-weight:800;letter-spacing:-.015em;margin:0}
    Protokół Streamlit — plain JS, bez Node i bez builda.
    ========================================================================== */
 const IID = Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-4); let SEQ = 0;
-const SEND  = v => parent.postMessage({isStreamlitMessage:true,type:"streamlit:setComponentValue",
-  value:Object.assign({},v,{seq:IID+"-"+(++SEQ)}),dataType:"json"},"*");
+// Kliknięcia idą po kolei: następne dopiero, gdy Python wykona poprzednie i odda jego numer. Streamlit trzyma tylko
+// ostatnią wiadomość i przerywa nią przebieg — klik do pół sekundy po „Zapisz” kasował zapis po cichu (2026-12-29).
+let KOLEJKA = [], W_TOKU = null, ZEGAR = 0, PO_KOLEI = false;
+const zajety = () => {
+  if(!W_TOKU || !PO_KOLEI || Date.now()-W_TOKU.od > 15000) return false;
+  try{ return ((parent.document.querySelector(".aph-ack") || {}).textContent || "") !== W_TOKU.seq; }catch(_){ return false; }
+};
+const SEND  = v => { KOLEJKA.push(Object.assign({},v,{seq:IID+"-"+(++SEQ)})); nadaj(); };
+function nadaj(){
+  clearTimeout(ZEGAR);
+  if(KOLEJKA.length && !zajety()){
+    const e = KOLEJKA.shift(); W_TOKU = {seq:e.seq, od:Date.now()};
+    parent.postMessage({isStreamlitMessage:true,type:"streamlit:setComponentValue",value:e,dataType:"json"},"*");
+  }
+  if(KOLEJKA.length) ZEGAR = setTimeout(nadaj, 40);
+}
 const READY = () => parent.postMessage({isStreamlitMessage:true,type:"streamlit:componentReady",apiVersion:1},"*");
 const SETH  = h => parent.postMessage({isStreamlitMessage:true,type:"streamlit:setFrameHeight",height:h},"*");
 
@@ -1040,7 +1086,8 @@ function waski(){ try{ return window.parent.innerWidth <= 700; }catch(_){ return
 let S = {screen:"start", planTab:"plany", askBase:false, exTab:"all", cat:"Wszystkie", grp:"Wszystkie",
          wOtw:{},   // Wykonanie: zwinięte / rozwinięte treningi i sekcje
          uwOtw:{},  // ćwiczenia z pokazaną uwagą z planu
-         planQuery:"", exQuery:"", share:false, modal:false, menu:false, coachMenu:false,
+         startOtw:{},   // Start na telefonie: rozwinięte paski
+         planQuery:"", exQuery:"", share:false, modal:false, menu:false, coachMenu:false, powMenu:false,
          navCollapsed:waski(),   // start rozwinięty (na telefonie zwinięty) — bez pamiętania stanu
          toolsOtw:false,         // lista TOOLS w menu: start zwinięta
          // widok listy podopiecznych — wybór przeżywa zamknięcie karty
@@ -1117,17 +1164,45 @@ function sidebar(){
 }
 
 /* ------------------------------------------------- przełącznik panelu */
+// nowe powiadomienie = jeszcze nieotwarte i nie starsze niż tydzień; otwarte pamięta przeglądarka (Filip 2026-12-28: „niech nowe się podświetlają”)
+// pierwsze podejście ma „raz” 0, a po „Powtórz Week” 1: to dalej ten sam trening
+const kluczPow = n => [n.plan_id, n.sid, n.wk, Math.max(1, n.raz || 0), n.powtarza ? "p" : ""].join("|");
+function widzianePow(k){
+  let l = []; try{ l = JSON.parse(localStorage.getItem("aph:pow_widziane")) || []; }catch(_){}
+  if(k && !l.includes(k)) try{ localStorage.setItem("aph:pow_widziane", JSON.stringify([k, ...l].slice(0, 300))); }catch(_){}
+  return l; }
+// wiek liczy się od dnia, w którym trening doszedł: dosłany po powrocie zasięgu nie świecił wcale (2026-12-29)
+const swiezePow = n => { const [d, m] = String(n.doszlo || n.date || "").split(".").map(Number), t = new Date(), x = new Date(t.getFullYear(), m - 1, d);
+  if(x - t > 864e5) x.setFullYear(x.getFullYear() - 1); return t - x < 8 * 864e5; };
+// trening otwarty z profilu albo z siatki planu to ten sam, co pod dzwonkiem: przestaje być nowy (2026-12-29)
+const obejrzany = (plan_id, sid, wk, raz) => { const k = kluczPow({plan_id, sid, wk, raz:+raz || 0});
+  if((D.powiadomienia || []).some(n => kluczPow(n) === k)) widzianePow(k); };
+// w wierszu: imię i nazwisko, dzień i tydzień, ✕ z liczbą niewykonanych, dymek z liczbą uwag; trzy ostatnie, reszta po „Więcej”
+function dzwonek(){
+  const pow = D.powiadomienia;
+  if(!pow) return "";
+  const widz = widzianePow(), nowa = n => !widz.includes(kluczPow(n)) && swiezePow(n), nowych = pow.filter(nowa).length;
+  const wiersz = n => `<button class="nrow${nowa(n) ? " nowe" : ""}" data-act="open_wykonanie" data-pow="${esc(kluczPow(n))}" ${danePow(n)}><i></i>
+      <span class="t"><span><b>${esc(n.athlete)}</b><span class="co">${n.powtarza
+        ? `powtarza Week ${esc(n.week)}${n.raz > 2 ? powt(n.raz) : ""}${n.powod ? ` · ${esc(n.powod)}` : ""}` : `${esc(trNazwa(n.trening))} · Week ${esc(n.week)}${powt(n.raz)}`} · ${esc(n.date)}</span></span>${
+        n.nie || n.uwagi ? `<span class="znaki">${znNie(n.nie)}${znUwg(n.uwagi)}</span>` : ""}</span></button>`;
+  const lpow = [...pow].sort((a, b) => nowa(b) - nowa(a));      // nowe na górze, choćby inna osoba zrobiła tego dnia dalszy tydzień
+  const lista = S.powMenu ? `<div class="powmenu">${pow.length ? (S.powWsz ? lpow : lpow.slice(0, 3)).map(wiersz).join("") : `<div class="empty">Nic nowego.</div>`}${
+      pow.length > 3 && !S.powWsz ? `<button class="wiecej" data-act="pow_toggle">Więcej · ${pow.length - 3}</button>` : ""}</div>` : "";
+  return `<button class="dzw" data-act="pow_menu" title="Powiadomienia" aria-label="Powiadomienia${nowych ? ", nowe: " + nowych : ""}" aria-expanded="${!!S.powMenu}">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.6a4.3 4.3 0 0 0-4.3 4.3c0 3.7-1.5 4.9-1.5 4.9h11.6s-1.5-1.2-1.5-4.9A4.3 4.3 0 0 0 8 1.6zM6.7 13.4a1.5 1.5 0 0 0 2.6 0"/></svg>${nowych ? `<em>${nowych}</em>` : ""}</button>${lista}`;
+}
 function coachbar(){
   // konta (admin): ten sam przełącznik, ale po kontach, nie panelach
   const konta = D.konta || [];
   const list = konta.length ? konta : (D.coaches || []);
-  if(!list.length) return "";
+  if(!list.length) return dzwonek() && `<div class="topbar">${dzwonek()}</div>`;
   const aktywny = konta.length ? D.konto : D.coach;
   const cur = list.find(c=>c.id===aktywny) || list[0];
   const menu = S.coachMenu ? `<div class="coachmenu">` + list.map(c=>
       `<button class="${c.id===cur.id?"on":""}" data-act="switch_coach" data-id="${esc(c.id)}">
          <i>${esc(c.initials)}</i>${esc(c.name)}</button>`).join("") + `</div>` : "";
-  return `<div class="topbar">
+  return `<div class="topbar">${dzwonek()}
     <button class="coachbtn" data-act="coachmenu" title="Zmień panel trenera">
       <i>${esc(cur.initials)}</i>${esc(cur.name)} <s>▾</s></button>${menu}</div>`;
 }
@@ -1197,17 +1272,11 @@ function screenStart(){
         ? (-z.dni) + " " + odm(-z.dni, "dzień", "dni", "dni") + " temu"
         : z.dni === 0 ? "dziś" : "za " + z.dni + " " + odm(z.dni, "dzień", "dni", "dni")}</span></button>`).join("");
 
-  // Powiadomienia: jedno zdanie, kto i który trening, czerwony ✕ z liczbą niewykonanych ćwiczeń i pomarańczowy
-  // dymek z liczbą uwag (Filip 2026-12-27); stuknięcie otwiera ten trening. „Wykonał / wykonała” tylko z płci w profilu
-  const pow = D.powiadomienia || [];
-  const zrobil = n => { const co = `${esc(trNazwa(n.trening))}, Week ${esc(n.week)}`;
-    return ({male: ` wykonał ${co}`, female: ` wykonała ${co}`}[n.sex] || ` · ${co} wykonany`) + powt(n.raz); };
-  const powiad = pow.length
-    ? (S.powWsz ? pow : pow.slice(0, 8)).map(n=>`<button class="nrow" data-act="open_wykonanie" ${danePow(n)}>
-        <span class="d">${esc(n.date)}</span><span class="t"><span><b>${esc(n.athlete)}</b>${n.powtarza
-          ? ` powtarza Week ${esc(n.week)}${n.raz > 2 ? powt(n.raz) : ""}${n.powod ? ` · ${esc(n.powod)}` : ""}` : zrobil(n)}</span>${
-          n.nie || n.uwagi ? `<span class="znaki">${znNie(n.nie)}${znUwg(n.uwagi)}</span>` : ""}</span></button>`).join("")
-    : `<div class="empty">Nic nowego.</div>`;
+  // telefon: „Do zrobienia” i „Kończą się plany” to dwa krótkie paski, treść po stuknięciu (Filip 2026-12-28); laptop bez zmian
+  const pasek = (k, tytul, licz, obok, tresc) => `<div class="zwt${S.startOtw[k] ? " otw" : ""}">
+        <div class="blokh blokt" data-act="start_zwin" data-k="${k}"><h2>${tytul}</h2>${licz}${obok}</div>
+        ${tresc}</div>`;
+  const lic = (n, teraz) => n ? `<span class="pill lic${teraz ? " uwaga" : ""}">${teraz ? "teraz " + teraz : n}</span>` : "";
 
   const dzien = new Date().toLocaleDateString("pl-PL", {weekday:"long", day:"numeric", month:"long"});
   return `<div class="page">
@@ -1218,21 +1287,12 @@ function screenStart(){
         <button class="btn sm ghost" data-act="tryb_trenera">Prowadź trening</button>
       </div>
     </div>
-    <div class="start-cols">
-      <div>
-        <div class="blokh"><h2>Do zrobienia</h2>
-          <button class="btn xs ghost" data-act="q_toggle">${S.qAdd ? "Zwiń" : "＋ Dodaj"}</button></div>
-        ${dodaj}
-        ${zadania.length ? grupa("Teraz", teraz) + grupa("Najbliższe 7 dni", tydzien) + dalsze
-          : `<div class="card"><div class="empty">Nic nie czeka.</div></div>`}
-      </div>
-      <div>
-        ${konce ? `<div class="blokh"><h2>Kończą się plany</h2></div>
-        <div class="card" style="margin-bottom:22px">${konce}</div>` : ""}
-        <div class="blokh"><h2>Powiadomienia</h2></div>
-        <div class="card">${powiad}</div>
-        ${pow.length > 8 ? `<button class="dalsze" data-act="pow_toggle">${S.powWsz ? "Zwiń wcześniejsze" : "Wcześniejsze · " + (pow.length - 8)}</button>` : ""}
-      </div>
+    <div class="start-cols${konce ? "" : " jedna"}">
+      ${pasek("zad", "Do zrobienia", lic(zadania.length, teraz.length),
+        `<button class="btn xs ghost" data-act="q_toggle">${S.qAdd ? "Zwiń" : "＋ Dodaj"}</button>`,
+        dodaj + (zadania.length ? grupa("Teraz", teraz) + grupa("Najbliższe 7 dni", tydzien) + dalsze
+          : `<div class="card"><div class="empty">Nic nie czeka.</div></div>`))}
+      ${konce ? pasek("konce", "Kończą się plany", lic(konczy.length), "", `<div class="card">${konce}</div>`) : ""}
     </div>
   </div>`;
 }
@@ -1246,7 +1306,7 @@ function screenPlans(){
   // folderze — klub ma tam wisieć bez zaśmiecania listy. Szukanie po nazwie
   // sięga wszędzie, inaczej plan spoza bazy byłby nie do znalezienia.
   const rows = D.plans.filter(p=>{
-    if(q && !szukaj(q, p.name+" "+p.athlete)) return false;      // „lukasz”, „popławski filip”
+    if(q && !szukaj(q, p.name+" "+p.athlete)) return false;      // „lukasz”, „testowy jan”
     if(S.grp==="Bez folderu") return !p.group;
     if(S.grp!=="Wszystkie")   return p.group===S.grp || p.group2===S.grp;
     return (q || S.pokazPoza) ? true : p.in_base === true;
@@ -1338,7 +1398,8 @@ function screenPlans(){
 /* ---------------------------------------------------------------- Plan zawodnika
    Cały plan na jednym ekranie (Filip 2026-12-27: „widoczność całego planu: tygodnie, trening A B C do przeklikania,
    z planem i wykonaną częścią”). Na górze siatka Week × Day ze stanem każdego treningu, pod nią to, co w niej wybrane:
-   tydzień (dni obok siebie), jeden trening (z powiadomienia od razu ten) albo dzień tydzień po tygodniu. */
+   tydzień (dni obok siebie) albo jeden trening (z powiadomienia od razu ten). „Cały plan”: jeden dzień, wszystkie
+   tygodnie obok siebie, dni w zakładkach (Filip 2026-12-28: „na jednym widoku cały plan, zaplanowane i wykonane”). */
 
 /* niewykonane ćwiczenia i uwagi zawodnika, z liczbą */
 const IKS = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="currentColor"/><path stroke="var(--tlo-zn,var(--card))" stroke-width="2" stroke-linecap="round" d="M5.4 5.4l5.2 5.2M10.6 5.4l-5.2 5.2"/></svg>`;
@@ -1359,16 +1420,34 @@ const uwTxt = (k, r) => r.uw && S.uwOtw[k] ? `<div class="uwt">${esc(r.uw)}</div
 const zUwagaCV = n => { const m = /^(.*\s)?(\S+)$/.exec(n) || [0, "", n]; return `${esc(m[1] || "")}<span class="uwz">${esc(m[2])} <u title="Uwagi">ⓘ</u></span>`; };
 const nazwaCV = (r, znak) => { const n = r.exercise + (r.wpisana ? " · " + r.wpisana : "");
   return `<b>${znak && r.uw ? zUwagaCV(n) : esc(n)}${r.bf ? `<u class="bf" title="bez filmu"></u>` : ""}</b>`; };
-// zrobione serie w zapisie planu: „2 × 6 · 95 kg · RPE 8”; takie same po kolei w jednym wierszu. Zawsze z „kg”; bez „kg”
+// zrobione serie w zapisie planu: „2 × 6 · 95 kg · RPE 8”; takie same po kolei w jednym wierszu. Zawsze z „kg”, skok w dal z „cm”; bez jednostki
 // zostaje BW (zawodnik stuknął „Bez ciężaru”) i to, co wpisał słowami („guma”). RPE wyższe niż w planie na pomarańczowo
 const grupyS = serie => serie.reduce((g, x) => { const o = g[g.length-1];
   if(o && ["stan", "kg", "reps", "rpe"].every(k => o.x[k] === x[k])) o.n++; else g.push({n:1, x}); return g; }, []);
-const serieCV = (serie, r) => `<div class="srs">${grupyS(serie).map(({n, x}) => {
-  const ile = `${n} ${odm(n, "seria", "serie", "serii")}`;
-  if(x.stan === "skip") return `<span class="nie">✕ ${n === serie.length ? "nie zrobione" : ile}</span>`;
-  return `<span>${x.reps ? `${n} × ${esc(x.reps)}` : (x.kg || x.stan !== "ok" ? "" : "✓ ") + ile}</span><span>${esc(x.kg)}${/\d$/.test(x.kg) ? " kg" : ""}</span><span${
-    x.ponad ? ` class="ponad" title="RPE wyższe niż w planie"` : ""}>${x.rpe ? "RPE " + esc(x.rpe) : ""}</span>`; }).join("")}${
-  r && r.serii ? `<span class="brak">zrobione ${r.serie.filter(x => x.stan).length} z ${r.serii} serii</span>` : ""}</div>`;
+const ileS = n => `${n} ${odm(n, "seria", "serie", "serii")}`;
+const nieS = (n, serie) => `✕ ${n === serie.length ? "nie zrobione" : ileS(n)}`;
+const czesciS = (n, x, r) => [x.reps ? `${n} × ${esc(x.reps)}` : (x.kg || x.stan !== "ok" ? "" : "✓ ") + ileS(n), esc(x.kg) + (/\d$/.test(x.kg) ? (r && r.cm ? " cm" : " kg") : ""), x.rpe ? "RPE " + esc(x.rpe) : ""];
+const PONAD = ` title="RPE wyższe niż w planie"`;
+const brakS = r => r && r.serii ? `<span class="brak">zrobione ${r.serie.filter(x => x.stan).length} z ${r.serii} serii</span>` : "";
+const serieCV = (serie, r, gr = grupyS(serie)) => `<div class="srs">${gr.map(({n, x}) => {
+  if(x.stan === "skip") return `<span class="nie">${nieS(n, serie)}</span>`;
+  const [ile, kg, rpe] = czesciS(n, x, r);
+  return `<div class="ks"><span>${ile}</span><span class="kg">${kg}</span><span class="rp${x.ponad ? ` ponad"${PONAD}` : `"`}>${rpe}</span></div>`; }).join("")}${brakS(r)}</div>`;
+// tydzień i cały plan: serie z tym samym ciężarem i powtórzeniami razem, RPE od–do („3 × 6 · 40 kg · RPE 7–8”); seria po serii jest w treningu
+const rpeOdDo = l => { const u = [...new Set(l.filter(Boolean))], lb = t => parseFloat(t.replace(",", "."));
+  return u.length < 2 ? u[0] || "" : u.every(t => /^\d+([.,]\d+)?$/.test(t)) ? u.sort((a, b) => lb(a) - lb(b)).filter((t, i) => !i || i === u.length - 1).join("–") : u.join(" / "); };
+const skrotS = serie => serie.reduce((g, x) => { const o = g[g.length-1];
+  if(o && ["stan", "kg", "reps"].every(k => o.x[k] === x[k])){ o.n++; o.rpe.push(x.rpe); o.x.ponad = o.x.ponad || x.ponad; } else g.push({n:1, x:{...x}, rpe:[x.rpe]}); return g; }, [])
+  .map(g => ({n:g.n, x:{...g.x, rpe:rpeOdDo(g.rpe)}}));
+// zrobione dokładnie jak w planie, bez ciężaru i RPE: sam ✓ przy dawce
+const jakPlan = (r, key) => { const g = grupyS(r.serie);
+  return !!g.length && !r.serii && g.every(y => y.x.stan === "ok" && !y.x.kg && !y.x.rpe) && (/^Prep/.test(key) || g.length === 1 && (!g[0].x.reps || `${g[0].n} × ${g[0].x.reps}` === r.dawka)); };
+const zrobCV = (r, zm = "") => r.serie.length ? `<div class="kt">${serieCV(r.serie, r, skrotS(r.serie))}${zm}</div>` : "";
+// to samo w kafelkach: ciężar duży, pod nim „2 × 6” i RPE (Filip 2026-12-28: „w takich małych kafelkach”)
+const kafleCV = r => `<div class="kfs">${grupyS(r.serie).map(({n, x}) => {
+  if(x.stan === "skip") return `<span class="kf nie">${nieS(n, r.serie)}</span>`;
+  const [ile, kg, rpe] = czesciS(n, x, r);
+  return `<span class="kf${kg ? "" : " bk"}"><span>${ile}</span>${kg ? `<b>${kg}</b>` : ""}${rpe ? `<span${x.ponad ? ` class="ponad"${PONAD}` : ""}>${rpe}</span>` : ""}</span>`; }).join("")}${brakS(r)}</div>`;
 const maNie = r => r.serie.some(x => x.stan === "skip");
 const notaCV = t => t ? `<div class="nt">${DYMEK}<span>${esc(t)}</span></div>` : "";
 const wierszCV = (k, sek, id) => ((k.sekcje.find(x => x.key === sek) || {}).pozycje || []).find(r => r.id === id);
@@ -1387,27 +1466,34 @@ const sekcjaH = (klucz, x, otw, prawa) => `<button class="wsekh" data-act="wotw"
 const podejscieCV = (d, t) => d.kol.find(k => k.wk === t.wk && k.raz === t.raz);
 
 /* co jest otwarte: kol = kolumny siatki (powtarzany tydzień: każde podejście osobno), tyg = wybrany tydzień,
-   dz = wybrany dzień (null = cały tydzień), wtw = ten dzień tydzień po tygodniu */
+   dz = wybrany dzień (null = cały tydzień), wtw = „Cały plan”: ten dzień tydzień po tygodniu */
 function wyborP(p){
   const w = S.cw && S.cw.plan === p.id ? S.cw : {}, m = {};
   p.dni.forEach(d => d.kol.forEach(k => { const x = m[k.wk * 100 + k.raz] = m[k.wk * 100 + k.raz] || {wk:k.wk, week:k.week, raz:k.raz, powod:""}; x.powod = x.powod || k.powod; }));
   const kol = Object.keys(m).sort((a, b) => a - b).map(x => m[x]);
   const t = [w.wk, p.tydz].map(wk => kol.filter(k => k.wk === wk)).find(x => x.length) || kol;
-  const dz = p.dni.find(d => d.sid === w.sid) || (p.dni.length === 1 ? p.dni[0] : null);
-  return {kol, dz, tyg: t.find(k => k.raz === w.raz) || t[t.length-1], wtw: !!(w.wtw && dz), od: w.od};
+  // plan skończony i z wpisami, nic jeszcze nie kliknięte: od razu cały (Filip 2026-12-28)
+  const caly = !w.plan && kol.length > 1 && !p.teraz && p.tydz > 1 && p.dni.find(d => d.kol.some(k => k.status));
+  const dz = p.dni.find(d => d.sid === w.sid) || caly || (p.dni.length === 1 ? p.dni[0] : null);
+  return {kol, dz, dni: p.dni, tyg: t.find(k => k.raz === w.raz) || t[t.length-1], wtw: !!((w.wtw || caly) && dz), od: w.od};
 }
+// „Tydzień | Cały plan” w rogu siatki i w rogu tabeli, czyli zawsze w tym samym miejscu (Filip 2026-12-28)
+const widokCV = ({kol, dz, dni, wtw}) => kol.length < 2 ? "" : `<div class="segs pw" role="group" aria-label="Widok planu">
+      <button class="seg${wtw ? "" : " on"}" data-act="cv" data-sid="" data-wtw="0" aria-pressed="${!wtw}">Tydzień</button>
+      <button class="seg${wtw ? " on" : ""}" data-act="cv" data-sid="${esc((dz || dni[0]).sid)}" data-wtw="1" aria-pressed="${wtw}">Cały plan</button></div>`;
 
-function siatkaP(p, {kol, dz, tyg, wtw}){
+function siatkaP(p, w){
+  const {kol, dz, tyg, wtw} = w;
   const nag = kol.map((t, i) => { const teraz = t.wk === p.teraz && (kol[i+1] || {}).wk !== t.wk;
     return `<button class="snag${teraz ? " teraz" : ""}${t === tyg && !wtw && !dz ? " on" : ""}" data-act="cv" data-sid="" data-wk="${t.wk}" data-raz="${t.raz}" data-wtw="0" title="Cały tydzień"><b>Week ${esc(t.week)}<em>${powt(t.raz)}</em></b><span>${esc(t.powod || p.daty[t.wk] || "")}</span></button>`; }).join("");
   const wiersz = d => { const n = Math.max(...d.kol.map(k => k.cw));
-    return `<button class="sday${wtw && dz === d ? " on" : ""}" data-act="cv" data-sid="${esc(d.sid)}" data-wtw="${kol.length > 1 ? 1 : 0}" title="${kol.length > 1 ? "Week to week" : ""}"><b>${
+    return `<button class="sday${wtw && dz === d ? " on" : ""}" data-act="cv" data-sid="${esc(d.sid)}" data-wtw="${kol.length > 1 ? 1 : 0}" title="${kol.length > 1 ? "Cały plan tego dnia" : ""}"><b>${
       esc(trNazwa(d.nazwa))}</b><span>${n} ${odm(n, "ćwiczenie", "ćwiczenia", "ćwiczeń")}</span></button>${kol.map(t => {
       const k = podejscieCV(d, t), jest = k && k.cw, ok = jest && k.status === "zapisany";
       const kl = `skom${ok ? " k-ok" : jest && k.status ? " k-tok" : ""}${t === tyg && !wtw && dz === d ? " kom1" : ""}`;
       return !jest ? `<span class="${kl}"></span>` : `<button class="${kl}" data-act="cv" data-sid="${esc(d.sid)}" data-wk="${t.wk}" data-raz="${t.raz}" data-wtw="0"><b>${
         k.status ? (ok ? "✓ " : "") + esc(k.date || "wpisy") : "–"}</b>${k.status ? `<span class="wpisy">${ok ? k.ocena ? "RPE " + esc(k.ocena) : "" : k.status === "w toku" ? "w toku" : ""}${znNie(k.nie)}${znUwg(k.noty + !!k.uwaga)}</span>` : ""}</button>`; }).join("")}`; };
-  return `<div class="wxd" style="--n:${kol.length}"><span class="srog"></span>${nag}${p.dni.map(wiersz).join("")}</div>`;
+  return `<div class="wxd" style="--n:${kol.length}"><span class="srog">${widokCV(w)}</span>${nag}${p.dni.map(wiersz).join("")}</div>`;
 }
 
 function screenPlan(){
@@ -1453,13 +1539,13 @@ function screenPlan(){
       </div>
       <div class="planakcje" style="display:flex;align-items:center;gap:8px">
         <button class="btn" data-act="pdf">PDF</button>
-        ${p.share_url ? `<button class="btn" data-act="tel_podglad" title="Tak widzi plan zawodnik">Telefon</button>` : ""}
+        ${p.share_url ? `<button class="btn" data-act="tel_podglad" title="Tak widzi plan zawodnik"><svg width="10.5" height="14" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="1" y="1" width="10" height="14" rx="2.4"/><path d="M4.9 12.4h2.2"/></svg>Podgląd</button>` : ""}
         <button class="btn" data-act="share" style="background:${S.share?"var(--fill)":"var(--card)"}">Udostępnij</button>
         <span class="menuwrap"><button class="btn ghost" style="font-weight:700;padding:8px 12px${S.menu?";background:var(--fill)":""}" data-act="menu">···</button>${menu}</span>
       </div>
     </div>
     ${share}
-    ${p.dni.length > 1 || w.kol.length > 1 ? siatkaP(p, w) : ""}
+    ${!w.wtw && (p.dni.length > 1 || w.kol.length > 1) ? siatkaP(p, w) : ""}
     ${!p.dni.length ? "" : w.wtw ? tabelaCV(w) : w.dz ? treningCV(w) : tydzienCV(p, w.tyg)}
     <div class="dodaj">${p.puste.map(d => `<button class="btn dash" data-act="open_workout" data-sid="${esc(d.sid)}">${esc(trNazwa(d.nazwa))} · pusty</button>`).join("")}
       <button class="btn dash" data-act="add_workout">＋ Dodaj trening</button></div>
@@ -1468,22 +1554,22 @@ function screenPlan(){
 
 const edytujCV = (dz, kl) => `<button class="btn ${kl}" data-act="open_workout" data-sid="${esc(dz.sid)}">Edytuj</button>`;
 
+// superseria (1a, 1b) razem; ćwiczenie bez numeru samo
+const grupyCw = poz => poz.reduce((g, r) => { const nr = (/^\d+/.exec(r.slot)||[""])[0], o = g[g.length-1];
+  if(nr && o && (/^\d+/.exec(o[0].slot)||[""])[0] === nr) o.push(r); else g.push([r]); return g; }, []);
+
 /* cały tydzień: dni obok siebie; klik w kafelek otwiera ten trening */
 function tydzienCV(p, t){
   const wiersz = (r, key, sid) => { const k = uwKl(sid, key, r);
-    // odhaczone tak, jak w planie, bez ciężaru i RPE: sam ✓ przy dawce
-    const g = grupyS(r.serie), odh = g.length && !r.serii && g.every(y => y.x.stan === "ok" && !y.x.kg && !y.x.rpe)
-      && (/^Prep/.test(key) || g.length === 1 && (!g[0].x.reps || `${g[0].n} × ${g[0].x.reps}` === r.dawka));
-    return `<div class="cw${odh ? " odh" : ""}"${uwAtr(k, r)}><i>${esc(r.slot)}</i>${nazwaCV(r, 1)}<div class="pz">${dawkaCV(r)}${r.serie.length && !odh ? serieCV(r.serie, r) : ""}</div>${uwTxt(k, r)}${notaCV(r.note)}</div>`; };
+    const odh = jakPlan(r, key);
+    return `<div class="cw${odh ? " odh" : ""}"${uwAtr(k, r)}><i>${esc(r.slot)}</i>${nazwaCV(r, 1)}<div class="pz">${dawkaCV(r)}${odh ? "" : zrobCV(r)}</div>${uwTxt(k, r)}${notaCV(r.note)}</div>`; };
   // Movement Prep i Plyo zwijane, wspólnie we wszystkich dniach; Prep na starcie zwinięty (Filip 2026-12-27: „żeby było przejrzyściej”)
-  const sekcja = (x, ile, sid) => { const gr = [], n = x.pozycje.length, klucz = "tydz|" + x.key;
+  const sekcja = (x, ile, sid) => { const n = x.pozycje.length, klucz = "tydz|" + x.key;
     const otw = !/^(Prep|Plyo)/.test(x.key) || (S.wOtw[klucz] === undefined ? !/^Prep/.test(x.key) || ile < 2 : S.wOtw[klucz]);
     const h = !/^(Prep|Plyo)/.test(x.key) ? `<h4>${esc(x.tytul)}</h4>` : `<button class="wzw" data-act="wotw" data-k="${esc(klucz)}" aria-expanded="${otw}">${esc(x.tytul)}<em>${
       otw ? "" : `${znNie(x.pozycje.filter(maNie).length)}${znUwg(x.pozycje.filter(r => r.note).length)}${n} ${odm(n, "ćwiczenie", "ćwiczenia", "ćwiczeń")}`}</em><s>${otw ? "▾" : "▸"}</s></button>`;
     if(!otw) return `<div style="--kol:${ACC[x.acc] || esc(x.acc)}">${h}</div>`;
-    for(const r of x.pozycje){ const nr = (/^\d+/.exec(r.slot)||[""])[0], o = gr[gr.length-1];
-      if(nr && o && o.nr === nr) o.cw.push(r); else gr.push({nr, cw:[r]}); }
-    return `<div style="--kol:${ACC[x.acc] || esc(x.acc)}">${h}${gr.map(g => `<div class="gr">${g.cw.map(r => wiersz(r, x.key, sid)).join("")}</div>`).join("")}</div>`; };
+    return `<div style="--kol:${ACC[x.acc] || esc(x.acc)}">${h}${grupyCw(x.pozycje).map(g => `<div class="gr">${g.map(r => wiersz(r, x.key, sid)).join("")}</div>`).join("")}</div>`; };
   return `<div class="wgrid">${p.dni.map(d => { const k = podejscieCV(d, t);
     if(!k || !k.cw) return "";
     const bf = k.sekcje.reduce((n, x) => n + x.pozycje.filter(r => r.bf).length, 0);
@@ -1499,12 +1585,11 @@ function treningCV({dz, tyg, kol}){
   const liczba = (et, w, kl = "") => `<span class="${kl}"><s>${et}</s><b>${w}</b></span>`;
   const gora = `<div class="cvh"><h2>${esc(trNazwa(dz.nazwa))}<span>${nagTydz(k)}</span></h2>${!k.status ? "" : `<div class="cvs">
       ${k.status === "w toku" ? liczba("W toku", esc(k.date), "tok") : k.date ? liczba("Data", esc(k.date)) : ""}
-      ${liczba("RPE treningu", k.ocena ? `${esc(k.ocena)}<small>/10</small>` : "—")}
-      ${liczba("Czas", k.czas ? `${esc(k.czas)}<small> min</small>` : "—")}
+      ${k.ocena ? liczba("RPE treningu", `${esc(k.ocena)}<small>/10</small>`) : ""}
+      ${k.czas ? liczba("Czas", `${esc(k.czas)}<small> min</small>`) : ""}
       ${liczba("Ćwiczenia", `${k.cale}<small>/${k.cw}</small>`)}
-      ${k.nie ? liczba("Nie zrobione", k.nie, "nie") : ""}</div>`}
-      <span class="prawo">${kol.length > 1 ? `<button class="btn sm" data-act="cv" data-sid="${esc(dz.sid)}" data-wtw="1">Week to week</button>` : ""}${edytujCV(dz, "sm")}</span></div>
-      ${notaCV(k.uwaga)}`;
+      ${k.nie ? liczba("Nie zrobione", k.nie, "nie") : ""}</div>`}${notaCV(k.uwaga)}
+      <span class="prawo">${kol.length > 1 ? `<button class="btn sm" data-act="cv" data-sid="${esc(dz.sid)}" data-wtw="1">Cały plan</button>` : ""}${edytujCV(dz, "sm")}</span></div>`;
   if(!k.sekcje.length) return `${gora}<div class="card"><div class="pusto">Brak ćwiczeń w tym tygodniu.</div></div>`;
   // poprzedni wynik tylko tam, gdzie są ciężary; bez wpisów w miejscu serii stoją uwagi z planu
   const pop = (sek, r) => { const q = poprzCV(dz, i, sek, r); return q && q.r.top > 0 ? q : null; };
@@ -1515,31 +1600,33 @@ function treningCV({dz, tyg, kol}){
     const otw = S.wOtw[klucz] === undefined ? !/^Prep/.test(x.key) || k.sekcje.length < 2 : S.wOtw[klucz];
     return `<div class="wsek" style="--acc:${ACC[x.acc] || esc(x.acc)}">${sekcjaH(klucz, x, otw,
         `${znNie(nie)}${znUwg(noty)}<em>${k.status ? x.cale + "/" : ""}${n} ${odm(n, "ćwiczenie", "ćwiczenia", "ćwiczeń")}</em>`)}
-      ${otw ? x.pozycje.map((r, j) => { const q = pop(x.key, r), nr = /^\d+/.exec(r.slot), poprz = j && /^\d+/.exec(x.pozycje[j-1].slot), u = uwKl(dz.sid, x.key, r);
-        return `<div class="cvr${nr && poprz && nr[0] === poprz[0] ? " razem" : ""}"${zUw ? "" : uwAtr(u, r)}><span class="nr">${esc(r.slot)}</span><div class="nzu">${nazwaCV(r, !zUw)}${zUw ? "" : uwTxt(u, r)}</div>${dawkaCV(r)}
-          ${k.status ? `<div class="cvz">${r.serie.length ? serieCV(r.serie, r) : `<span class="wbrak">bez wpisu</span>`}${notaCV(r.note)}</div>`
+      ${otw ? grupyCw(x.pozycje).map(g => `<div class="sup">${g.map(r => { const q = pop(x.key, r), u = uwKl(dz.sid, x.key, r);
+        return `<div class="cvr"${zUw ? "" : uwAtr(u, r)}><span class="nr">${esc(r.slot)}</span><div class="nzu">${nazwaCV(r, !zUw)}${zUw ? "" : uwTxt(u, r)}</div>${dawkaCV(r)}
+          ${k.status ? `<div class="cvz">${r.serie.length ? kafleCV(r) : `<span class="wbrak">bez wpisu</span>`}${notaCV(r.note)}</div>`
             : zUw ? `<span class="uwpl">${esc(r.uw)}</span>` : ""}
           ${zPop ? `<div class="cvpop">${q ? `${serieCV(q.r.serie.filter(y => y.stan === "ok").map(y => ({...y, ponad:false})))}<s>${nagTydz(q.k)}${
-            r.serie.some(y => y.stan === "ok") ? zmianaCV(r, q) : ""}</s>` : ""}</div>` : ""}</div>`; }).join("") : ""}</div>`;
+            r.serie.some(y => y.stan === "ok") ? zmianaCV(r, q) : ""}</s>` : ""}</div>` : ""}</div>`; }).join("")}</div>`).join("") : ""}</div>`;
   }).join("");
   return `${gora}<div class="cvk${zPop ? "" : " bezpop"}${k.status || zUw ? "" : " bezz"}"><div class="cvr gl"><span></span><span>Ćwiczenie</span><span>Plan</span>${
     k.status ? `<span>Zrobione</span>` : zUw ? `<span>Uwagi</span>` : ""}${zPop ? `<span>Poprzednio</span>` : ""}</div>${sekcje}</div>`;
 }
 
-/* tygodnie obok siebie: tyle, ile się mieści, reszta pod strzałkami; klik w nagłówek otwiera ten trening */
-function tabelaCV({dz, tyg, od: od0}){
+/* cały plan: dni w zakładkach, tygodnie obok siebie (tyle, ile się mieści, reszta pod strzałkami), w każdej komórce plan
+   i pod nim to, co zrobione; klik w nagłówek tygodnia otwiera ten trening */
+function tabelaCV(w){
+  const {dz, dni, tyg, od: od0} = w;
   const k = podejscieCV(dz, tyg) || dz.kol[dz.kol.length-1];
   const tel = waski(), okno = document.documentElement.clientWidth;
   const W = tel ? okno - 28 : Math.min(1400, okno - (S.navCollapsed ? (okno > 1100 ? 304 : 96) : 304));
-  const n = Math.min(dz.kol.length, Math.max(1, Math.floor((W - (tel ? 0 : 212)) / 168)));
+  const n = Math.min(dz.kol.length, Math.max(1, Math.floor((W - (tel ? 0 : 204)) / 168)));
   const od = Math.max(0, Math.min(dz.kol.length - n, od0 === undefined ? dz.kol.indexOf(k) - n + 1 : od0)), kol = dz.kol.slice(od, od + n);
   // kolejność z planu; ćwiczenie, które jest tylko w części tygodni, staje na swoim miejscu
   const scal = listy => { const w = []; listy.forEach(l => { let po = -1; l.forEach(x => { const i = w.indexOf(x); if(i < 0) w.splice(++po, 0, x); else po = i; }); }); return w; };
   const strz = dz.kol.length > n ? `<button class="btn xs" data-act="cv" data-od="${od - 1}"${od ? "" : " disabled"} title="Wcześniejsze tygodnie">‹</button>
       <button class="btn xs" data-act="cv" data-od="${od + 1}"${od + n < dz.kol.length ? "" : " disabled"} title="Dalsze tygodnie">›</button>` : "";
-  const nag = `<div class="rz gl"><div class="naz">${strz}</div>${kol.map(x => `<button class="kom" data-act="cv" data-wk="${x.wk}" data-raz="${x.raz}" data-wtw="0" title="Pokaż ten trening">
+  const nag = `<div class="rz gl"><div class="naz">${widokCV(w)}</div>${kol.map(x => `<button class="kom" data-act="cv" data-wk="${x.wk}" data-raz="${x.raz}" data-wtw="0" title="Pokaż ten trening">
       <b>${nagTydz(x)}</b><span>${x.status ? [x.date || "wpisy", x.status === "w toku" ? "w toku" : "", x.ocena ? `RPE ${esc(x.ocena)}/10` : "", x.czas ? esc(x.czas) + " min" : ""].filter(Boolean).join(" · ") : "bez wpisów"}</span></button>`).join("")}</div>`;
-  const uwagi = kol.some(x => x.uwaga) ? `<div class="rz"><div class="naz"><b>Uwaga do treningu</b></div>${kol.map(x =>
+  const uwagi = kol.some(x => x.uwaga) ? `<div class="rz"><div class="naz"><div class="nzu"><b>Uwaga do treningu</b></div></div>${kol.map(x =>
       `<div class="kom">${notaCV(x.uwaga)}</div>`).join("")}</div>` : "";
   const sekcje = scal(dz.kol.map(x => x.sekcje.map(y => y.key))).map(key => {
     const x = dz.kol.map(c => c.sekcje.find(y => y.key === key)).find(Boolean), klucz = "wtw|" + key;
@@ -1551,15 +1638,18 @@ function tabelaCV({dz, tyg, od: od0}){
         if(!y) return `<div class="kom"></div>`;
         const nie = y.pozycje.filter(maNie).length, noty = y.pozycje.filter(r => r.note).length;
         return `<div class="kom">${c.status ? `${y.cale}/${y.pozycje.length}${znNie(nie)}${znUwg(noty)}` : ""}</div>`; }).join("")}</div>
-      ${otw ? ids.map(id => { const r0 = dz.kol.map(c => wierszCV(c, key, id)).filter(Boolean).pop();
-        const u = uwKl(dz.sid, key, r0);
+      ${otw ? grupyCw(ids.map(id => { const r = dz.kol.map(c => wierszCV(c, key, id)).filter(Boolean), zLit = r.filter(x => /\d[a-h]$/i.test(x.slot)).pop();
+        return Object.assign({}, r.pop(), zLit ? {slot:zLit.slot} : {}); })).map(g => `<div class="sup">${g.map(r0 => { const id = r0.id, u = uwKl(dz.sid, key, r0);
         return `<div class="rz"><div class="naz"${uwAtr(u, r0)}><span class="nr">${esc(r0.slot)}</span><div class="nzu"><b>${r0.uw ? zUwagaCV(r0.exercise) : esc(r0.exercise)}</b>${uwTxt(u, r0)}</div></div>${kol.map(c => {
           const r = wierszCV(c, key, id); if(!r) return `<div class="kom brak">–</div>`;
           const zrob = r.serie.some(y => y.stan === "ok"), q = zrob ? poprzCV(dz, dz.kol.indexOf(c), key, r) : null;
-          return `<div class="kom">${r.wpisana ? `<b>${esc(r.wpisana)}</b>` : ""}${dawkaCV({...r, t:""})}${r.serie.length
-            ? serieCV(r.serie, r) : c.status ? `<span class="wbrak">bez wpisu</span>` : ""}${zrob ? zmianaCV(r, q) : ""}${notaCV(r.note)}</div>`; }).join("")}</div>`; }).join("") : ""}</div>`;
+          const odh = jakPlan(r, key);
+          return `<div class="kom${odh ? " odh" : ""}">${r.wpisana ? `<b>${esc(r.wpisana)}</b>` : ""}${dawkaCV({...r, t:""})}${odh ? "" : zrobCV(r, zrob ? zmianaCV(r, q) : "")
+            || (c.status ? `<span class="wbrak">bez wpisu</span>` : "")}${notaCV(r.note)}</div>`; }).join("")}</div>`; }).join("")}</div>`).join("") : ""}</div>`;
   }).join("");
-  return `<div class="cvh"><h2>${esc(trNazwa(dz.nazwa))}<span>Week to week</span></h2><span class="prawo">${edytujCV(dz, "sm")}</span></div>
+  const zakl = dni.length < 2 ? `<h2>${esc(trNazwa(dz.nazwa))}</h2>` : `<div class="segs dni" role="group" aria-label="Dzień">${dni.map(d =>
+      `<button class="seg${d === dz ? " on" : ""}" data-act="cv" data-sid="${esc(d.sid)}" data-wtw="1" aria-pressed="${d === dz}">${esc(trNazwa(d.nazwa))}</button>`).join("")}</div>`;
+  return `<div class="cvh">${zakl}<span class="prawo">${strz}${edytujCV(dz, "sm")}</span></div>
     <div class="cvw" style="--n:${n}">${nag}${uwagi}${sekcje}</div>`;
 }
 
@@ -2153,7 +2243,8 @@ function screenAthlete(){
       ${p.stan === "akt" && bt ? `<span class="tydz"><i><u style="width:${Math.round(bt.nr / bt.z * 100)}%"></u></i>tydzień ${bt.nr} z ${bt.z}${
         bt.zostalo <= 7 ? " · " + (bt.zostalo === 0 ? "kończy się dziś" : "kończy się za " + bt.zostalo + " " + odm(bt.zostalo, "dzień", "dni", "dni")) : ""}</span>` : ""}
     </div>`;
-  const biez = a.current ? kafelPlanu(a.current) : `<div class="card"><div class="pusto">Brak planu.</div></div>`;
+  const biez = a.current ? kafelPlanu(a.current) : `<div class="card"><div class="pusto zprz">Brak planu.
+      <button class="btn sm" data-act="new_plan_start" data-name="${esc(a.name)}">＋ Rozpisz plan</button></div></div>`;
 
   /* ---- Przegląd: aktualny plan i trendy z platform ---- */
   const v = a.vald, kol = {L:"var(--lewa)", P:"var(--prawa)"};
@@ -2543,7 +2634,7 @@ function naWstecz(ev){
   if(!st.aph) return;                   // wpis sprzed wejścia do apki
   let m; try{ m = JSON.parse(st.aph); }catch(_){ return; }
   window.parent.__aphCel = {k:st.aph, t:Date.now()};
-  S.menu = false; S.coachMenu = false; S.share = false; S.askBase = false;
+  S.menu = false; S.coachMenu = false; S.powMenu = false; S.share = false; S.askBase = false;
   S.modal = false; S.pmodal = null; S.amodal = null; S.amodalBlad = "";
   if(m.screen==="plans") S.planTab = m.tab==="nowy" ? "nowy" : "plany";
   if(m.screen==="editor"){ if(m.plan && m.sid) act("open_workout",{plan_id:m.plan, sid:m.sid}); return; }
@@ -2609,7 +2700,7 @@ document.addEventListener("keydown", e=>{
   else if(S.modal){ S.modal=false; render(); }
   else if(S.amodal){ S.amodal=null; S.amodalAll=false; S.amodalBlad=""; render(); }
   else if(S.pmodal){ S.pmodal=null; render(); }
-  else if(S.menu||S.coachMenu){ S.menu=false; S.coachMenu=false; render(); }
+  else if(S.menu||S.coachMenu||S.powMenu){ S.menu=false; S.coachMenu=false; S.powMenu=false; render(); }
   else if(S.share){ S.share=false; render(); }
 });
 let KLIK = {t:0, x:0, y:0};
@@ -2624,9 +2715,9 @@ document.addEventListener("click", e=>{
   // rozwiniete menu trenera zaslania przyciski strony (m.in. „Rozpisz plan")
   // — pierwszy klik obok menu tylko je zamyka, zamiast odpalac akcje, w ktora
   // uzytkownik wcale nie celowal
-  if((S.menu || S.coachMenu) && !e.target.closest(".coachmenu, .menu")
-     && !(b && (b.dataset.act === "coachmenu" || b.dataset.act === "menu"))){
-    S.menu = false; S.coachMenu = false; render();
+  if((S.menu || S.coachMenu || S.powMenu) && !e.target.closest(".coachmenu, .menu, .powmenu")
+     && !(b && ["coachmenu", "menu", "pow_menu", "nav"].includes(b.dataset.act))){      // menu po lewej działa od razu
+    S.menu = false; S.coachMenu = false; S.powMenu = false; render();
     return;
   }
   if(!b){ if(S.menu||S.coachMenu){ S.menu=false; S.coachMenu=false; render(); } return; }
@@ -2649,14 +2740,17 @@ document.addEventListener("click", e=>{
       S.stSzac = !S.stSzac; render(); break;
     case "start_add": {
       const nazwa = (FORM["st.nazwa"]||"").trim(), kiedy = (FORM["st.kiedy"]||"").trim();
-      if(nazwa || kiedy){ act("start_add", {item:{nazwa, kiedy, szac:!!S.stSzac}});
-        FORM["st.nazwa"] = ""; FORM["st.kiedy"] = ""; S.stSzac = false; S.stForm = false; render(); }
+      if(!nazwa && !kiedy){ alert("Wpisz nazwę startu albo datę."); break; }
+      act("start_add", {item:{nazwa, kiedy, szac:!!S.stSzac}});
+      FORM["st.nazwa"] = ""; FORM["st.kiedy"] = ""; S.stSzac = false; S.stForm = false; render();
       break; }
     case "start_del":
       act("start_del", {id: b.dataset.id}); break;
     case "open_testing":
       act("open_testing", b.dataset.test ? {test: b.dataset.test} : {}); break;
     case "pow_toggle": S.powWsz = !S.powWsz; render(); break;
+    case "start_zwin":
+      S.startOtw[b.dataset.k] = !S.startOtw[b.dataset.k]; render(); break;
     case "pozniej_toggle":
       S.pozniej = !S.pozniej; render(); break;
     case "q_toggle":
@@ -2744,19 +2838,22 @@ document.addEventListener("click", e=>{
       act("open_athlete", {name: b.dataset.name}); break;
     case "open_wykonanie": {
       const d = b.dataset;
+      if(d.pow) widzianePow(d.pow); else obejrzany(d.plan, d.sid, d.wk, d.raz);
       S.cw = {plan:d.plan, sid:d.sid, wk:+d.wk, raz:+d.raz};
+      S.powMenu = false; render();
       act("open_plan", {id:d.plan, skad:S.screen}); break; }
     case "cv": {          // siatka Week × Day, kafelki tygodnia i strzałki tabeli: bez pytania Pythona
       const d = b.dataset, w = wyborP(D.plan), jak = (x, y) => x === undefined ? y : +x;
       S.cw = {plan:D.plan.id, sid:d.sid === undefined ? (w.dz || {}).sid : d.sid, wk:jak(d.wk, w.tyg.wk), raz:jak(d.raz, w.tyg.raz),
               wtw:d.wtw === undefined ? w.wtw : d.wtw === "1", od:d.od === undefined ? undefined : +d.od};
+      if(S.cw.sid && !S.cw.wtw) obejrzany(S.cw.plan, S.cw.sid, S.cw.wk, S.cw.raz);
       render();
       if(d.od === undefined && !b.closest(".wxd")) scrollTo(0, 0);      // z przewiniętej treści na nową od góry
       break; }
     case "close_athlete":
       act("close_athlete"); break;
     case "nav":
-      S.menu = false; S.coachMenu = false; scrollTo(0, 0); GDZIE = {};   // z menu zawsze od góry
+      S.menu = false; S.coachMenu = false; S.powMenu = false; scrollTo(0, 0); GDZIE = {};   // z menu zawsze od góry
       if(waski()) S.navCollapsed = true;   // telefon: szuflada chowa się po wyborze
       if(b.dataset.v==="testing" && D.pt_komunikat){ S.screen = "brak_pt"; render(); act("navigate",{to:"testing"}); break; }
       if(b.dataset.v==="testing"){ act("navigate",{to:"testing"}); break; }
@@ -2781,6 +2878,7 @@ document.addEventListener("click", e=>{
       act("tryb_trenera", {plan_id: b.dataset.id || ""}); break;
     case "new_plan_start":
       czyscNowyPlan();
+      if(b.dataset.name) FORM["np.athlete"] = b.dataset.name;     // z profilu bez planu: osoba już wybrana
       S.screen = "plans"; S.planTab = "nowy"; S.share = false; S.menu = false;
       render(); act("navigate",{to:"plans"}); break;
     case "plantab":
@@ -2803,8 +2901,9 @@ document.addEventListener("click", e=>{
     case "tel_podglad": telPodglad(D.plan && D.plan.share_url); break;
     case "tel_zamknij": telPodglad(""); break;
     case "pokaz_poza": S.pokazPoza = true; render(); break;
-    case "menu":    S.menu = !S.menu; render(); break;
-    case "coachmenu": S.coachMenu = !S.coachMenu; render(); break;
+    case "menu":    S.menu = !S.menu; S.powMenu = false; render(); break;
+    case "coachmenu": S.coachMenu = !S.coachMenu; S.powMenu = false; render(); break;
+    case "pow_menu": S.powMenu = !S.powMenu; S.powWsz = false; S.menu = false; S.coachMenu = false; render(); break;
     case "grp": S.grp = b.dataset.v; render(); break;
     case "add_group": {
       const n = prompt("Nazwa nowego folderu:", "");
@@ -2881,7 +2980,8 @@ document.addEventListener("click", e=>{
     case "queue_open":    act("queue_open",{item:D.queue[i]}); break;
     case "queue_del":     { const it=D.queue[i]; D.queue.splice(i,1); render(); act("queue_del",{index:i, id:it&&it.id}); } break;
     case "queue_add":
-      if(S.q.name){ act("queue_add",{item:{...S.q}}); S.q={name:"",plan:"",date:""}; render(); } break;
+      if(!S.q.name){ alert("Podaj zawodnika."); break; }
+      act("queue_add",{item:{...S.q}}); S.q={name:"",plan:"",date:""}; render(); break;
     case "create_plan": {
       if(!(FORM["np.name"]||"").trim()){ alert("Podaj nazwę planu."); break; }
       const kto = (FORM["np.new_athlete"]||"").trim()
@@ -2972,6 +3072,7 @@ window.addEventListener("message", ev=>{
   const d = ev.data; if(!d || d.type!=="streamlit:render") return;
   const args = d.args || {};
   document.documentElement.dataset.tryb = args.tryb === "ciemny" ? "ciemny" : "jasny";
+  PO_KOLEI = !!args.po_kolei;
   if(args.data)   D = Object.assign({}, D, args.data);
   if(args.screen) S.screen = args.screen;
   if(args.data)   MAMY_DANE = true;
@@ -3007,16 +3108,27 @@ window.addEventListener("message", ev=>{
 READY(); render();
 window.addEventListener("resize", render);
 // Nowe powiadomienia wchodzą na Start same, co minutę i po powrocie do karty (Filip 2026-12-27: „przede wszystkim ja mam
-// dostawać powiadomienie”). Nie w trakcie pisania i nie pod otwartym oknem: przebieg Streamlita by je zamknął.
-const odswiez = () => {
+// dostawać powiadomienie”). Po powrocie świeże dane dostaje też otwarty plan, lista planów i podopieczni: tydzień dopisany
+// z czatu ma być widać bez klikania (2026-12-29). Nie w trakcie pisania i nie pod otwartym oknem: przebieg Streamlita by je zamknął.
+const odswiez = ekrany => {
   let okno = false;
   try{ okno = !!window.parent.document.querySelector('[data-testid="stDialog"]'); }catch(_){}
-  if(S.screen !== "start" || document.hidden || okno || S.qAdd || S.modal || S.amodal || !document.getElementById("tel").hidden
+  if(!ekrany.includes(S.screen) || document.hidden || okno || zajety() || S.qAdd || S.modal || S.amodal || !document.getElementById("tel").hidden
      || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "")) return;
   act("odswiez");
 };
-setInterval(odswiez, 60000);
-document.addEventListener("visibilitychange", odswiez);
+setInterval(() => odswiez(["start"]), 60000);
+let WROCILEM = 0, FOKUS = true;
+const wrocilem = () => {
+  if(document.hidden || Date.now()-WROCILEM < 3000) return;
+  WROCILEM = Date.now(); odswiez(["start","plan","plans","athletes"]);
+};
+document.addEventListener("visibilitychange", wrocilem);
+setInterval(() => {        // okno czatu obok przeglądarki: karta cały czas widoczna, wraca tylko fokus
+  let f = true; try{ f = parent.document.hasFocus(); }catch(_){}
+  if(f && !FOKUS) wrocilem();
+  FOKUS = f;
+}, 1000);
 </script>
 </body>
 </html>

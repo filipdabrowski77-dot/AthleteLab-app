@@ -851,6 +851,7 @@ def _slj(D: dict, fzv_w_n: dict, lot_cmj: float | None) -> dict:
     wiecej = [_w_asym(nazwa, {d: _fl(_asy(srednia(d, k, "Left"), srednia(d, k, "Right"))) for d in D})
               for k, nazwa in (("Eccentric", "Eccentric Deceleration Mean Force"),
                                ("Concentric", "Concentric Mean Force"))]
+    wiecej = [w for w in wiecej if _ok(w["v"].values())]        # jedna noga: bez asymetrii, więc i bez pustej zakładki
     return _test("SLJ", D, _POLA_SKOKU, wiersze, ["jh", "rsimod"], wiecej=wiecej, pary=pary,
                  sily=[dict(k=k, nazwa=n, j=j, dec=dec, **({"nota": "obie platformy"} if k == "Landing" else {}))
                        for k, (n, j, dec) in _SILY.items()],

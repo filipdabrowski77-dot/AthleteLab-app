@@ -34,7 +34,7 @@ from .training import (_kosz_load, _kosz_save,
                        daty_planu, restore_plan, zostaw_link,
                        ensure_sessions, folder_osoby, get_all_plans,
                        get_or_create_share_token, is_current, new_id,
-                       plan_end, regenerate_share_token, upsert_plan,
+                       plan_end, regenerate_share_token, tydzien_osoby, upsert_plan,
                        upsert_plans)
 
 RECENT_PATH = LIBRARY_DIR / "recent_plans.json"
@@ -64,6 +64,7 @@ def _grupa(cat: str) -> str:
 
 CHROME_CSS = """<style>
 header[data-testid="stHeader"]{display:none!important}
+.stApp .st-key-aph_ack{display:none}
 .stApp div[data-testid="stMainBlockContainer"],
 .stApp div[data-testid="stAppViewBlockContainer"],
 .stApp [data-testid="block-container"],
@@ -428,15 +429,13 @@ def _osoba(nazwa: str) -> str:
         (o for k, o in nazwy.items() if _goly(k) == n), "")
 
 
-def _daj_plan(plan: dict, kto: str) -> bool:
+def _daj_plan(plan: dict, kto: str) -> None:
     """Plan przechodzi na osobę `kto`, a link zostaje przy tej, która go dostała: z nim otworzyłaby plan
     i wyniki testów innej osoby (2026-12-26). Poprawiona pisownia go nie rusza."""
-    inna = bool(plan.get("athlete")) and _goly(plan["athlete"]) != _goly(kto) and bool(plan.get("share_token"))
-    if inna:
+    if plan.get("athlete") and _goly(plan["athlete"]) != _goly(kto) and plan.get("share_token"):
         zostaw_link(plan, plan["share_token"])
         plan["share_token"] = ""
     plan["athlete"] = kto
-    return inna
 
 
 def _przepnij_osobe(stara: str, nowa: str) -> None:
@@ -507,6 +506,10 @@ def rozgrzej_magazyn() -> None:
             ws = _st._czysta_ws((k.get("workspace") or "") if isinstance(k, dict) else "")
             if ws:
                 klucze.append(f"ws/{ws}/exercise_library_own")
+    ev = st.session_state.get("aph_shell")
+    if isinstance(ev, dict) and ev.get("action") == "odswiez" and ev.get("seq") != st.session_state.get("shell_seq"):
+        for k in klucze:          # powrót do karty: plan dopisany przed chwilą z czatu, więc nie z cache
+            _st.invalidate(k)
     _st.kv_get_many(klucze)
 
 
@@ -620,7 +623,7 @@ def _wykonanie_sekcje(s: dict, wk: int, nazwy: dict = {}, bez_filmu=None) -> lis
     i notatką zawodnika; ćwiczenie bez wpisu też jest — widać, czego nie
     zrobił (poza tym, którego w tym tygodniu nie ma). Usunięte z planu tylko z wpisami, z dopiskiem.
     „id” łączy to samo ćwiczenie między tygodniami i podejściami; nazwy = {dawna nazwa: obecna}."""
-    from .training import poza_tygodniem, przecinek_dziesietny, stan_serii, week_params
+    from .training import TESTY_CM, poza_tygodniem, przecinek_dziesietny, stan_serii, week_params
     from .ui_training import (_PV_SEKCJE, _TRK_KOLEJNOSC, _pv_etykiety, _pv_sekcja_kolory, _trk_dawka_pelna,
                               _trk_kg_txt, _trk_max_kg, _trk_rpe_plan, _trk_serie_plan)
     pozycje = [(it, False) for it in (s.get("items") or [])]
@@ -667,6 +670,7 @@ def _wykonanie_sekcje(s: dict, wk: int, nazwy: dict = {}, bez_filmu=None) -> lis
                 # „Core”: zawodnik wpisuje, co zrobił, i w każdym tygodniu może to być co innego
                 "wpisana": nazwa, "dawka": _trk_dawka_pelna(p), "serie": serie, "note": nota,
                 "t": str(it.get("tempo") or "").strip(), "uw": str(it.get("note") or "").strip(),
+                "cm": n in TESTY_CM,            # skok w dal: wynik w cm, nie ciężar (Filip 2026-12-28)
                 "bf": bool(bez_filmu and not usuniete and bez_filmu(it)),
                 # zaczęte i niedokończone („1/4 serii”): 0, gdy całe, nietknięte albo pominięte serie są oznaczone
                 "serii": w_planie if 0 < stany.count("ok") + stany.count("skip") < w_planie else 0,
@@ -687,7 +691,7 @@ def _przebieg(p: dict, bez_filmu=None) -> dict:
     """Cały plan dla trenera: rozpiska i obok wpisy zawodnika (Filip 2026-12-27: „po kliknięciu w powiadomienie widzę
     ten trening, przeklikuję tydzień po tygodniu i A B C”, „widoczność całego planu z planem i wykonaną częścią”).
     dni = treningi planu, w każdym kol = tydzień (powtarzany tydzień: każde podejście osobno); puste = bez ćwiczeń."""
-    from .training import _ma_wpisy, current_week, ktory_raz, nr_tygodnia, podejscia
+    from .training import _ma_wpisy, ktory_raz, nr_tygodnia, podejscia
     from .ui_training import _tr_nazwa_dnia
     sesje, tygodni, dni, puste = ensure_sessions(p), int(p.get("weeks") or 4), [], []
     # plan skrócony po treningu: tydzień z wpisami dalej da się otworzyć (prowadzi do niego powiadomienie)
@@ -725,7 +729,7 @@ def _przebieg(p: dict, bez_filmu=None) -> dict:
             dni.append({**dzien, "kol": kol})
         else:
             puste.append(dzien)
-    koniec, teraz = plan_end(p), current_week(p) or 0
+    koniec, teraz = plan_end(p), tydzien_osoby(p) if is_current(p) else 0
     # daty tygodni z daty startu; po powtórzonym tygodniu dalsze idą później, więc bez dat
     daty = {}
     if koniec and not powody:
@@ -966,16 +970,9 @@ def _profil_pelny(name: str, plans: list[dict]) -> dict:
 
     # tydzień bieżącego planu („tydzień 3 z 4") i dni do jego końca
     biez_tydz = None
-    if d["current"]:
-        try:
-            _start = date.fromisoformat(d["current"].get("start_date") or "")
-            _weeks = int(d["current"].get("weeks") or 4)
-            _minelo = (date.today() - _start).days
-            if 0 <= _minelo < _weeks * 7:
-                biez_tydz = {"nr": _minelo // 7 + 1, "z": _weeks,
-                             "zostalo": _weeks * 7 - _minelo - 1}
-        except ValueError:
-            pass
+    if d["current"] and is_current(d["current"]):
+        biez_tydz = {"nr": tydzien_osoby(d["current"]), "z": int(d["current"].get("weeks") or 4),
+                     "zostalo": (plan_end(d["current"]) - date.today()).days}
     prof = get_profile(name) or {}
     # dyscyplina = folder najnowszego planu z folderem (Football, MMA…)
     folder = next(((p.get("group") or "").strip() for p in d["plans"]
@@ -1256,7 +1253,7 @@ def build_data(screen: str) -> dict:
         if not (koniec and is_current(p) and (koniec - dzis).days <= 7):
             continue
         if any(q.get("athlete") == p.get("athlete")
-               and (q.get("start_date") or "") > koniec.isoformat()[:10]
+               and (q.get("start_date") or "") > (p.get("start_date") or "")
                for q in moje_plany):
             continue
         konczace.append({"id": p["id"], "athlete": p.get("athlete", ""),
@@ -1281,12 +1278,13 @@ def build_data(screen: str) -> dict:
                 # -1: data z telefonu o dzień do przodu (strefa czasowa serwera)
                 if not -1 <= (dzis - doszedl).days <= 14 or not str(wk).isdigit():
                     continue
+                raz = s.get("nr") or ktory_raz(p, wk)
                 powiad.append({"athlete": p.get("athlete", ""),
                                "plan_id": p["id"], "sid": s.get("id", ""), "wk": int(wk),
                                "trening": _tr_nazwa_dnia(s, i),
-                               "week": nr_tygodnia(p, wk), "date": f"{d_:%d.%m}",
-                               "raz": s.get("nr") or (ktory_raz(p, wk) if ktory_raz(p, wk) > 1 else 0),
-                               "_k": (doszedl.isoformat(), d_.isoformat(), int(wk)), "_s": s, "_wk": int(wk)})
+                               "week": nr_tygodnia(p, wk), "date": f"{d_:%d.%m}", "doszlo": f"{doszedl:%d.%m}",
+                               "raz": raz if s.get("nr") or raz > 1 else 0,
+                               "_k": (doszedl.isoformat(), d_.isoformat(), int(wk), 2 * raz), "_s": s, "_wk": int(wk)})
         # podopieczny kliknął „Powtórz Week N” (Filip 2026-12-26: „po kliknięciu ja dostaję info”)
         for r in {(r["wk"], r["nr"]): r for s in ensure_sessions(p) for r in s.get("powtorki") or []}.values():
             d_ = date.fromisoformat(r["kiedy"])
@@ -1294,9 +1292,9 @@ def build_data(screen: str) -> dict:
                 powiad.append({"athlete": p.get("athlete", ""), "week": nr_tygodnia(p, r["wk"]),
                                "plan_id": p["id"], "wk": r["wk"],
                                "date": f"{d_:%d.%m}", "raz": r["nr"] + 1, "powtarza": True,
-                               "powod": r["powod"], "_k": (r["kiedy"], r["kiedy"], r["wk"]), "_s": None, "_wk": r["wk"]})
+                               "powod": r["powod"], "_k": (r["kiedy"], r["kiedy"], int(r["wk"]), 2 * r["nr"] + 1), "_s": None, "_wk": r["wk"]})
     powiad.sort(key=lambda n: n.pop("_k"), reverse=True)
-    # wszystkie z 14 dni, ekran pokazuje 8 i „Wcześniejsze”: przy kilku osobach na linkach obcięta lista
+    # wszystkie z 14 dni, ekran pokazuje 3 i „Więcej”: przy kilku osobach na linkach obcięta lista
     # gubiła treningi sprzed dwóch, trzech dni (Filip 2026-12-27: „mam dostawać powiadomienie po treningu”)
     powiad = powiad[:100]
     # Filip 2026-12-27: krótko, „Filip Dąbrowski wykonał Day C Week 0”, „ikonka x na czerwono i liczba niewykonanych
@@ -1304,7 +1302,6 @@ def build_data(screen: str) -> dict:
     for n in powiad:
         s, nr = n.pop("_s"), n.pop("_wk")
         cw = [] if s is None else [w for sek in _wykonanie_sekcje(s, nr) for w in sek["pozycje"]]
-        n["sex"] = (get_profile(n["athlete"]) or {}).get("sex") or ""
         n["nie"] = sum(any(x["stan"] == "skip" for x in w["serie"]) for w in cw)
         n["uwagi"] = sum(bool(w["note"]) for w in cw) + bool(s and (s.get("uwaga_weeks") or {}).get(str(nr)))
     data["powiadomienia"] = powiad
@@ -1342,7 +1339,7 @@ def build_data(screen: str) -> dict:
     _prof = load_profiles()
     _r = [{**_profil_karta(n, plans), **{k: (_prof.get(_klucz(_prof, n)) or {}).get(k) or "" for k in ("sex", "sport", "notes")}}
           for n in _all_names()]
-    _r.sort(key=lambda k: (0 if k["current"] else 1, k["name"].lower()))
+    _r.sort(key=lambda k: (0 if k["current"] else 1, _goly(k["name"])))
     data["roster"] = _r
     kto = st.session_state.get("profil_osoby") or ""
     # zdjęci z listy — bez tego usunięcie byłoby nieodwracalne
@@ -1558,7 +1555,7 @@ def handle_action(ev: dict) -> None:
         st.rerun()
 
     elif a == "odswiez":
-        pass        # co minutę na Starcie: sam przebieg wczytuje nowe powiadomienia
+        pass        # co minutę na Starcie i po powrocie do karty: świeże dane wczytał rozgrzej_magazyn
 
     elif a == "sciaga":
         # TOOLS w menu (Filip 2026-10-16): ściąga w dużym oknie na każdej stronie
@@ -1736,21 +1733,19 @@ def handle_action(ev: dict) -> None:
         if pola:
             set_info(nowa, **pola)
 
-        zgasl = False
         if przypisz:
             wsz = {p["id"]: p for p in get_all_plans()}
             zmienione = []
             for pid in przypisz:
                 pl = wsz.get(pid)
                 if pl is not None and (pl.get("athlete") or "").strip() != nowa:
-                    zgasl = _daj_plan(pl, nowa) or zgasl
+                    _daj_plan(pl, nowa)
                     zmienione.append(pl)
             upsert_plans(zmienione)
 
         ile = len(przypisz)
         dymek(f"Zapisano: {nowa}"
-              + (f" · przypisano {ile} {_planow(ile)}" if ile else "")
-              + (" · stary link nie działa" if zgasl else ""))
+              + (f" · przypisano {ile} {_planow(ile)}" if ile else ""))
         st.rerun()
 
     elif a == "hide_athlete":
@@ -1918,10 +1913,10 @@ def handle_action(ev: dict) -> None:
         sessions = ensure_sessions(plan)
         # litera od razu w tytule: brana z kolejności powtarzała „Day C” po usunięciu
         # wcześniejszego dnia (2026-12-24)
-        from .dyktando import nowy_tytul
+        from .dyktando import _dodaj_dzien, nowy_tytul
         new_s = {"id": new_id(), "title": nowy_tytul(sessions), "items": [], "done_date": "",
                  "pp_seed": True}
-        sessions.append(new_s)
+        _dodaj_dzien(sessions, new_s)
         upsert_plan(plan)
         ss["tr_reopen_workout"] = ss["nowy_trening"] = (plan["id"], new_s["id"])
         st.rerun()
@@ -2009,9 +2004,8 @@ def handle_action(ev: dict) -> None:
             dymek("Podaj nazwę planu.")
             st.rerun()
         plan["name"] = nazwa
-        zgasl = False
         if kto and kto != plan.get("athlete"):
-            zgasl = _daj_plan(plan, kto)
+            _daj_plan(plan, kto)
             _przypisz_zawodnika(kto)
         plan["group"] = _folder(ev.get("group") or "")
         if not plan["group"] or plan["group"] == plan.get("group2"):
@@ -2020,7 +2014,7 @@ def handle_action(ev: dict) -> None:
         plan["status_set"] = "" if st_ == "Auto" else st_
         upsert_plan(plan)
         touch_recent(plan["id"])
-        dymek(f"Zapisano: {nazwa}" + (" · stary link nie działa" if zgasl else ""), icon="✅")
+        dymek(f"Zapisano: {nazwa}", icon="✅")
         st.rerun()
 
     elif a == "set_group":
@@ -2275,11 +2269,27 @@ def _render_workout_page(plan_id: str, sid: str) -> None:
         st.session_state.pop("tr_open_workout", None)
         st.rerun()
     st.markdown(EDITOR_CSS, unsafe_allow_html=True)
+    otwarte = bool(st.session_state.get("sciagi_otwarte"))
+    pasek = st.container(key="wk_bar")
+    # najpierw edytor, potem przyciski nad nim: wpis z pola, w którym stał kursor, przychodzi razem
+    # z kliknięciem i „← Wróć do planu” zamykało edytor bez pytania (symulacja 2026-12-29)
+    if otwarte:
+        # przycisk pełny, gdy panel otwarty
+        st.markdown("<style>.stApp .st-key-wk_sciagi button{background:var(--aph-glowny)!important;"
+                    "border-color:var(--aph-glowny-l)!important}.stApp .st-key-wk_sciagi button,"
+                    ".stApp .st-key-wk_sciagi button *{color:#fff!important}</style>",
+                    unsafe_allow_html=True)
+        lewa, prawa = st.columns([1.05, 2.6], gap="small")
+        with lewa:
+            _render_sciagi_panel()
+        with prawa:
+            _tr_workout_body(plan_id, sid)
+    else:
+        _tr_workout_body(plan_id, sid)
     brudny = bool(st.session_state.get("pp_dirty"))
     if brudny and st.session_state.get("wk_exit_ask"):
         _pytanie_o_zapis()
-    otwarte = bool(st.session_state.get("sciagi_otwarte"))
-    with st.container(key="wk_bar"):
+    with pasek:
         c1, c2, c3 = st.columns([1.3, 6, 1], vertical_alignment="center")
         if c1.button("← Wróć do planu", key="wk_back"):
             if brudny:
@@ -2296,19 +2306,6 @@ def _render_workout_page(plan_id: str, sid: str) -> None:
         if c3.button("Tools", key="wk_sciagi", use_container_width=True):
             st.session_state["sciagi_otwarte"] = not otwarte
             st.rerun()
-    if not otwarte:
-        _tr_workout_body(plan_id, sid)
-        return
-    # przycisk pełny, gdy panel otwarty
-    st.markdown("<style>.stApp .st-key-wk_sciagi button{background:var(--aph-glowny)!important;"
-                "border-color:var(--aph-glowny-l)!important}.stApp .st-key-wk_sciagi button,"
-                ".stApp .st-key-wk_sciagi button *{color:#fff!important}</style>",
-                unsafe_allow_html=True)
-    lewa, prawa = st.columns([1.05, 2.6], gap="small")
-    with lewa:
-        _render_sciagi_panel()
-    with prawa:
-        _tr_workout_body(plan_id, sid)
 
 
 def _sciaga_duza(id_: str) -> None:
@@ -2535,7 +2532,7 @@ def render_shell() -> None:
     if exview:
         extra["exview"] = exview
 
-    ev = app_shell(screen=screen, data=data, tryb=wyglad.tryb(), height=980, key="aph_shell", **extra)
+    ev = app_shell(screen=screen, data=data, tryb=wyglad.tryb(), height=980, key="aph_shell", po_kolei=True, **extra)
 
     if isinstance(ev, dict) and ev.get("seq") \
             and ev.get("seq") != st.session_state.get("shell_seq"):
@@ -2543,3 +2540,7 @@ def render_shell() -> None:
         if isinstance(ev.get("exview"), dict):
             st.session_state["shell_exview"] = ev["exview"]
         handle_action(ev)
+    # numer wykonanego kliknięcia: powłoka wysyła następne dopiero po nim (SEND w index.html)
+    with st.container(key="aph_ack"):
+        st.markdown(f"<i class='aph-ack'>{html.escape(str(st.session_state.get('shell_seq') or ''))}</i>",
+                    unsafe_allow_html=True)

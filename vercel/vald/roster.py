@@ -93,7 +93,8 @@ def testy_z_planu(plan: dict, mapa: "dict[str, str] | None" = None) -> list[dict
                     "exercise": nazwa,
                     "part": partia(nazwa, mapa),
                     "rm": m.group(1) or "",
-                    "date": data_tygodnia(plan, nr),
+                    # dzień zrobionego treningu; bez niego poniedziałek z planu (po „Powtórz Week” to inny tydzień)
+                    "date": str((s.get("done_weeks") or {}).get(str(nr)) or "")[:10] or data_tygodnia(plan, nr),
                     "week": str(nr),
                     "dose": zapis,
                     # co zawodnik wpisał w telefonie po teście (jeśli wpisał)
@@ -108,6 +109,7 @@ def testy_z_planu(plan: dict, mapa: "dict[str, str] | None" = None) -> list[dict
 
 def profil(name: str, plans: list[dict], *, dzis: date | None = None) -> dict:
     """Jedna osoba: plan bieżący, plany wcześniejsze, testy siły."""
+    from .training import czeka_na_poprzedni, powtorzone
     dzis = dzis or date.today()
     moje = [p for p in plans if (p.get("athlete") or "").strip() == name.strip()]
 
@@ -126,8 +128,8 @@ def profil(name: str, plans: list[dict], *, dzis: date | None = None) -> dict:
         start = _iso(p.get("start_date") or "")
         if not start:
             continue
-        koniec = start + timedelta(weeks=int(p.get("weeks") or 4))
-        if start <= dzis < koniec:
+        koniec = start + timedelta(weeks=int(p.get("weeks") or 4) + len(powtorzone(p)))
+        if start <= dzis < koniec and not czeka_na_poprzedni(p, moje, dzis):
             biezacy = p
             break
 

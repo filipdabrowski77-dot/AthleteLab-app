@@ -498,8 +498,6 @@ def _zbuduj(plan: dict, skala: float = 1.0) -> tuple[bytes, int]:
             prep = _sec_items(items, "Prep")
             prep2 = _sec_items(items, "Prep 2")
             cond = _sec_items(items, "Conditioning")
-            reszta = [it for it in items if it.get("section") == "Plyo & Power"] \
-                + _sec_items(items, "Main")
 
             # nagłówek: po lewej trening i zawodnik, na środku herb klubu,
             # po prawej data (Filip 2026-08-24 — nazwa planu z rogu znika)
@@ -541,7 +539,8 @@ def _zbuduj(plan: dict, skala: float = 1.0) -> tuple[bytes, int]:
                 ("LINEBELOW", (0, -1), (-1, -1), 1.1, _AKCENT)]))
             el += [nag, Spacer(1, 5)]
 
-            grupy = _grupy(reszta)
+            grupy = _grupy([it for it in items if it.get("section") == "Plyo & Power"]) \
+                + _grupy(_sec_items(items, "Main"))
             # siatka ma TYLKO rozpisane serie — bez pustych IV/V/VI
             # (Filip 2026-08-24: „wyjeb te serie, bo i tak nic nie ma").
             # Wysokość liczona per blok, żeby siatki w rzędzie były równe.

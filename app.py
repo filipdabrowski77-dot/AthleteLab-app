@@ -49,13 +49,15 @@ from vald.profiles import (
     get_profile,
     get_test_note,
     list_profile_names,
+    load_profiles,
+    podpiete,
     rename_profile,
     save_profile,
     save_test_note,
     set_hidden,
     zmien_vald,
 )
-from vald.shell import _przepnij_osobe, dymek
+from vald.shell import _all_names, _przepnij_osobe, dymek
 from vald.training import get_all_plans
 from vald.parser import (
     ATHLETE_CANDIDATES,
@@ -4622,6 +4624,8 @@ def main() -> None:
         from vald.shell import render_shell
         try:
             render_shell()
+            from vald import store as _s
+            _s.kopia_dnia()            # raz dziennie, na dysk
         except RuntimeError as e:
             # magazyn niedostępny (sieć/TLS/Supabase) — komunikat zamiast
             # ściany traceballa na ekranie trenera (Filip 2026-09-20)
@@ -4715,6 +4719,9 @@ def main() -> None:
             st.session_state["_pending_athlete_open"] = pivot_name
             st.success(f"✅ Pobrałem testy {pivot_name}. Otwieram dashboard…")
             st.rerun()
+        elif "brak kandydatów w VALD" in log:       # nowa osoba, której na platformach jeszcze nie było: od razu jej ekran
+            st.session_state["_pending_athlete_open"] = st.session_state["_poza_vald"] = pivot_name
+            st.rerun()
         else:
             st.error(f"❌ Auto-import testów {pivot_name} nieudany.")
             with st.expander("Log", expanded=True):
@@ -4745,7 +4752,11 @@ def _render_profile_only_state(name: str) -> None:
     Spójny z głównym widokiem athlete — używa nowy hero (jak po dodaniu testów)."""
     # Hero z avatar/identity (taki sam jak dla zawodników z testami)
     _render_athlete_hero(name, df=None, athlete_col=None, splits=None)
-    st.info("Brak testów.")
+    if _testy_z_planu(name):
+        st.rerun()
+    st.info("Brak testów." + (f" W VALD nie ma osoby „{name}”." if st.session_state.get("_poza_vald") == name else ""))
+    if st.button("Wpisz test", key="btn_wpisz_test"):
+        _otworz_wpisz_test(name)
 
 
 _PER_ATHLETE_STATE_PREFIXES = (
@@ -4888,6 +4899,12 @@ def _athlete_activity_status(
     return "overdue", days
 
 
+def _profil_w_podopiecznych(name: str) -> str | None:
+    """Nazwa, pod którą osoba z testów stoi na liście Podopiecznych; None, gdy jej tam nie ma (np. ukryta)."""
+    profil = podpiete(load_profiles()).get(name, name)
+    return profil if profil in _all_names() else None
+
+
 def _render_athlete_hero(
     name: str,
     df: pd.DataFrame | None,
@@ -4943,6 +4960,11 @@ def _render_athlete_hero(
         ".stApp .st-key-aph_hero_trener button{min-height:36px !important;padding:0 14px !important;"
         "border-radius:10px !important;white-space:nowrap}"
         ".stApp .st-key-aph_hero_trener button p{font-size:13.5px !important;font-weight:600 !important}"
+        # żółty jak kafelek „Performance testing” na profilu: ta sama droga w drugą stronę
+        ".stApp .st-key-btn_do_profilu button{border-color:color-mix(in srgb,#f2c230 48%,var(--aph-line)) !important;"
+        "background:color-mix(in srgb,#f2c230 13%,var(--aph-card)) !important}"
+        ".stApp .st-key-btn_do_profilu button:hover{border-color:#f2c230 !important;"
+        "background:color-mix(in srgb,#f2c230 20%,var(--aph-card)) !important}"
         ".stApp .st-key-aph_hero_nav{gap:2px !important}"
         ".stApp .st-key-aph_hero_actions{gap:8px !important}"
         ".stApp .aphx-av{position:relative;width:44px;height:44px;border-radius:13px;"
@@ -5000,7 +5022,15 @@ def _render_athlete_hero(
             unsafe_allow_html=True, width="stretch",
         )
         with st.container(key="aph_hero_trener"):       # przycisk wstawia _pt_widok, gdy z testów wychodzą zalecenia
-            trener = st.empty()
+            trener = st.container(horizontal=True, gap="small")
+            # do profilu z planami bez szukania osoby w Podopiecznych (Filip 2026-12-29)
+            profil = _profil_w_podopiecznych(name)
+            if profil and trener.button("Profil i plany →", key="btn_do_profilu"):
+                if st.session_state.get("profil_osoby") != profil:      # inna osoba niż ostatnio: od przeglądu, jak z listy
+                    (st.session_state.get("shell_exview") or {}).pop("profTab", None)
+                st.session_state["profil_osoby"] = profil
+                st.session_state["app_mode"] = "athletes"
+                st.rerun()
         with st.container(key="aph_hero_actions", horizontal=True,
                           vertical_alignment="center", gap="small"):
             if st.button(":material/edit:", key=f"btn_edit_hero_{name}", help="Edytuj profil"):
@@ -5012,7 +5042,7 @@ def _render_athlete_hero(
                     _ls = _last_api_pull_at()
                     _vald_sync_menu(_humanize_since(_ls) if _ls is not None else "brak pulla")
             # wybrana pozycja zamyka menu: przesunięte o jeden element to dla Streamlita nowe menu
-            if any(st.session_state.get(k) for k in ("btn_normy", "btn_notatka", "btn_usun_dzien")):
+            if any(st.session_state.get(k) for k in ("btn_normy", "btn_wpisz_test_menu", "btn_notatka", "btn_usun_dzien")):
                 st.session_state["_menu_nr"] = st.session_state.get("_menu_nr", 0) + 1
             if st.session_state.get("_menu_nr", 0) % 2:
                 st.empty()
@@ -5022,6 +5052,8 @@ def _render_athlete_hero(
                     st.session_state["_profile_dialog_splits"] = _normy_proby(name, splits)
                     _athlete_profile_view_dialog(sekcje)
                 if splits:
+                    if st.button("Wpisz test", key="btn_wpisz_test_menu", use_container_width=True):
+                        _otworz_wpisz_test(name)
                     if st.button("Notatka", key="btn_notatka", use_container_width=True):
                         _test_note_dialog(name, splits)
                 # także bez testów: ostatni skasowany dzień przywraca się w tym samym oknie
@@ -5052,28 +5084,48 @@ def _pt_czeka(name: str, dane: dict) -> list:
         return []
 
 
-_PROB_RECZNIE = 5       # pól na próby w jednym wierszu okna „Wpisz test”
+_PROB_RECZNIE = 5       # pól na próby w jednym wierszu okna „Wpisz test”; dzień z większą liczbą prób ma ich tyle, ile trzeba
+
+
+def _testy_z_planu(name: str) -> int:
+    """Testy, które podopieczny wpisał w planie na telefonie, wchodzą do biblioteki. Zwraca liczbę nowych prób."""
+    from vald import testy_reczne
+    try:
+        return testy_reczne.z_planu(name, get_all_plans())
+    except Exception:               # bez sieci zostaje to, co już jest w bibliotece
+        logging.getLogger("vald.pt").exception("testy z planu: %s", name)
+        return 0
 
 
 @st.dialog("Wpisz test", width="large")
 def _okno_wpisz_test(name: str) -> None:
     """Skok w dal, próba po próbie. Data z zapisanym już testem wczytuje jego próby do poprawienia."""
     from vald import testy_reczne
-    dzien = st.date_input("Data testu", value="today", max_value="today", format="DD.MM.YYYY", key="wpisz_test_data")
-    if not dzien:
-        return
-    dzien = dzien.isoformat()
+    dzien = st.session_state.get("wpisz_test_data", pd.Timestamp.now().date())
+    dzien = dzien.isoformat() if dzien else ""
     byly, pola = testy_reczne.dni(name).get(dzien) or {}, {}
-    uklad = [2] + [1] * _PROB_RECZNIE
-    for k, i in zip(st.columns(uklad)[1:], range(1, _PROB_RECZNIE + 1)):
+    # wpisane, a niezapisane próby zostają przy zmianie daty na dzień bez testu
+    robocze = st.session_state.setdefault("_wpisz_test_robocze", {})
+    wiersze = (("BJ", "", "Broad Jump"), ("SLBJ", "L", "SL Broad Jump · lewa"), ("SLBJ", "P", "SL Broad Jump · prawa"))
+    sa = {(typ, noga): [f"{x:g}".replace(".", ",") for x in ((byly.get(typ) or {}).get(noga) if noga else byly.get(typ)) or []]
+          for typ, noga, _ in wiersze} if byly else robocze
+    ile_prob = max([_PROB_RECZNIE, *map(len, sa.values())])
+    uklad = [2] + [1] * ile_prob
+    for k, i in zip(st.columns(uklad)[1:], range(1, ile_prob + 1)):
         k.markdown(f"Próba {i}")
-    for typ, noga, nazwa in (("BJ", "", "Broad Jump"), ("SLBJ", "L", "SL Broad Jump · lewa"), ("SLBJ", "P", "SL Broad Jump · prawa")):
-        cm = (byly.get(typ) or {}).get(noga) if noga else byly.get(typ)
-        cm = [f"{x:g}".replace(".", ",") for x in cm or []] + [""] * _PROB_RECZNIE
+    for typ, noga, nazwa in wiersze:
+        cm = [*(sa.get((typ, noga)) or []), *[""] * ile_prob]
         kol = st.columns(uklad, vertical_alignment="center")
         kol[0].markdown(nazwa)
         pola[typ, noga] = [k.text_input(f"{nazwa}, próba {i + 1}", value=cm[i], placeholder="cm", label_visibility="collapsed",
                                         key=f"wpisz_test_{dzien}_{typ}{noga}_{i}") for i, k in enumerate(kol[1:])]
+    if not byly:
+        robocze.update(pola)
+    # data na górze okna, w kodzie strony za próbami: okno ustawia kursor w pierwszym polu, a z datą rozwijało kalendarz na próby
+    st.html('<style>[role="dialog"] .st-key-wpisz_test_data{order:-1}</style>')
+    st.date_input("Data testu", value="today", max_value="today", format="DD.MM.YYYY", key="wpisz_test_data")
+    if not dzien:
+        return
     if st.button("Zapisz", type="primary", key="wpisz_test_zapisz"):
         try:
             ile = testy_reczne.wpisz(name, dzien, {"BJ": pola["BJ", ""], "SLBJ": {n: pola["SLBJ", n] for n in "LP"}})
@@ -5081,23 +5133,23 @@ def _okno_wpisz_test(name: str) -> None:
             st.error(f"Nie zapisałem: {e}")
         else:
             if ile or byly:                 # wyczyszczone pola usuwają test z tego dnia
+                robocze.clear()
                 st.rerun()
             st.error("Wpisz choć jedną próbę.")
+
+
+def _otworz_wpisz_test(name: str) -> None:
+    st.session_state.pop("_wpisz_test_robocze", None)       # liczby z poprzedniego otwarcia, może innej osoby
+    _okno_wpisz_test(name)
 
 
 def _pt_widok(name: str, trener) -> None:
     """Testy zawodnika (views/pt_panel) — jedyny widok wyników (Filip 2026-12-23)."""
     from vald import pt_dane, testy_reczne, wyglad, zalecenia
     from views.pt_panel import pt_panel
+    if _testy_z_planu(name):
+        st.rerun()                      # nagłówek strony ma już datę nowego testu
     reczne = bool(testy_reczne.dni(name))
-    if reczne:                          # testy, które zawodnik wpisał w planie na telefonie
-        try:
-            nowe = testy_reczne.z_planu(name, get_all_plans())
-        except Exception:               # bez sieci zostaje to, co już jest w bibliotece
-            nowe = 0
-            logging.getLogger("vald.pt").exception("testy z planu: %s", name)
-        if nowe:
-            st.rerun()                  # nagłówek strony ma już datę nowego testu
     try:
         sex = _current_athlete_sex()
         dane = pt_dane.zbuduj(
@@ -5154,7 +5206,7 @@ def _pt_widok(name: str, trener) -> None:
     if any(dane["trener"].values()) and trener.button("Dla trenera", key="btn_dla_trenera"):
         st.session_state["_pt_start"] = (name, "#/trener", str(time.time_ns()))
     if reczne and trener.button("Wpisz test", key="btn_wpisz_test"):
-        _okno_wpisz_test(name)
+        _otworz_wpisz_test(name)
     start = st.session_state.get("_pt_start") or ("", None, "")
     start = start if start[0] == name else ("", None, "")
     # pasek przewijania zawsze na miejscu: gdy raz był, a raz nie, panel przy oknie ~880 px przełączał układ w kółko
@@ -5428,10 +5480,17 @@ def _przywroc_dzien(name: str, typ: str, dzien: str) -> tuple[bool, str]:
 @st.dialog("Usuń dzień testowy", width="medium")
 def _usun_dzien_dialog(name: str, splits: dict[str, pd.DataFrame]) -> None:
     """Usuwa z biblioteki jeden test z jednego dnia i przywraca skasowane. Pojedynczą próbę wyłącza „nie licz” na wykresie."""
-    def nazwa(t: str) -> str:
-        return TEST_LABELS.get(t, t).split(" — ")[0]
+    from vald.pt_dane import NAZWY
+    from vald.testy_reczne import TYPY as RECZNE
 
-    typy = [t for t in ENABLED_TEST_TYPES if t in splits and not splits[t].empty]
+    def nazwa(t: str) -> str:
+        return TEST_LABELS[t].split(" — ")[0] if t in TEST_LABELS else NAZWY[t][3] if t in NAZWY else t
+
+    # reszta testów (ASH, Hamstring, skoki w dal…) siedzi w splits razem, pod „UNKNOWN”
+    splits = {**{t: s for t, s in splits.items() if t != "UNKNOWN"},
+              **{str(t): s for t, s in (splits["UNKNOWN"].groupby("Test Type") if "UNKNOWN" in splits else ())}}
+    typy = sorted((t for t in splits if not splits[t].empty),
+                  key=lambda t: ([*ENABLED_TEST_TYPES, *NAZWY].index(t) if t in (*ENABLED_TEST_TYPES, *NAZWY) else 99, t))
     if typy:
         k1, k2 = st.columns(2)
         typ = k1.selectbox("Test", typy, format_func=nazwa, key="dlg_usun_typ")
@@ -5447,7 +5506,8 @@ def _usun_dzien_dialog(name: str, splits: dict[str, pd.DataFrame]) -> None:
         st.info("Brak testów.")
 
     try:
-        skasowane = get_deleted_test_days(name)
+        # skoków w dal nie ma w VALD, więc nie ma skąd ich przywrócić: wpisuje się je od nowa w „Wpisz test”
+        skasowane = [x for x in get_deleted_test_days(name) if x[1] not in RECZNE]
     except ValueError as e:
         st.error(f"Nie pokażę skasowanych: {e}")
         return
@@ -6492,9 +6552,9 @@ def _wspolny_dzien(splits: dict[str, pd.DataFrame], *testy: str) -> dict[str, pd
 
 def _normy_sekcje(splits: dict[str, pd.DataFrame]) -> list[str]:
     """Zakładki okna NORMS."""
-    # SL CMJ nie ma norm/PB (L/P z jednego dnia) — bez pustej zakładki
+    # SL CMJ nie ma norm/PB (L/P z jednego dnia), a Ankle i Knee ISO push listy metryk — bez pustej zakładki
     test_keys = [t for t in ENABLED_TEST_TYPES
-                 if t != "SLJ" and t in splits and not splits[t].empty]
+                 if t != "SLJ" and METRICS_BY_TEST.get(t) and t in splits and not splits[t].empty]
     # DSI zawsze widoczne (jeśli jest jakikolwiek test) — bez IMTP pokazuje komunikat,
     # co go aktywuje. Tak Filip chce.
     return (test_keys + (["EUR"] if {"CMJ", "SJ"} <= set(test_keys) else [])

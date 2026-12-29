@@ -8,6 +8,16 @@
 <meta name="robots" content="noindex, nofollow">
 <link rel="apple-touch-icon" href="/aph-trener-180.png">
 <title>Twój plan — AthleteLab</title>
+<script>
+/* Bezpiecznik (Filip 2026-12-28: „żeby się nie rozwaliło na telefonie u kogoś”): gdy ta wersja nie ruszy na czyimś
+   telefonie, otwiera się poprzednia. Wpisy zostają (ta sama pamięć). Osobny skrypt, stary zapis: ma ruszyć wszędzie. */
+function poprzednia() {
+  if (window.wraca || !/^\/(index\.html)?$/.test(location.pathname) || navigator.onLine === false) return;
+  window.wraca = true;
+  location.replace("/poprzednia/" + location.search);
+}
+addEventListener("load", function () { setTimeout(function () { if (!window.wstala) poprzednia(); }, 4000); });
+</script>
 <!-- media=print: czcionka dochodzi w tle; zwykły arkusz trzymał pusty ekran, dopóki serwer
      Google nie odpowiedział (słaby zasięg na siłowni: ponad 14 s, 2026-12-25) -->
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Barlow+Condensed:wght@500;600;700&display=swap">
@@ -52,6 +62,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .kp{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--dim);margin:9px 0 0;font-variant-numeric:tabular-nums}
 .kp b{color:var(--ink);font-weight:700}
 .kp .niewysl,.kp .niewysl b{color:var(--zloto)}
+.k.zal .cta{margin-top:10px}
 .cta{display:flex;align-items:center;justify-content:space-between;min-height:54px;margin-top:16px;padding:0 16px;border-radius:6px;
   background:var(--ink);color:#0f1011;font-family:var(--waski);font-size:22px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .cta i{font-style:normal;font-family:'Archivo',sans-serif;font-size:20px;font-weight:600}
@@ -290,7 +301,8 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   // "plany" (lista poprzednich), "testy" (Performance tests)
   // d = aktualny plan, stary = poprzedni plan otwarty do obejrzenia (albo null)
   const S = { d: null, stary: null, stare: {}, sid: null, wk: null, widok: "dom", ostatni: null,
-              gotowy: false, wynik: null, offline: false, blad: "", zPamieci: false, tryb: "", powt: "", powod: "", kropka: {} };
+              gotowy: false, wynik: null, offline: false, blad: "", zPamieci: false, tryb: "", powt: "", powod: "", kropka: {},
+              wyslany: "", tWyslany: 0, wymus: "", biezacy: null };
   const api = (n) => `/api/${n}?plan=${encodeURIComponent(TOKEN)}` + (WS ? `&ws=${encodeURIComponent(WS)}` : "");
   const P = () => S.stary || S.d;          // plan, który jest teraz na ekranie
 
@@ -302,7 +314,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   const PAM_DNI = 14;
   function zapamietaj(d) {
     try {
-      localStorage.setItem(PAM, JSON.stringify({ t: Date.now(), d }));
+      localStorage.setItem(PAM, JSON.stringify({ t: tPobrano, d }));
       if (!PODGLAD) localStorage.setItem(LINK, JSON.stringify({ plan: TOKEN, ws: WS }));
     } catch (e) { /* pełna pamięć — trudno */ }
   }
@@ -320,18 +332,24 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   const zCw = (d, w) => d.treningi.filter((t) => t.ma_cw && (t.done.includes(String(w))
     || ((d.dane[`${t.id}|${w}`] || {}).karty || []).length > 0));
   function tydzienZrobiony(d, w) {
-    return d.treningi.some((t) => t.ma_cw) && zCw(d, w).every((t) => t.done.includes(String(w)));
+    return d.treningi.some((t) => t.ma_cw) && zCw(d, w).every((t) => t.opcja || t.done.includes(String(w)));
   }
+  // dzień z „opcjonalny” w nazwie: przypomina się do końca swojego tygodnia, ale następnego nie zamyka
+  const nieZrobiony = (t, w) => !t.done.includes(String(w)) && !(t.pomin || []).includes(String(w));
   const ktoryRaz = (d, w) => ((d.powtorki || {})[w] || {}).raz || 1;       // 2 = tydzień robiony od nowa
   const powt = (d, w) => { const r = ktoryRaz(d, w); return r < 2 ? "" : r === 2 ? " (powtórka)" : ` (powtórka ${r - 1})`; };
   function pierwszyOtwarty(d) {
     const n = d.plan.tygodnie;
-    for (let w = 1; w <= n; w++) if (!tydzienZrobiony(d, w)) return w;
+    for (let w = 1; w <= n; w++) if (d.treningi.some((t) => t.ma_cw) ? zCw(d, w).some((t) => nieZrobiony(t, w)) : w) return w;
     return n;
+  }
+  function pierwszyWymagany(d) {
+    for (let w = 1; w <= d.plan.tygodnie; w++) if (!tydzienZrobiony(d, w)) return w;
+    return d.plan.tygodnie;
   }
   function pierwszyDzien(d, w) {
     const z = zCw(d, w);
-    return (z.find((t) => !t.done.includes(String(w))) || z[0] || d.treningi[0] || {}).id || null;
+    return (z.find((t) => nieZrobiony(t, w)) || z[0] || d.treningi[0] || {}).id || null;
   }
   // wybór poprawny dla planu na ekranie; brak = domyślny (pierwszy niezrobiony)
   function domyslny() {
@@ -367,7 +385,9 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const wk = parseInt(w.wk, 10);
     if (d.treningi.some((t) => t.id === w.sess_id) && wk >= 1 && wk <= d.plan.tygodnie) {
       S.ostatni = { sid: w.sess_id, wk };
-      if (S.widok === "plan" && !S.stary) { S.sid = w.sess_id; S.wk = wk; }
+      // po przeładowaniu zostaje dzień, który był otwarty (zapiszWybor): wracał tamten, choćby dawno wysłany,
+      // i nowe ciężary trafiałyby do niego (symulacja 2026-12-29)
+      if (S.widok === "plan" && !S.stary && !(history.state || {}).sid) { S.sid = w.sess_id; S.wk = wk; }
     }
   }
 
@@ -378,51 +398,78 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     try { return JSON.parse(localStorage.getItem("aph.zaw.outbox." + d.kolejka) || "[]").filter((o) => o && o.plan_id === d.plan.id); } catch (e) { return []; }
   }
   const niewyslane = (d) => kolejka(d).filter((o) => Date.now() - (+o.t || 0) < 12 * 3600 * 1000);
-  // trening wysłany przed chwilą zostaje na ekranie ze swoim ✓, choćby ruszył już nowy plan
-  const trwa = (ops) => !S.d || PODGLAD ? "" : ops.length || (S.widok === "plan" && S.wyslany === S.d.plan.id) ? S.d.plan.id : "";
+  // trening wysłany przed chwilą zostaje na ekranie ze swoim ✓, choćby ruszył już nowy plan; po 3 h już ten nowy
+  // (karta zostawiona na skończonym planie nie przechodziła na następny, 2026-12-29)
+  const swiezoWyslany = () => S.widok === "plan" && S.wyslany === S.d.plan.id && Date.now() - S.tWyslany < 3 * 3600 * 1000;
+  const trwa = (ops) => !S.d || PODGLAD ? "" : S.wymus || (ops.length || swiezoWyslany() ? S.d.plan.id : "");
+  // Wpisy z planu, który już nie jest aktualny: blok się skończył, zanim ktoś stuknął „Zakończ trening” (2026-12-29).
+  // Czekały po cichu do pierwszego „Zakończ” w nowym planie, a trener nie wiedział, że ten trening był
+  function zalegly(d) {
+    if (PODGLAD) return null;
+    try {
+      return JSON.parse(localStorage.getItem("aph.zaw.outbox." + d.kolejka) || "[]")
+        .filter((o) => o && o.typ === "cwiczenie" && o.plan_id !== d.plan.id).sort((a, b) => (+b.t || 0) - (+a.t || 0))[0] || null;
+    } catch (e) { return null; }
+  }
+  // Odpowiedź urwana w połowie albo strona logowania Wi-Fi zamiast planu zatrzymywała całą stronę: teraz to samo co brak
+  // zasięgu. Serwer kończy po 30 s, dłużej wisi tylko zerwane połączenie, a czekało na nie wszystko inne (symulacja 2026-12-29)
+  async function zapytaj(url, opcje) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 40000);
+    try {
+      const r = await fetch(url, Object.assign({ cache: "no-store", signal: c.signal }, opcje));
+      return { ok: r.ok, status: r.status, d: await r.json().catch(() => null) };
+    } finally { clearTimeout(t); }
+  }
+  const bezMiejsca = (d, ops) => ops.some((o) => !d.plan || d.plan.id !== o.plan_id || !d.treningi.some((t) => t.id === o.sess_id) || +o.wk > d.plan.tygodnie);
+  let wysylki = 0;                         // zmienia się przed każdą wysyłką i po niej
   async function pobierz() {
-    const ops = S.d ? niewyslane(S.d) : [], tw = trwa(ops);
-    const r = await fetch(api("plan") + (tw ? "&trwa=" + encodeURIComponent(tw) : ""), { cache: "no-store" });
-    if (!r.ok && r.status !== 404) throw new Error("HTTP " + r.status);
-    const d = await r.json().catch(() => ({}));
+    const ops = S.d ? niewyslane(S.d) : [], tw = trwa(ops), nr = wysylki;
+    const { ok, status, d } = await zapytaj(api("plan") + (tw ? "&trwa=" + encodeURIComponent(tw) : ""));
+    if (!d || !(ok ? d.plan && d.treningi && d.dane : status === 404 && d.blad)) throw new Error("HTTP " + status);
+    if (nr !== wysylki) return;            // w międzyczasie poszedł trening: ten plan jest sprzed zapisu i czyścił go z ekranu (symulacja 2026-12-29)
     S.offline = false; S.zPamieci = false; tPobrano = Date.now();
+    if (S.wymus && (d.plan || {}).id !== S.wymus) return;         // starego planu nie ma: zostaje aktualny
     // plan albo dzień zniknął w trakcie: podopieczny kończy ten, który ma w telefonie; wyniki i tak dojdą
-    if (ops.some((o) => !d.plan || d.plan.id !== o.plan_id || !d.treningi.some((t) => t.id === o.sess_id) || +o.wk > d.plan.tygodnie)) return;
-    if (r.status === 404) { S.d = null; S.stary = null; S.blad = d.kod === "brak_planu" ? "brak_planu" : "nieaktywny"; return; }
+    if (!S.wymus && bezMiejsca(d, ops)) return;
+    if (status === 404) { S.d = null; S.stary = null; S.blad = d.kod === "brak_planu" ? "brak_planu" : "nieaktywny"; return; }
     S.d = d; S.blad = "";
-    zapamietaj(S.d);
+    if (!S.wymus) zapamietaj(S.d);
     domyslny();
   }
   async function pobierzStary(id) {
     if (S.stare[id]) return S.stare[id];
-    const r = await fetch(api("plan") + "&stary=" + encodeURIComponent(id), { cache: "no-store" });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    S.stare[id] = await r.json();
+    const { ok, status, d } = await zapytaj(api("plan") + "&stary=" + encodeURIComponent(id));
+    if (!ok || !d || !d.plan) throw new Error("HTTP " + status);
+    S.stare[id] = d;
     return S.stare[id];
   }
   async function wyslij(ops) {
-    const r = await fetch(api("zapisz"), { method: "POST", cache: "no-store",
+    wysylki++;
+    try { await wyslijTeraz(ops); } finally { wysylki++; }
+  }
+  async function wyslijTeraz(ops) {
+    const { ok, status, d: j } = await zapytaj(api("zapisz") + (S.d ? "&trwa=" + encodeURIComponent(S.d.plan.id) : ""), { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ops }) });
-    const j = await r.json().catch(() => ({}));
-    if (r.status === 404) {                      // „Nowy link” w trakcie treningu: wpisy czekają na nowy link w tym telefonie
+    if (status === 404 && j && j.blad) {                      // „Nowy link” w trakcie treningu: wpisy czekają na nowy link w tym telefonie
       S.blad = "wylaczony"; S.offline = false;
       S.wynik = { ack: [], odrzucone: [], blad: "Link wyłączony" };
       return;
     }
-    if (!r.ok) {                                 // magazyn padł: pasek z powodem, telefon ponowi
-      S.wynik = { ack: [], odrzucone: [], blad: j.blad || ("Błąd " + r.status) };
+    if (!ok) {                                   // magazyn padł: pasek z powodem, telefon ponowi
+      S.wynik = { ack: [], odrzucone: [], blad: (j && j.blad) || ("Błąd " + status) };
       S.offline = false; return;
     }
-    S.wynik = { ack: j.ack || [], odrzucone: j.odrzucone || [], blad: j.blad || "" };
-    if (j.dane) { S.d = j; S.blad = ""; S.zPamieci = false; tPobrano = Date.now(); S.wyslany = j.plan.id; zapamietaj(j); domyslny(); }
+    if (!j || !j.ack) throw new Error("niepełna odpowiedź");
+    S.wynik = { ack: j.ack, odrzucone: j.odrzucone || [], blad: j.blad || "" };
+    if (j.dane) { S.d = j; S.blad = ""; S.zPamieci = false; tPobrano = Date.now(); S.wyslany = j.plan.id; S.tWyslany = Date.now(); if (!S.wymus) zapamietaj(j); S.wymus = ""; domyslny(); }
     S.offline = false;
   }
   // bez zasięgu: próbuję co kilkanaście sekund i od razu po powrocie sieci / odblokowaniu
   let tPonow = null, odswiezanie = false, tPobrano = 0;
   function pilnujSieci() {
     clearTimeout(tPonow);
-    if (!TOKEN || S.blad === "nieaktywny" || !(S.offline || S.zPamieci || (!S.d && S.blad))) return;   // „brak_planu” sprawdzam dalej
-    tPonow = setTimeout(odswiez, 12000);
+    if (!TOKEN || !(S.offline || S.zPamieci || (!S.d && S.blad))) return;   // „brak_planu” sprawdzam dalej
+    tPonow = setTimeout(odswiez, S.blad === "nieaktywny" ? 60000 : 12000);
   }
   async function odswiez() {
     if (odswiezanie || !TOKEN) return;
@@ -435,7 +482,22 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   // karta zostaje w telefonie otwarta dniami: po powrocie do niej plan pobieram od nowa (nie częściej niż
   // co minutę) — inaczej zmiany trenera było widać dopiero po ręcznym przeładowaniu (ścieżka zawodnika
   // 2026-12-24). Wpisy z telefonu zostają: komponent nakłada je na świeże dane.
-  function poPowrocie() { if (!document.hidden && (S.offline || S.zPamieci || Date.now() - tPobrano > 60000)) odswiez(); }
+  function poPowrocie() {
+    if (document.hidden) return;
+    zDrugiejKarty();
+    if (S.offline || S.zPamieci || Date.now() - tPobrano > 60000) odswiez();
+  }
+  // Ten sam link w drugiej karcie: nowszy plan, który ona pobrała albo wysłała, wchodzi od razu, także bez zasięgu — stara karta
+  // pokazywała trening sprzed wysłania (symulacja 2026-12-29)
+  function zDrugiejKarty() {
+    let z = null;
+    try { z = JSON.parse(localStorage.getItem(PAM) || "null"); } catch (e) { return; }
+    if (!S.d || S.wymus || !z || !z.d || !z.d.plan || !(+z.t > tPobrano) || z.d.plan.id !== S.d.plan.id || bezMiejsca(z.d, niewyslane(S.d))) return;
+    S.d = z.d; tPobrano = +z.t;
+    domyslny();
+    rysuj();
+  }
+  window.addEventListener("storage", (ev) => { if (ev.key === PAM) zDrugiejKarty(); });
   document.addEventListener("visibilitychange", poPowrocie);
   window.addEventListener("pageshow", (ev) => { if (ev.persisted) poPowrocie(); });
 
@@ -469,7 +531,10 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       wyslijRender();
       return;
     }
-    if (S.blad === "wylaczony") {
+    if (S.bezPamieci && !PODGLAD) {
+      ban.hidden = false; ban.className = "baner blad";
+      ban.textContent = "Ta przeglądarka nie zapamiętuje wpisów. Nie odświeżaj i nie zamykaj strony, dopóki nie wyślesz treningu.";
+    } else if (S.blad === "wylaczony") {
       ban.hidden = false; ban.className = "baner blad";
       ban.innerHTML = `<span>Trener wyłączył ten link. Wpisy zostają w telefonie i wyślą się, gdy otworzysz nowy link od trenera.</span>`;
     } else if (S.offline || S.zPamieci) {
@@ -498,7 +563,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     + ` aria-hidden="true"><rect x="3" y="5.5" width="24" height="21.5" rx="3.5"/><path d="M3 12.5h24M9.5 2.5v5.5M20.5 2.5v5.5M10.5 20l3.2 3 5.8-6"/></svg>`;
   // ekran główny: „Cześć, imię”, kafelek Aktualny plan, Performance tests i Poprzednie plany
   function rysujDom() {
-    const d = S.d, n = d.plan.tygodnie, tyg = Array.from({ length: n }, (_, i) => zCw(d, i + 1));
+    const d = S.d, n = d.plan.tygodnie, tyg = Array.from({ length: n }, (_, i) => zCw(d, i + 1).filter((t) => !(t.pomin || []).includes(String(i + 1))));
     pokaz("dom"); frame.hidden = true;
     $("hej").innerHTML = d.plan.imie ? `Cześć,<br>${esc(d.plan.imie)}` : "Cześć";
     const wszystkie = tyg.reduce((a, z) => a + z.length, 0);
@@ -516,6 +581,10 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
       + (tok ? `<span${tok.dawny ? ' class="niewysl"' : ""}>${tok.dawny ? "niewysłany" : "w toku"}: <b>${esc(tytul(d, tok.t, tok.wk))}${tok.dawny ? " · " + tok.dawny : ""}</b></span>`
         : koniec ? `<span><b>plan zrobiony</b></span>` : nast ? `<span>następny: <b>${esc(tytul(d, nast, wk))}</b></span>` : "") + `</span>`
       + `<span class="cta">${tok ? (tok.dawny ? "Dokończ i wyślij" : "Wróć do treningu") : "Otwórz plan"}<i>→</i></span></button>`;
+    const zal = zalegly(d);
+    if (zal) h = `<button type="button" class="k zal" data-act="zalegly" id="kafel_zalegly">`
+      + `<span class="kp"><span class="niewysl">niewysłany trening: <b>${esc(dm(zal.d))}</b></span></span>`
+      + `<span class="cta">Dokończ i wyślij<i>→</i></span></button>` + h;
     const pop = d.poprzednie || [], t = d.testy;
     let male = "";
     if (t) male += `<button type="button" class="k maly" data-act="testy" id="kafel_testy">`
@@ -788,7 +857,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
         : `<span id="badge">${tu ? (tk.dawny ? "niewysłany " + tk.dawny : "w toku") : esc(st.stan.toLowerCase())}</span>`}` : "");
     ustawTryb();
     // podgląd przyszłego tygodnia: wpis poszedłby nie w ten tydzień, w którym zawodnik jest
-    const akt = pierwszyOtwarty(d), nt = $("nietyg");
+    const akt = pierwszyWymagany(d), nt = $("nietyg");
     nt.hidden = !!S.stary || !!S.tryb || !(S.wk > akt) || zap;
     if (!nt.hidden) nt.innerHTML = `<span>Najpierw wykonaj Week ${nrW(d, akt)}.</span>`
       + `<button type="button" data-act="wk" data-v="${akt}">Przejdź do Week ${nrW(d, akt)}</button>`;
@@ -819,6 +888,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const przyc = (a, t) => `<button type="button" data-act="${a}">${t}</button>`;
     el.innerHTML = S.powt === "czekam" ? "<span>Zapisuję…</span>"
       : S.powt === "blad" ? "<span>Nie udało się. Sprawdź internet i spróbuj jeszcze raz.</span>" + przyc("powt_nie", "OK")
+      : S.powt === "wpisy" ? "<span>W tym tygodniu są już nowe wyniki.</span>" + przyc("powt_nie", "OK")
       : cofnij ? `<span>Robisz Week ${nrW(d, w)} jeszcze raz.</span>` + przyc("powt_cofnij", "Cofnij")
       : S.powt === "pytam" ? "<b>Dlaczego powtarzasz?</b>"
         + POWODY.map((x) => `<button type="button" class="pw${S.powod === x ? " on" : ""}" data-act="powod" data-v="${x}" aria-pressed="${S.powod === x}">${x}</button>`).join("")
@@ -836,9 +906,12 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     // poprawki tego tygodnia, które jeszcze czekają w telefonie, idą przed powtórką
     let ops = [];
     try { ops = JSON.parse(localStorage.getItem("aph.zaw.outbox." + d.kolejka) || "[]").filter((o) => o.plan_id === d.plan.id && +o.wk === wk); } catch (e) { ops = []; }
+    // serwer i tak by odmówił, a wpisy sprzed „Zakończ trening” poszłyby do trenera niedokończone (2026-12-29)
+    if (cofnij && ops.length) { S.powt = "wpisy"; rysujPlan(); return; }
     const op = { id: "powt-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), typ: "powtorz", plan_id: d.plan.id, sess_id: S.sid, wk,
       cofnij: !!cofnij, powod, dzien: `${dz.getFullYear()}-${dwa(dz.getMonth() + 1)}-${dwa(dz.getDate())}` };
-    try { await wyslij(ops.concat(op)); S.powt = S.wynik && S.wynik.ack.includes(op.id) ? "" : "blad"; } catch (e) { S.powt = "blad"; }
+    try { await wyslij(ops.concat(op)); S.powt = S.wynik && S.wynik.ack.includes(op.id) ? "" : cofnij && S.wynik && S.wynik.odrzucone.some((x) => x.id === op.id) ? "wpisy" : "blad"; } catch (e) { S.powt = "blad"; }
+    if (S.widok !== "plan" || S.wk !== wk) { rysuj(); return; }      // w międzyczasie przeszedł gdzie indziej: zostaje tam, gdzie jest
     if (!S.powt && S.d) S.sid = pierwszyDzien(S.d, wk);
     zapiszWybor(); rysuj(); window.scrollTo(0, 0);
   }
@@ -853,6 +926,23 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     domyslny();
     stan({ aph: "plan", stary: "", sid: S.sid, wk: S.wk });
     rysuj(); window.scrollTo(0, 0);
+  }
+  // niewysłany trening ze skończonego planu: telefon wraca do tamtego planu, a po wyjściu znowu do aktualnego
+  async function otworzZalegly() {
+    const o = zalegly(S.d);
+    if (!o) { rysuj(); return; }
+    while (odswiezanie) await new Promise((ok) => setTimeout(ok, 100));
+    S.biezacy = S.d; S.wymus = o.plan_id;
+    await odswiez();
+    if (!S.d || S.d.plan.id !== o.plan_id) {
+      S.wymus = ""; rysuj();
+      const ban = $("baner");
+      ban.hidden = false; ban.className = "baner siec";
+      ban.textContent = "Nie mogę teraz wczytać tego treningu — spróbuj za chwilę.";
+      return;
+    }
+    S.ostatni = { sid: o.sess_id, wk: +o.wk };
+    otworzPlan();
   }
   function otworzWidok(w) {
     S.widok = w; stan({ aph: w });
@@ -973,7 +1063,12 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
   });
   window.addEventListener("popstate", () => { if ($("film").hidden) { doWidoku(history.state); poTreningu(); } else zamknijFilm(); });
   // wyjście z wysłanego treningu: dopiero teraz plan, który jest aktualny
-  function poTreningu() { if (S.wyslany && S.widok !== "plan") { S.wyslany = ""; odswiez(); } }
+  function poTreningu() {
+    if (S.widok === "plan" || !(S.wyslany || S.biezacy)) return;
+    if (S.biezacy) { S.d = S.biezacy; S.biezacy = S.sid = S.wk = S.ostatni = null; domyslny(); rysuj(); }
+    S.wyslany = S.wymus = "";
+    odswiez();
+  }
   // wybrany tydzień i dzień zostają w historii — przeładowanie w trakcie treningu wraca w to samo miejsce
   function zapiszWybor() {
     try {
@@ -989,7 +1084,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const args = Object.assign(
       k ? Object.assign({}, k) : { ctx: null, sekcje: [], karty: [], status: {} },
       { rola: "zawodnik", motyw: "ciemny", filmy: true, podglad: !!S.stary || PODGLAD, ack: [], odrzucone: [], blad: "" },
-      S.d ? { kolejka: S.d.kolejka } : {}, S.wynik || {});
+      S.d ? { kolejka: S.d.kolejka, u_trenera: S.d.treningi.flatMap((t) => t.done.map((w) => `${S.d.plan.id}|${t.id}|${w}` + (ktoryRaz(S.d, w) > 1 ? "r" + ktoryRaz(S.d, w) : ""))) } : {}, S.wynik || {});
     S.wynik = null;
     frame.contentWindow.postMessage({ type: "streamlit:render", args, disabled: S.offline }, "*");
   }
@@ -1006,6 +1101,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     const b = ev.target.closest("[data-act]");
     if (!b) return;
     const a = b.dataset.act;
+    if (a === "zalegly") { otworzZalegly(); return; }
     if (a === "powod") { S.powod = b.dataset.v; rysujPlan(); if ($("powod_txt")) $("powod_txt").focus(); return; }
     if (["plan", "plany", "testy", "stary", "wroc", "film_zamknij"].includes(a) || b.closest("#nietyg, #powt")) window.__aphWidok = Date.now();
     if (S.powt !== "czekam") S.powt = "";          // przejście gdzie indziej zamyka pytanie o powtórkę
@@ -1013,7 +1109,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     else if (a === "dz") { S.sid = b.dataset.v; zapiszWybor(); rysuj(); }
     else if (a === "powt") { S.powt = "pytam"; S.powod = ""; rysujPlan(); }
     else if (a === "powt_nie") rysujPlan();
-    else if (a === "powt_tak" || a === "powt_cofnij") kolejkaOps = kolejkaOps.then(() => powtorz(a === "powt_cofnij"));
+    else if (a === "powt_tak" || a === "powt_cofnij") poKolei(() => powtorz(a === "powt_cofnij"));
     else if (a === "plan") otworzPlan();
     else if (a === "plany" || a === "testy") { S.kropka = {}; otworzWidok(a); }
     else if (a === "kropka") { const [test, d] = b.dataset.v.split("|"); S.kropka[test] = S.kropka[test] === d ? "" : d; rysujTesty(); }
@@ -1023,7 +1119,9 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     else if (a === "ponow") odswiez();
     else if (a === "film_zamknij") { if (history.state && history.state.film) history.back(); else zamknijFilm(); }
   });
+  // jeden błąd nie zatrzymuje kolejki: następne wysyłki już by nie ruszyły, a trening czekałby do odświeżenia strony (symulacja 2026-12-29)
   let kolejkaOps = Promise.resolve();
+  const poKolei = (f) => { kolejkaOps = kolejkaOps.then(f).catch((e) => { setTimeout(() => { throw e; }); }); };
   async function obsluz(v) {
     if (v.wybor) ustawWybor(v.wybor);
     if (S.stary || PODGLAD) { rysuj(); return; }  // stary plan i podgląd trenera: tylko do obejrzenia
@@ -1037,13 +1135,16 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     if (ev.source !== frame.contentWindow) return;
     const m = ev.data || {};
     if (m.type === "aph:tryb") { S.tryb = m.tryb || ""; if (S.widok === "plan" && P()) rysujPlan(); return; }
+    if (m.type === "aph:pamiec") { S.bezPamieci = !m.ok; rysuj(); return; }
     if (m.type === "aph:film") { pokazFilm(m); return; }
     if (m.type === "aph:film_gotuj") { gotujFilm(m); return; }
     if (!m.isStreamlitMessage) return;
     if (m.type === "streamlit:componentReady") { S.gotowy = true; rysuj(); }
+    else if (m.type === "aph:pad") poprzednia();              // panel nie narysował treningu
     else if (m.type === "streamlit:setFrameHeight") frame.style.height = Math.max(0, +m.height || 0) + "px";
-    else if (m.type === "streamlit:setComponentValue") kolejkaOps = kolejkaOps.then(() => obsluz(m.value || {}));
+    else if (m.type === "streamlit:setComponentValue") poKolei(() => obsluz(m.value || {}));
   });
+  frame.addEventListener("load", () => setTimeout(() => { if (!S.gotowy) poprzednia(); }, 5000));
   frame.src = "panel.html";
   async function start() {
     if (!TOKEN) { rysuj(); return; }
@@ -1057,7 +1158,8 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
     if (pam && S.d) rysuj(); else doWidoku(history.state);
     setTimeout(gotujZawczasu, 800);
   }
-  start();
+  window.wstala = true;
+  start().catch((e) => { poprzednia(); throw e; });
   // strona i komponent zostają w telefonie — link otwiera się także bez zasięgu
   if ("serviceWorker" in navigator && !PODGLAD
       && (location.protocol === "https:" || /^(127\.0\.0\.1|localhost)$/.test(location.hostname))) {

@@ -116,6 +116,17 @@ try { if (getComputedStyle(parent.document.querySelector(".stApp")).colorScheme 
   tr:has(.name:placeholder-shown) .film-input{border-color:transparent;background:transparent}   /* czerwone = brak filmu, nie pusty wiersz */
   .rowdel{border:none;background:transparent;color:var(--ikona);font-size:15px;cursor:pointer;padding:4px 3px;line-height:1}
   .rowdel:hover{color:var(--zle)}
+  /* uchwyt do przeciągania stoi w marginesie przed pierwszym polem — tygodniom nie zabiera miejsca */
+  .uchwyt{position:absolute;left:0;top:0;bottom:0;width:20px;color:var(--ikona);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+  .uchwyt::before{content:"";position:absolute;left:7px;top:50%;margin-top:-6px;width:8px;height:12px;
+    background:radial-gradient(circle at 2px 2px,currentColor 1.1px,transparent 1.6px) 0 0/4px 4px}
+  .uchwyt:hover{color:var(--ink)}
+  tr:has(.name:placeholder-shown) .uchwyt{display:none}   /* pusty wiersz na nowe ćwiczenie: nie ma czego przeciągać */
+  .przewijana table th:first-child,.przewijana table td:first-child input{padding-left:20px}
+  .przewijana table.znr th:first-child,td input.slot{padding-right:0}
+  tr.ciagniety td{opacity:.4}
+  body.ciagne,body.ciagne *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
+  .ciag-kreska{position:fixed;z-index:9997;height:3px;border-radius:2px;pointer-events:none;display:none}
   .foot{padding:10px 0;display:flex;gap:8px;align-items:center}
   .add{border:1px dashed var(--line-h);background:transparent;color:var(--mute);font-size:13px;font-weight:600;padding:7px 14px;border-radius:4px;cursor:pointer}
   .add:hover{background:var(--fill);color:var(--ink);border-color:var(--mute2)}
@@ -266,10 +277,11 @@ td textarea.week.test:focus{background:var(--zloto-f)}
   padding:9px 15px;font:inherit;font-size:13px;font-weight:650;cursor:pointer;
   white-space:nowrap;transition:background .12s}
 .usun-trening:hover{background:var(--ink-h2)}
+/* przy przewijaniu tygodni w bok numer i nazwa ćwiczenia zostają na ekranie */
+.przewijana table th:first-child,.przewijana table td:first-child{position:sticky;left:0;z-index:3;background:var(--card)}
+.przewijana table.znr th:nth-child(2),.przewijana table.znr td:nth-child(2){position:sticky;left:46px;z-index:3;background:var(--card)}
 @media (max-width:700px){
   .wrap{padding:20px 14px 40px}
-  .przewijana table th:first-child,.przewijana table td:first-child{position:sticky;left:0;z-index:3;background:var(--card)}
-  .przewijana table.znr th:nth-child(2),.przewijana table.znr td:nth-child(2){position:sticky;left:46px;z-index:3;background:var(--card)}
   .phone{width:min(390px,100%)}
   .wkpill{white-space:nowrap;flex:none}
 }
@@ -377,7 +389,7 @@ const planLabel = () => [S.plan.athlete, S.plan.name].filter(Boolean).join(" · 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-const weeksN = () => Math.max(MINW, Math.min(MAXW, +(S.workout.weeks || 4)));
+const weeksN = () => Math.max(MINW, +(S.workout.weeks || 4));   // MAXW ogranicza tylko „+”
 const rowsOf = (key) => S.workout.exercises.filter(e => e.section === key);
 
 /* dawka: {"1":{sets_n,reps,intent}} <-> "3 x 6 @ rpe 8" */
@@ -392,7 +404,7 @@ const DOSE_AT_RE = /^(\d+(?:\s*-\s*\d+)?\s*[x×X][^@]*?)\s*@\s*(.+)$/;  // "3 x 
 // "4x5 rpe 9" bez "@"; serie po serii ("1x5 rpe 9 + 2x5 rpe 8") i rpe w nawiasie zostaja w calosci
 const DOSE_RPE_RE = /^(\d+(?:\s*-\s*\d+)?\s*[x×X](?!\s*rpe)(?:(?!rpe|\([^)]*rpe|\+\s*\d+\s*[x×X])[^@])*?)[\s,]*(rpe\s*\d(?:(?!rpe|\d\s*[x×X])[^@+])*)$/i;
 function textToDose(t) {
-  t = (t || "").trim(); if (!t) return null;
+  t = (t || "").trim().replace(/\s*,\s+(?=\d+\s*[x×X]\s*\d)/g, " + "); if (!t) return null;   // seria po przecinku = następna seria
   // "@" dzieli tylko dawke "N x reps @ intent"; inne teksty ("30 sek max",
   // "ostatnio: @150 / 0,55 VBT", "1 set x12-15") ida w calosci do reps
   const mi = t.match(DOSE_AT_RE) || t.match(DOSE_RPE_RE);
@@ -434,7 +446,9 @@ function shiftWeeks(fn) {   // fn(mapa tygodni) -> nowa mapa
 }
 // insert/remove tygodni od ostatniego zapisu — dla pozostalych treningow planu. Lista jedzie
 // z treningiem, wiec zna ja takze wyjscie przez „← Wróć do planu” i ramka zaladowana od nowa
-function opTygodnia(op, at) { (S.workout.weekOps = S.workout.weekOps || []).push({ op, at }); }
+// (Tools, F5). `id`: Python wykona każde przesunięcie raz, choćby przyszło z dwiema prośbami o zapis
+let NR_OP = 0;
+function opTygodnia(op, at) { (S.workout.weekOps = S.workout.weekOps || []).push({ op, at, id: `${IID}-t${++NR_OP}` }); }
 function insertWeek(at) {   // at = numer tygodnia, po którym wstawiamy (1-based)
   const n = weeksN(); if (n >= MAXW) return;
   shiftWeeks(w => { const o = {}; for (const k in w) { const i = +k; o[i > at ? i + 1 : i] = w[k]; } return o; });
@@ -477,9 +491,58 @@ function tygodnieZWynikami(lista) {
   return [...w].sort((a, b) => a - b);
 }
 function delRow(ex) {
-  const w = tygodnieZWynikami([ex]);
-  if (w.length && !confirm(`„${ex.exercise || "To ćwiczenie"}” ma wyniki zawodnika (Week ${w.join(", ")}).\nUsunąć z planu?`)) return;
+  const w = tygodnieZWynikami([ex]), n = `„${ex.exercise || "To ćwiczenie"}”`;
+  const pyt = w.length ? `${n} ma wyniki zawodnika (Week ${w.join(", ")}).\nUsunąć z planu?`
+    : Object.values(ex.weeks || {}).some(v => v && (v.sets_n || v.reps || v.intent)) ? `Usunąć ${n} razem z rozpiską?` : "";
+  if (pyt && !confirm(pyt)) return;
   S.workout.exercises.splice(S.workout.exercises.indexOf(ex), 1); commit();
+}
+/* Zmiana numeru przestawia ćwiczenie w najbliższe miejsce, w którym numery idą po kolei — wcześniej
+   zmieniał się sam numer, a kolejność w planie i na telefonie zostawała. Reszta wierszy stoi.
+   Adresy pól (data-id) zmieniam od razu, żeby klik sprzed przerysowania nie trafił w inny wiersz. */
+const nrSlotu = (x) => { const m = /^\s*(\d+)\s*([a-h]?)\s*$/i.exec(x.slot || "");
+  return m ? +m[1] * 10 + " abcdefgh".indexOf((m[2] || " ").toLowerCase()) : null; };
+function naMiejsce(ex) {
+  const nr = nrSlotu(ex), byly = rowsOf(ex.section), i = byly.indexOf(ex), inne = byly.filter(x => x !== ex);
+  if (nr === null) return false;
+  const numery = (l) => l.map(nrSlotu).filter(x => x !== null);
+  const pasuje = (j) => j >= 0 && j <= inne.length
+    && (numery(inne.slice(0, j)).pop() ?? nr) <= nr && (numery(inne.slice(j))[0] ?? nr) >= nr;
+  const cel = byly.flatMap((_, d) => [i - d, i + d]).find(pasuje);
+  if (cel === undefined || cel === i) return false;
+  ustawKolejnosc(ex.section, byly, [...inne.slice(0, cel), ex, ...inne.slice(cel)]);
+  return true;
+}
+function ustawKolejnosc(sekcja, byly, sa) {
+  const nowe = (id) => { const [sek, j] = id.split("|"); return sek === sekcja && byly[+j] ? `${sek}|${sa.indexOf(byly[+j])}` : id; };
+  document.querySelectorAll("#root [data-id]").forEach(el => { el.dataset.id = nowe(el.dataset.id); });
+  if (S.noteOpen) S.noteOpen = nowe(S.noteOpen);
+  let k = 0;
+  S.workout.exercises = S.workout.exercises.map(x => x.section === sekcja ? sa[k++] : x);
+}
+/* Numery po przeciągnięciu idą za kolejnością: ćwiczenie upuszczone w środku superserii do niej wchodzi, wyjęte
+   z superserii dostaje własny numer, przestawione w jej obrębie w niej zostaje, a reszta się przesuwa. Prep numerów
+   nie pokazuje, więc stoją w miejscu. Gdy w sekcji są puste numery, własny zapis („A1”) albo numery wracają
+   (1, 2, 1, 2 = ćwiczenia zmieniane co tydzień), nie ruszam żadnego. */
+const zajety = (x) => !!((x.exercise || "").trim() || (x.slot || "").trim());   // nie: pusty wiersz na końcu sekcji
+function numeruj(byly, sa, ex) {
+  byly = byly.filter(zajety); sa = sa.filter(zajety);
+  if (ex.section === "Prep") { const s = byly.map(x => x.slot); sa.forEach((x, i) => { x.slot = s[i]; }); return; }
+  const nr = (x) => (/^\s*(\d+)\s*[a-h]?\s*$/i.exec(x.slot || "") || [])[1], litera = (x) => /[a-h]\s*$/i.test(x.slot || "");
+  if (byly.some(x => !nr(x) && (x !== ex || (x.slot || "").trim()))) return;
+  if (byly.filter(nr).some((x, n, l) => n && +nr(x) < +nr(l[n - 1]))) return;
+  const inne = sa.filter(x => x !== ex), gr = new Map(), i = byly.indexOf(ex), j = sa.indexOf(ex);
+  inne.forEach((x, n) => gr.set(x, n && nr(x) === nr(inne[n - 1]) ? gr.get(inne[n - 1]) : x));   // grupa = jej pierwsze ćwiczenie
+  const nad = gr.get(sa[j - 1]), pod = gr.get(sa[j + 1]);
+  const swoja = gr.get([byly[i - 1], byly[i + 1]].find(x => x && nr(x) === nr(ex)));
+  gr.set(ex, nad && nad === pod ? nad : swoja && (swoja === nad || swoja === pod) ? swoja : ex);
+  const grupy = [...new Set(sa.map(x => gr.get(x)))], numery = [...new Set(byly.map(nr).filter(Boolean))];
+  const nowe = grupy.flatMap((g, n) => {
+    const w = sa.filter(x => gr.get(x) === g), zLitera = w.length > 1 && w.some(x => x !== ex && litera(x));
+    const numer = grupy.length === numery.length ? numery[n] : +numery[0] + n;
+    return w.map((x, m) => [x, numer + (zLitera ? "abcdefgh"[m] || "" : "")]);
+  });
+  nowe.forEach(([x, slot]) => { x.slot = slot; });
 }
 function commit() { S.pdfPng = ""; render(); SEND({ workout: S.workout }); }
 function growTempo(el) { el.style.height = "auto"; el.style.height = el.scrollHeight + "px"; }
@@ -576,9 +639,10 @@ function editorSection(sec) {
     }).join("");
     const film = (ex.film || "").trim();
     const open = S.noteOpen === id;
+    const uchwyt = `<span class="uchwyt" data-id="${esc(id)}" title="Przeciągnij, żeby zmienić kolejność"></span>`;
     return `<tr>
-      ${sec.simple ? "" : `<td><input class="slot" data-f="slot" data-id="${esc(id)}" value="${esc(ex.slot)}"></td>`}
-      <td><input class="name" placeholder=" " data-f="exercise" data-id="${esc(id)}"
+      ${sec.simple ? "" : `<td>${uchwyt}<input class="slot" data-f="slot" data-id="${esc(id)}" value="${esc(ex.slot)}"></td>`}
+      <td>${sec.simple ? uchwyt : ""}<input class="name" placeholder=" " data-f="exercise" data-id="${esc(id)}"
                  value="${esc(ex.exercise)}" title="${esc(ex.exercise)}"></td>
       ${weekCells}
       ${sec.simple ? `<td><input class="dose" data-f="dose1" data-id="${esc(id)}" value="${esc(rawDose(ex, 1))}"></td>` : ""}
@@ -947,7 +1011,7 @@ function metRysuj(kotwica) {
   if (!m) {
     box.innerHTML = `<h4>Metoda rozpisania</h4>`
       + `<button class="poz glowna" data-met="serie">Rozpisz serię po serii`
-      + `<small>np. 1 x 6 @ rpe 8, 1 x 5 @ rpe 9</small></button>`
+      + `<small>np. 1 x 6 @ rpe 8 + 1 x 5 @ rpe 9</small></button>`
       + `<div class="met-sep"></div>`
       + METODY.map(x =>
       `<button class="poz" data-met="${x.id}">${esc(x.nazwa)}</button>`
@@ -1093,7 +1157,8 @@ document.addEventListener("click", (e) => {
   }
   else if (act === "cpc")    { const ex = exById(id); const v = rawDose(ex, w); if (v) { setDose(ex, w + 1, v); commit(); } }
   else if (act === "save") {
-    ZAPIS = { id: IID + "-z" + (SEQ + 1), ops: S.workout.weekOps || [] };
+    // drugie „Zapisz” przed odpowiedzią na pierwsze niesie też jego tygodnie: dwuklik gubił przesunięcie w innych dniach
+    ZAPIS = { id: IID + "-z" + (SEQ + 1), ops: [...(ZAPIS ? ZAPIS.ops : []), ...(S.workout.weekOps || [])] };
     S.workout.weekOps = [];
     SEND({ workout: S.workout, action: "save" });
   }
@@ -1110,6 +1175,60 @@ document.addEventListener("click", (e) => {
   }
   else if (act === "library") SEND({ workout: S.workout, action: "library", section: b.dataset.sec });
 });
+
+/* ---------------------------------------------------------------- przeciąganie ćwiczeń
+   Filip 2026-12-29: „daj mi możliwość przeciągania ćwiczeń, np. w prepie, że mogę zmienić kolejność”. Za uchwyt przy
+   lewej krawędzi, w obrębie sekcji; kreska pokazuje, gdzie ćwiczenie wejdzie, Esc rezygnuje. Drzewo stoi w miejscu do
+   puszczenia przycisku (MYSZ), więc wiersze z chwili chwycenia są aktualne przez całe ciągnięcie. */
+let CIAG = null;   // {uchwyt, wiersz, wiersze, sek, i, cel, koniec, nazwa, kreska}
+function ciagKoniec() {
+  if (!CIAG) return;
+  CIAG.kreska.remove(); CIAG.wiersz.classList.remove("ciagniety"); document.body.classList.remove("ciagne");
+  CIAG = null;
+}
+document.addEventListener("pointerdown", (e) => {
+  let uchwyt = e.button === 0 && e.target.closest(".uchwyt"); if (!uchwyt) return;
+  ciagKoniec();
+  // zaczęty wpis i otwarte okienka najpierw do modelu, potem świeży rysunek: numer wpisany w „Nr”
+  // przestawia wiersze, a ciągnąłbym te sprzed zmiany
+  const otwarte = pisze() || MET || S.noteOpen;
+  if (document.activeElement) document.activeElement.blur();
+  const id = uchwyt.dataset.id, [sek, i] = [id.split("|")[0], +id.split("|")[1]];
+  if (MET) { metZostaw(); metZamknij(); }
+  acClose();
+  if (otwarte) { S.noteOpen = null; render(); uchwyt = [...document.querySelectorAll(".uchwyt")].find(x => x.dataset.id === id); }
+  const ex = exById(id); if (!uchwyt || !ex) return;
+  const wiersz = uchwyt.closest("tr"), kreska = document.createElement("div");
+  kreska.className = "ciag-kreska"; kreska.style.background = sekcje().find(s => s.key === sek).accent;
+  document.body.appendChild(kreska); document.body.classList.add("ciagne"); wiersz.classList.add("ciagniety");
+  CIAG = { uchwyt, wiersz, wiersze: [...wiersz.parentNode.rows], sek, i, cel: i, nazwa: ex.exercise, kreska,
+    koniec: rowsOf(sek).findLastIndex(zajety) + 1 };         // pod puste wiersze nie wchodzi
+  uchwyt.setPointerCapture(e.pointerId);         // puszczenie poza ramką edytora też kończy ciągnięcie
+});
+document.addEventListener("pointermove", (e) => {
+  if (!CIAG) return;
+  if (!e.buttons || !CIAG.uchwyt.isConnected) { ciagKoniec(); return; }
+  const w = CIAG.wiersze, k = w.findIndex(r => { const p = r.getBoundingClientRect(); return e.clientY < p.top + p.height / 2; });
+  const cel = Math.min(k < 0 ? w.length : k, CIAG.koniec);
+  if (cel === CIAG.cel) return;
+  CIAG.cel = cel;
+  const przy = w[Math.min(cel, w.length - 1)];
+  przy.scrollIntoView({ block: "nearest" });
+  const p = przy.getBoundingClientRect(), karta = przy.closest(".card").getBoundingClientRect();
+  Object.assign(CIAG.kreska.style, { display: cel === CIAG.i || cel === CIAG.i + 1 ? "none" : "block",
+    top: (cel < w.length ? p.top : p.bottom) - 2 + "px", left: karta.left + "px", width: karta.width + "px" });
+});
+document.addEventListener("pointerup", () => {
+  if (!CIAG) return;
+  const { uchwyt, wiersze, sek, i, cel, nazwa } = CIAG; ciagKoniec();
+  const byly = rowsOf(sek), ex = byly[i];
+  // odpowiedź na „Zapisz” mogła w tym czasie przynieść inną listę — wtedy nic nie przestawiam
+  if (cel === i || cel === i + 1 || !uchwyt.isConnected || byly.length !== wiersze.length || ex.exercise !== nazwa) return;
+  const inne = byly.filter(x => x !== ex), j = cel > i ? cel - 1 : cel, sa = [...inne.slice(0, j), ex, ...inne.slice(j)];
+  ustawKolejnosc(sek, byly, sa); numeruj(byly, sa, ex); commit();
+});
+document.addEventListener("pointercancel", ciagKoniec);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") ciagKoniec(); });
 
 /* ---------------------------------------------------------------- podpowiedzi nazw */
 function acClose(){
@@ -1235,6 +1354,7 @@ document.addEventListener("change", (e) => {
     if ((ex.film || "") !== film) setTimeout(renderPoKliku, 0);
   }
   else                    ex[f] = el.value;     // slot | note | tempo
+  if (f === "slot" && naMiejsce(ex)) setTimeout(renderPoKliku, 0);
   S.pdfPng = "";
   // render dopiero po przeniesieniu fokusu przez Tab (synchroniczny render
   // w change usuwa z DOM pole, do ktorego wlasnie idzie kursor)
@@ -1312,13 +1432,19 @@ function wsteczEdytora(ev) {
   const st = (ev && ev.state) || {};
   if (!st.aph) return;
   try {
-    const P = window.parent, b = P.document.querySelector(".st-key-wk_back button");
-    if (!b) return;
+    const P = window.parent, guzik = () => P.document.querySelector(".st-key-wk_back button");
+    if (!guzik()) return;
     P.__aphCel = { k: st.aph, t: Date.now() };
-    b.click();
+    if (!pisze()) { guzik().click(); return; }
+    // wpis z pola, w którym stoi kursor, idzie przed kliknięciem: obie wiadomości tą samą drogą, po kolei
+    document.activeElement.blur();
+    const po = (e) => { if ((e.data || {}).aphWstecz !== IID) return;
+      P.removeEventListener("message", po); if (guzik()) guzik().click(); };
+    P.addEventListener("message", po);
+    P.postMessage({ aphWstecz: IID }, "*");
   } catch (_) {}
 }
-function przedWyjsciem(e) { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } }
+function przedWyjsciem(e) { if (S.dirty || pisze()) { e.preventDefault(); e.returnValue = ""; } }
 try {
   window.parent.addEventListener("popstate", wsteczEdytora);
   window.parent.addEventListener("beforeunload", przedWyjsciem);

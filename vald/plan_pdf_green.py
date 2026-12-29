@@ -328,6 +328,8 @@ def _elementy_dnia(d, W, linki, S):
         return '\u00a0+ '.join(c.replace(' ', '\u00a0') for c in cz)
 
     def film(cw, jawny=None):
+        if isinstance(jawny, list):             # ćwiczenia na zmianę: każde ma swój film
+            return [Paragraph(f'<link href="{u}"><u>{n}</u></link>', S.film) for n, u in jawny] or film(cw)
         url = jawny if jawny is not None else linki.get(cw)
         if not url:
             return Paragraph('<font color="#CCCCCC">-</font>', S.srodek)
@@ -476,7 +478,9 @@ def _elementy_dnia(d, W, linki, S):
             _tyg = list(x['tyg'])[:n_t] + [''] * max(0, n_t - len(x['tyg']))
             # dawka w KAŻDYM tygodniu, także identyczna (Filip 2026-10-11:
             # „week to week rozpisujesz te serie i powtórzenia, a nie dajesz jedną”)
-            r += [Paragraph(przy_plusie(t, W * szer_t), S.srodek) for t in _tyg]
+            war = (x.get('wariant') or []) + [''] * n_t      # ćwiczenia na zmianę: nazwa nad dawką
+            r += [Paragraph((f'<b>{v}</b><br/>' if v else '') + przy_plusie(t, W * szer_t), S.srodek)
+                  for t, v in zip(_tyg, war)]
             r.append(film(x['cw'], x.get('link')))
             dane.append(r)
             typy.append('tresc')

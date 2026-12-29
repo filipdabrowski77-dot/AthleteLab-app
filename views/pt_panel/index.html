@@ -109,6 +109,9 @@ small{font-size:12px}
 .wd:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-top:-4px}
 .wd[aria-expanded=true]:after{transform:rotate(-135deg);margin-top:4px}
 .wd+.wm{margin-left:-10px}
+.wz{align-self:center;margin-left:auto;padding:0 10px;min-height:var(--h);border-radius:9px;color:var(--dim);font-size:13.5px;font-weight:600;white-space:nowrap}
+.wz:hover{color:var(--ink);background:var(--fill)}
+.wz+.wd{margin-left:-6px}
 .kdz{margin-bottom:16px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--cien)}
 .kdz>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:0 10px;overflow-y:auto;overscroll-behavior:contain}
 .kdz a,.kdz button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:38px;padding:5px 10px;border-radius:9px;color:var(--txt);font-size:13.5px;font-weight:600;line-height:1.25;text-align:left}
@@ -790,6 +793,8 @@ text.kL{fill:var(--L)}text.kP{fill:var(--Pt)}text.k0{fill:var(--dim)}text.cel{fi
   .nogi>div>i{width:14px;text-align:center;line-height:48px}
   .uklad{gap:10px;margin-bottom:10px}
   .wg{gap:8px}
+  .wz{order:9;margin:0 auto}
+  .wz+.wd{margin-left:0}
   .wt{gap:5px}
   .wt h3{order:-1;margin:0 2px;font-size:15px}
   .par .wg>.segm{flex:1 1 100%}
@@ -1081,8 +1086,8 @@ const DANE = /*__DANE__*/null;
     }).join('');
   }
   function trend(w, o) {   // o.zm: zmiana % pod datą; o.as: asymetria pod datą (dwie nogi); o.skr: skrzynia pod datą (Drop Jump); o.przy: pod punktem czas kontaktu i wysokość tego skoku; o.mini: na kaflu
-    const dni = o.dni, n = dni.length, H = o.H, se = o.serie, jeden = se.length < 2;
-    const kr0 = w / n, pad = Math.max(17, Math.min(44, kr0 * .5)), X = i => n === 1 ? w / 2 : pad + i * (w - 2 * pad) / (n - 1), xs = dni.map((d, i) => X(i)), krok = n > 1 ? xs[1] - xs[0] : w;
+    const dni = o.dni, n = dni.length, H = o.H, se = o.serie, jeden = se.length < 2, pc = o.progi || [], xP = pc.length ? Math.max.apply(null, pc.map(c => szer(c.k, 'osb'))) + 8 : 0;   // progi testów siły: podpisy mają swoje miejsce z lewej, jak przy słupkach
+    const kr0 = (w - xP) / n, pad = Math.max(17, Math.min(44, kr0 * .5)), X = i => xP + (n === 1 ? (w - xP) / 2 : pad + i * (w - xP - 2 * pad) / (n - 1)), xs = dni.map((d, i) => X(i)), krok = n > 1 ? xs[1] - xs[0] : w;
     if (o.duzy && krok < 12) return wierszeDni(w, o);
     const val = (s, i) => i < 0 || i >= n ? null : s.v[dni[i]];
     const zmT = d => { const v = o.zm && (o.zm.v || {})[d]; return jest(v) ? fmt(Math.abs(v), 1) : ''; }, asT = d => { const v = o.as && (o.as.v || {})[d]; return jest(v) ? pct(v) + (bok(v) ? NB + bok(v) : '') : ''; };
@@ -1090,7 +1095,7 @@ const DANE = /*__DANE__*/null;
     const lab = o.mini ? 20 : 21, mB = 21 + (o.skr ? 16 : 0) + (maZm || maAs ? 16 : 0), os = H - mB + 4, pl = { W: w, x0: 4, x1: w - 4, z: [], dol: os - 3 };   // cyfry nie dotykają krawędzi pola
     let lo = Infinity, hi = -Infinity;
     se.forEach(s => dni.forEach((d, i) => { const v = val(s, i); if (jest(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
-    const lo0 = lo, hi0 = hi; if (jest(o.cel)) { lo = Math.min(lo, o.cel); hi = Math.max(hi, o.cel); }
+    const lo0 = lo, hi0 = hi; pc.map(c => c.v).concat(jest(o.cel) ? o.cel : []).forEach(c => { lo = Math.min(lo, c); hi = Math.max(hi, c); });
     if (!isFinite(lo)) return '';
     const sr = (lo + hi) / 2, zak = Math.abs(sr) * .1 || 1; if (hi - lo < zak) { lo = sr - zak / 2; hi = sr + zak / 2; }   // cała wysokość to co najmniej 10 % wyniku: 1 % zmiany = jedna dziesiąta wykresu, wszędzie tak samo (Filip 2026-12-25)
     const przy = krok >= 58 && o.przy, yT = 3 + lab, yB = os - lab - 5 - (przy ? 20 : 0), Y = v => yB - (v - lo) / (hi - lo) * (yB - yT);
@@ -1100,6 +1105,7 @@ const DANE = /*__DANE__*/null;
       s += '<line x1="0" x2="' + w + '" y1="' + f1(Y(o.cel)) + '" y2="' + f1(Y(o.cel)) + '" stroke="var(--strefa)" stroke-width="1.4" stroke-dasharray="5 4"/>';
       et += tekst(pl, 6, Y(o.cel) - 5, 'cel ' + fmtC(o.cel) + (o.celJ || ''), 'osb', { kot: 'start', kl: 'halo cel', at: ' data-nb', wymus: true });
     }
+    if (pc.length) { const p = progiY(pl, pc, Y, 'k'); s += linieC(p[0], xP, w, [], 0); et += p[1]; }
     const lin = [], pk = [];
     se.forEach(q => {
       const kl = q.noga || 'I', ng = q.noga ? ' data-noga="' + q.noga + '"' : '', p = [];
@@ -1133,7 +1139,7 @@ const DANE = /*__DANE__*/null;
       et += k ? tekst(pl, k[0], k[1], t, ps, { kl: kl, at: at }) : '<text class="uk t-wb ' + kl + '" data-i="' + i + '" x="' + f1(Math.max(0, Math.min(w - szer(t, 'wb'), u[0] - szer(t, 'wb') / 2))) + '" y="' + f1(u[1]) + '"' + at + '>' + t + '</text>';
       if (przy) przy(dni[i]).forEach((a, j) => { et += tekst(pl, x, y + r + 14 + j * 14, a.t, 'os', { kl: 'halo prz', html: a.html, wymus: true }); });
     }));
-    pl.dol = H; et += daty(pl, dni, xs, os + 13, -1);
+    pl.dol = H; et += daty(pl, dni, xs, os + 13, o.sel ? dni.indexOf(o.sel) : -1);
     const sk = o.przy && krok > 104 ? 'skrzynia ' : '';
     if (o.skr) pl.dni.forEach(i => {
       const q = o.skr.v[dni[i]]; if (!q) return;
@@ -1172,6 +1178,10 @@ const DANE = /*__DANE__*/null;
   const progiS = r => (r.cele || (jest(r.cel) ? [{ v: r.cel, od: r.cel }] : [])).map(c => { const j = celJ(r), k = j ? fmtC(c.v) + j : c.n ? fmt(c.v, r.dec) : fmtC(c.v); return { v: c.v, od: c.od, kol: c.k || '', k: k, t: (c.n || 'cel') + (c.n && j ? ' ≥ ' : ' ') + k }; });   // progi z tabeli testu, od najniższego, w kolorach swoich stref; k: sama wartość
   const kolP = (c, co) => c.kol ? ' style="' + co + ':' + esc(c.kol) + '"' : '';
   const nadCel = (y, wys, l) => l.reduce((y, c) => y > c - 4 && y - wys < c + 4 ? c - 6 : y, y);   // podpis słupka nie leży na linii progu: staje nad nią; l: wysokości linii od najniższej
+  function progiY(pl, pc, Y, q) {   // progi na wykresie z kropkami: [linie, podpisy]; bliskie podpisy rozsunięte
+    const yC = pc.map(c => Object.assign({ y: Y(c.v) }, c)), yP = yC.map(c => c.y); for (let i = 1; i < yP.length; i++) { const br = 13 - (yP[i - 1] - yP[i]); if (br > 0) { yP[i - 1] += br / 2; yP[i] -= br / 2; } }
+    return [yC, yC.map((c, i) => tekst(pl, 6, yP[i] + 4, c[q], 'osb', { kot: 'start', kl: 'halo cel', at: ' data-nb' + kolP(c, 'fill'), wymus: true })).join('')];
+  }
   function linieC(l, x0, w, sl, b) {   // próg przecina słupek z przodu: obiega go, gdy słupek sięga progu, a nad niższym przechodzi prosto (Filip 26.12); sl: słupki od lewej
     return l.map(c => {
       const y = f1(c.y), nad = sl.filter(q => q.v >= c.od); let d = 'M' + f1(x0) + ' ' + y;
@@ -1491,8 +1501,8 @@ const DANE = /*__DANE__*/null;
     const szDn = l => l.reduce((a, d) => a + Math.max(44, szer(fdk(d).replace(/\d/g, '0'), 'dz') + 20) + 1, 0), szCz = f => cz.reduce((a, c) => a + Math.max(44, szer(f(c), 'cz') + 28), 0), nazK = c => c === 'dzien' ? 'Dzień' : nazCz(c, t);
     // „Dzień testowy” wydłuża pasek części. Gdy przez to pasek dni spadłby pod spód, a z krótką nazwą mieści się obok, część nazywa się „Dzień” — w każdej części testu tak samo, żeby zakładki nie skakały
     const cia = W >= 560 && cz.indexOf('dzien') >= 0 && [t.dni, dniZP(t)].some(l => { const x = szDn(l); return l.length > 1 && x <= W && szCz(c => nazCz(c, t)) + x + 20 > W - 2 && szCz(nazK) + x + 12 <= W - 4; }), naz = cia ? nazK : c => nazCz(c, t);
-    const czSz = szCz(naz), lista = s.cz === 'wyniki' && (t.katalog || []).length, ldz = s.cz === 'wyniki' && (dzienT(t) || silaT(t)) && dniZP(t).length > 1, dzSz = lista || ldz ? (lista ? szer(WYBIERZ, 'dz') + 50 : 0) + (ldz ? szer(WYBIERZ_D, 'dz') + 50 : 0) + (lista && ldz ? 10 : 0) : wsz ? 0 : szDn(dn);   // cyfry w pasku są równej szerokości, a płótno mierzy „1” jako węższe
-    let wyb = (ldz ? '<button type="button" class="przyc wd" data-a="kdz" data-f="kdz" aria-expanded="' + UI.kdz + '">' + WYBIERZ_D + '</button>' : '') + (lista ? '<button type="button" class="przyc wm" data-a="kat" data-f="kat" aria-expanded="' + UI.kat + '">' + WYBIERZ + '</button>' : '');
+    const czSz = szCz(naz), lista = s.cz === 'wyniki' && (t.katalog || []).length, ldz = s.cz === 'wyniki' && (dzienT(t) || silaT(t)) && dniZP(t).length > 1, wz = s.cz === 'wyniki' && silaT(t) && t.dni.length > 1, dzSz = lista || ldz ? (wz ? szer('Zmień widok', 'dz') + 34 : 0) + (lista ? szer(WYBIERZ, 'dz') + 50 : 0) + (ldz ? szer(WYBIERZ_D, 'dz') + 50 : 0) + (lista && ldz ? 10 : 0) : wsz ? 0 : szDn(dn);   // cyfry w pasku są równej szerokości, a płótno mierzy „1” jako węższe
+    let wyb = (wz ? '<button type="button" class="wz" data-a="widok" data-f="widok" aria-pressed="' + kropki(s.T) + '">Zmień widok</button>' : '') + (ldz ? '<button type="button" class="przyc wd" data-a="kdz" data-f="kdz" aria-expanded="' + UI.kdz + '">' + WYBIERZ_D + '</button>' : '') + (lista ? '<button type="button" class="przyc wm" data-a="kat" data-f="kat" aria-expanded="' + UI.kat + '">' + WYBIERZ + '</button>' : '');
     if (!wsz && n > 1 && dzSz <= W) wyb = '<div class="dni" role="group" aria-label="Dzień testu">' + dn.map(d => '<a href="' + ad(d) + '"' + akt(d === s.d, 'date') + '><span data-nb>' + fdk(d) + '</span></a>').join('') + '</div>';
     else if (!wsz && n > 1) { const i = dn.indexOf(s.d); wyb = '<div class="krok" data-nb>' + strzalka(i > 0 && ad(dn[i - 1]), 0, 'd-', 'poprzedni dzień') + '<select data-a="dzien" data-f="dzien" aria-label="Dzień testu">' + dn.slice().reverse().map(d => '<option value="' + ad(d) + '"' + (d === s.d ? ' selected' : '') + '>' + fd(d, 1) + '</option>').join('') + '</select>' + strzalka(i < n - 1 && ad(dn[i + 1]), 1, 'd+', 'następny dzień') + '</div>'; }
     const por = s.tryb === 'por', inna = (t.inna_masa || []).filter(d => wsz ? dzienL(t, d) : d === s.d || por && d === s.a.d), im = inna.length ? ' <span class="im" data-nb>inna masa' + (wsz || por ? ': ' + inna.map(fdk).join(', ') : '') + '</span>' : '';
@@ -1505,6 +1515,8 @@ const DANE = /*__DANE__*/null;
   /* ---------- „Wybierz metrykę”: każda metryka VALD testu w czasie (Filip 25.12) ---------- */
   const WYBIERZ = 'Wybierz metrykę', WYBR = {};   // WYBR: test → wybrane metryki; pamięta je przeglądarka, także przy następnej osobie
   function wybraneM(k) { if (!WYBR[k]) try { WYBR[k] = JSON.parse(localStorage.getItem('pt_panel:metryki:' + k)) || []; } catch (e) { WYBR[k] = []; } return WYBR[k]; }
+  const WIDOK = {};   // „Zmień widok”: test → kropki w czasie zamiast słupków; pamięta przeglądarka (Filip 2026-12-28)
+  function kropki(k) { if (!(k in WIDOK)) try { WIDOK[k] = localStorage.getItem('pt_panel:widok:' + k) === 'kropki'; } catch (e) { WIDOK[k] = false; } return WIDOK[k]; }
   function listaM(k) {
     if (!UI.kat) return ''; const w = wybraneM(k), gr = [];
     (T[k].katalog || []).forEach(m => { const g = ost(gr); if (g && g.n === m.gr) g.m.push(m); else gr.push({ n: m.gr, m: [m] }); });
@@ -1574,7 +1586,7 @@ const DANE = /*__DANE__*/null;
     const naz = '<div class="naz"><h3 data-nb>' + esc(r.nazwa) + '</h3>' + (podpis ? '<span class="reg">' + podpis + '</span>' : regula(r, { d: d }, sr, lp)) + '</div>';
     if (lp) w = '<header class="hw lp">' + naz + '<div class="as1"' + wStrefie(r, (r.as || {})[d], sr('as', d)) + '>' + asy((r.as || {})[d], sr('as', d)) + '</div></header><div class="lp2">' + ['L', 'P'].map(n => { const nn = r.n && r.n[n]; return '<div><span class="k' + n + '" data-noga="' + n + '"><i>' + n + '</i>' + num((r[n] || {})[d], r.dec, sr(n, d)) + '</span>' + (nn && jest(nn[d]) ? '<small>' + num(nn[d], 0, sr('n', n, d)) + ' N</small>' : '') + skokW(r, sr, d, n) + (jest((r['zm' + n] || {})[d]) ? '<span class="zm">' + zmiana(r['zm' + n][d], sr('zm' + n, d), r.kier, 'c') + odD(popD(t, r, d, n)) + '</span>' : '') + '</div>'; }).join('') + '</div>';
     else w = '<header class="hw">' + naz + '<div class="war">' + num((r.v || {})[d], r.dec, sr('v', d)) + (r.j ? '<span>' + esc(r.j) + '</span>' : '') + (r.n && jest(r.n[d]) ? '<small>' + num(r.n[d], 0, sr('n', d)) + ' ' + (r.jn || 'N') + '</small>' : '') + skokW(r, sr, d) + odPop(t, r, d, sr, 'zm') + '</div></header>';
-    if (silaT(t) && s.cz === 'wyniki' && !r.kat && maW(r, d)) wy = wykres(Object.assign({ kl: 'tr', fn: slupy3d, H: W < 560 ? 190 : 214, dni: dw, src: (x, n) => sr(n || 'v', x), dec: r.dec, progi: progiS(r), n: r.n, srN: (x, n) => n ? sr('n', n, x) : sr('n', x), sel: dw.length > 1 ? dzienP(t) : null, klik: (x, o) => otworzDzien(dw[najblizszy(o.xs, x)]) },
+    if (silaT(t) && s.cz === 'wyniki' && !r.kat && maW(r, d)) wy = wykres(Object.assign({ kl: 'tr', fn: kropki(s.T) && dw.length > 1 ? trend : slupy3d, serie: serieW(r, sr), H: W < 560 ? 190 : 214, dni: dw, src: (x, n) => sr(n || 'v', x), dec: r.dec, progi: progiS(r), n: r.n, srN: (x, n) => n ? sr('n', n, x) : sr('n', x), sel: dw.length > 1 ? dzienP(t) : null, klik: (x, o) => otworzDzien(dw[najblizszy(o.xs, x)]) },
       lp ? { L: r.L || {}, P: r.P || {}, as: { v: r.as || {}, src: x => sr('as', x) } } : { v: x => wart(r, x), zm: { v: r.zm, src: x => sr('zm', x), kier: r.kier } }));
     else if (dw.length > 1 || ik) wy = wykres({ kl: 'tr', fn: trend, H: r.id === 'mc' || dw.length < 2 ? 122 : W < 560 ? 148 + 8 * Math.max(0, Math.min(11, dw.length - 8)) : gl || poz ? 196 : 166, dni: dw, serie: serieW(r, sr), dec: r.dec, cel: r.cel, celJ: celJ(r), przy: !lp && r.skok && (x => tenSkok(r, sr, x)), skr: sD && { v: sD.skrzynia, src: (x, i) => srW(s.T, sD)('skrzynia', x, i) }, zm: lp ? null : { v: r.zm, src: x => sr('zm', x), kier: r.kier }, as: lp ? { v: r.as, src: x => sr('as', x) } : null, klik: (x, o) => idz(adresD(s.T, dw[najblizszy(o.xs, x)])) });
     else if (lp && jest((r.L || {})[d]) && jest((r.P || {})[d])) wy = wykres({ kl: 'tr', fn: slupkiNog, L: r.L[d], P: r.P[d], cel: r.cel, celJ: celJ(r) });
@@ -1611,7 +1623,7 @@ const DANE = /*__DANE__*/null;
   function kartaA(s, r, sz, o) {   // jedna asymetria w czasie; bez oglądanego dnia w nagłówku stoi ostatni wynik
     const t = T[s.T], sr = srW(s.T, r), po = r.typ === 'lp' ? 'as' : 'v', dw = o.dni || t.dni.filter(d => jest(wart(r, d))), d = ost(dw.filter(x => jest(wart(r, x)))), v = wart(r, d), z = zakA(r, dw), nogi3 = r.typ === 'asym' && r.L && silaT(t) && s.cz === 'wyniki';   // IMTP: siła lewej i prawej nogi
     return '<section class="karta s' + sz + ' ka"><header><h3 data-nb' + (r.typ === 'asym' ? fa(fazaN(r.nazwa)) : '') + '>' + esc(r.nazwa) + (r.pod ? '<span class="reg">' + r.pod + '</span>' : '') + '</h3>' + (o.sel ? '' : '<div class="as1"' + wStrefie(r, v, sr(po, d)) + '>' + asy(v, sr(po, d)) + '</div>') + '</header>' +
-      wykres(nogi3 ? { kl: 'tr', fn: slupy3d, H: W < 560 ? 190 : 214, dni: dw, L: r.L, P: r.P, src: (x, n) => sr(n, x), dec: 0, j: 'N', as: { v: r.v, src: x => sr('v', x) }, sel: dw.length > 1 ? dzienP(t) : null, klik: (x, q) => otworzDzien(dw[najblizszy(q.xs, x)]) } : Object.assign({ kl: 'tr', fn: slupkiDni, dni: dw, v: x => wart(r, x), src: x => sr(po, x), p: progi(r), gora: z[0], dol: z[1], klik: (x, q) => idz(adres({ w: 'test', T: s.T, cz: 'asymetria', d: dw[najblizszy(q.xs, x)] })) }, o)) + '</section>';
+      wykres(nogi3 ? { kl: 'tr', fn: kropki(s.T) && dw.length > 1 ? trend : slupy3d, serie: ['L', 'P'].map(n => ({ v: r[n] || {}, noga: n, src: x => sr(n, x) })), H: W < 560 ? 190 : 214, dni: dw, L: r.L, P: r.P, src: (x, n) => sr(n, x), dec: 0, j: 'N', as: { v: r.v, src: x => sr('v', x) }, sel: dw.length > 1 ? dzienP(t) : null, klik: (x, q) => otworzDzien(dw[najblizszy(q.xs, x)]) } : Object.assign({ kl: 'tr', fn: slupkiDni, dni: dw, v: x => wart(r, x), src: x => sr(po, x), p: progi(r), gora: z[0], dol: z[1], klik: (x, q) => idz(adres({ w: 'test', T: s.T, cz: 'asymetria', d: dw[najblizszy(q.xs, x)] })) }, o)) + '</section>';
   }
   function kartyA(s, wier, u, o) {   // asymetrie w czasie: tyle samo pikseli na procent w każdej metryce; karty z jednego rzędu mają też wspólny środek; o.H: stała wysokość
     const dw = T[s.T].dni.filter(d => wier.some(r => jest(wart(r, d)))), nr = o.H ? wier.map(() => 0) : rzedyK(u), gr = wier.map(r => zakA(r, dw));
@@ -1642,6 +1654,19 @@ const DANE = /*__DANE__*/null;
     const v = q => (q.w || {})[o.k.k], l = ['L', 'P', ''].map(n => o.pr.filter(q => nogaZ(q) === n && jest(v(q)))).filter(x => x.length), pr = [].concat.apply([], l), od = l.length > 1 ? .7 : 0; if (!pr.length) return '';
     const st = w / (pr.length + od), a = Math.min(o.duzy ? 36 : 21, st * .37), b = a * .42, os = o.H - 17, y0 = os - b - 7, pi = pr.some(q => szer(fmt(v(q), o.k.dec), 'wb') + 2 > st) ? 'os' : 'wb', maN = o.n && pi === 'wb' && pr.every(q => jest(q.w[o.n]) && szer(fmt(q.w[o.n], 0), 'os') + 3 <= st) ? 13 : 0;
     const pc = o.progi || [], hM = y0 - b - 20 - maN, mx = Math.max.apply(null, pr.map(v).concat(pc.map(c => c.v))), pl = { W: w, z: [] }, yC = pc.map(c => Object.assign({ y: y0 - c.v / mx * hM }, c)), yL = yC.map(c => c.y), sl = [], src = (q, k) => srP(o.T, o.d, q)('w', k); let s = pole(0, 0, w, os), et = '', i = 0; o.xs = []; o.kol = pr;
+    if (o.kropki) {   // „Zmień widok”: te same próby jako kropki, bez linii (próby jednego dnia to nie trend); skala od najsłabszej, nie od zera
+      const wsz = pr.map(v).concat(pc.map(c => c.v)); let lo = Math.min.apply(null, wsz), hi = Math.max.apply(null, wsz); const m = (lo + hi) / 2, zak = Math.abs(m) * .1 || 1; if (hi - lo < zak) { lo = m - zak / 2; hi = m + zak / 2; }
+      const Y = x => os - 12 - (x - lo) / (hi - lo) * (os - 38 - maN), yC = pc.map(c => Object.assign({ y: Y(c.v) }, c)), yL = yC.map(c => c.y), naL = y => yL.some(c => y > c - 2 && y - maN - 10 < c + 2); let kr = '';
+      l.forEach((x, g) => {
+        const ng = nogaZ(x[0]), at = ng && ' data-noga="' + ng + '"', p = x.map(q => { const c = (i++ + g * od + .5) * st; o.xs.push(c); return [c, Y(v(q))]; });
+        x.forEach((q, j) => {
+          const lb = q.liczona && !bezF(q, o.k.k), w1 = o.wynik(q), py = p[j][1], y = [py - 10, py - 8, py + 15 + maN].find(y => y < os - 3 && !naL(y)) || nadCel(py - 10, maN + 10, yL);   // podpis nie leży na linii progu
+          kr += '<circle' + at + ' class="pun pk' + (ng || 'I') + (w1 ? ' ostp' : '') + '" data-proba="' + q.id + '" cx="' + f1(p[j][0]) + '" cy="' + f1(p[j][1]) + '" r="4.4"' + (lb ? '' : ' opacity=".35"') + '/>';
+          et += tekst(pl, p[j][0], y - maN, fmt(v(q), o.k.dec), pi === 'wb' && !w1 ? 'w' : pi, { ods: 0, wymus: true, kl: 'halo' + (!lb ? ' bl' : ng ? ' k' + ng : ''), at: atr(src(q, o.k.k), o.k.dec, lb ? at : '') }) + (maN ? tekst(pl, p[j][0], y, fmt(q.w[o.n], 0), 'os', { ods: 0, wymus: true, kl: 'halo', at: atr(src(q, o.n), 0, lb ? at : '') }) : '') + tekst(pl, p[j][0], o.H - 4, '' + q.nr, 'os', { wymus: true, at: ' data-nb' });
+        });
+      });
+      return svg(w, o.H, s + linieC(yC, 0, w, [], 0) + kr + et);
+    }
     l.forEach((x, g) => x.forEach(q => {
       const c = (i++ + g * od + .5) * st, ng = nogaZ(q), lb = q.liczona && !bezF(q, o.k.k), yg = y0 - v(q) / mx * hM, w1 = o.wynik(q), y = nadCel(yg - b - 5, maN + 10, yL), at = ' data-noga="' + ng + '"'; o.xs.push(c); sl.push({ x: c, a: a, v: zaok(v(q), o.k.dec) });
       s += '<g class="s3' + (ng ? ' s3' + ng : '') + (w1 ? '' : ' st') + '" data-proba="' + q.id + '"' + (ng && at) + (lb ? '' : ' opacity=".35"') + '>' + bryla(c, a, b, yg, y0) + '</g>';
@@ -1655,7 +1680,7 @@ const DANE = /*__DANE__*/null;
     const zlyStart = k => { const g = {}; pr.filter(q => bezF(q, k) && !/^poniżej/.test(q.pf)).forEach(q => (g[q.pf] = g[q.pf] || []).push(q.nr)); return Object.keys(g).map(x => g[x].join(', ') + ': ' + esc(x)).join(' · '); };
     const karta = (k, i) => {
       const zs = zlyStart(k.k), r = (t.wiersze || []).find(x => x.id === k.id) || (k.k === 'pfn' && (t.wiersze || []).find(x => /^pf/.test(x.id))) || {}, pc = r.dec === k.dec ? progiS(r) : [], ws = ng => (ng ? [r[ng], (r.n || {})[ng]] : [r.v, r.n]).map(x => (x || {})[d]);
-      return '<section class="karta prb s' + u[i] + '"><header><h3 data-nb>' + esc(k.nazwa) + '<small class="dim">, ' + esc(k.j) + pc.map(c => ' · <b class="nw cel"' + kolP(c, 'color') + '>' + esc(c.t) + '</b>').join('') + '</small></h3></header>' + wykres({ kl: 'tr', fn: slupkiProb, H: W < 560 ? 160 : 172, pr: pr, k: k, n: k.n, T: s.T, d: d, progi: pc, wynik: q => q.liczona && ws(nogaZ(q)).indexOf(q.w[k.k]) >= 0,
+      return '<section class="karta prb s' + u[i] + '"><header><h3 data-nb>' + esc(k.nazwa) + '<small class="dim">, ' + esc(k.j) + pc.map(c => ' · <b class="nw cel"' + kolP(c, 'color') + '>' + esc(c.t) + '</b>').join('') + '</small></h3></header>' + wykres({ kl: 'tr', fn: slupkiProb, kropki: kropki(s.T) && t.dni.length > 1, H: W < 560 ? 160 : 172, pr: pr, k: k, n: k.n, T: s.T, d: d, progi: pc, wynik: q => q.liczona && ws(nogaZ(q)).indexOf(q.w[k.k]) >= 0,
         klik: (x, q) => { const p = q.kol[najblizszy(q.xs, x)], c = Object.assign({ w: 'test', T: s.T, cz: 'skoki', d: d }, wybS({ T: s.T, d: d })); c['nr' + nogaZ(p)] = p.nr; idz(adres(c)); } }) + rowno(zs && '<p class="reg bzw">' + zs + '</p>', kol.some(q => zlyStart(q.k))) + '</section>';
     };
     const sz = dn.reduce((a, x) => a + Math.max(44, szer(fdk(x).replace(/\d/g, '0'), 'dz') + 20) + 1, 0), wyb = dn.length < 2 ? '' : sz <= W - 190 ? '<div class="dni" role="group" aria-label="Dzień testu">' + dn.map(x => '<button type="button" data-a="dzienP" data-f="dp' + x + '" data-d="' + x + '" aria-pressed="' + (x === d) + '"><span data-nb>' + fdk(x) + '</span></button>').join('') + '</div>' :
@@ -1870,7 +1895,7 @@ const DANE = /*__DANE__*/null;
     const klik = mozna ? (x, q) => { const p = q.kol[najblizszy(q.xs, x)]; if (p) idz(adresSD(s, t, p)); } : null;
     const karty = kol.map((k, i) => '<section class="karta prb sdn s' + u[i] + '"><header><h3 data-nb>' + esc(k.nazwa) + (k.j ? '<small class="dim">, ' + esc(k.j) + '</small>' : '') + '</h3></header>' + wykres({ kl: 'tr', fn: slupkiDnia, H: 150, pr: pr, k: k, kols: kol, T: s.T, d: s.d, wyb: wb, klik: klik }) + '</section>');
     const dz = { H: W < 560 ? 240 : 250, wyp: true }, panel = mozna && jestWD(s) ? '<div class="dzs">' + (lp ? paraSkokow(s, t, pr, dz) : jedenSkok(s, t, pr, dz)) + '</div>' : '';
-    const tb = tabela(s, t, pr, { sz: W - br, akt: wb, h: mozna ? q => adresSD(s, t, q) : null, dz: true, bezD: true, kol: kolN(t, PERF_D, STRAT_D), maxK: 132 });
+    const tb = tabela(s, t, pr, { sz: W - br, akt: wb, h: mozna ? q => adresSD(s, t, q) : null, dz: true, bezD: true, kol: kolN(t, PERF_D, STRAT_D).filter(k => k.z !== 'a' || pr.some(q => jest(kolV(q, k)))), maxK: 132 });
     return sia(karty) + panel + '<section class="karta tabk tdn"><header class="nt"><h3>' + (MNOGA[t.proba_nazwa] || 'Próby') + '</h3>' + tb[0] + '</header>' + tb[1] + '</section>';
   }
 
@@ -2096,7 +2121,7 @@ const DANE = /*__DANE__*/null;
     const t = T.CMJ, sr0 = (W + 12) * kol / 12 - 12, n = Math.min(l.length, sr0 >= 780 ? 4 : 2), sz = (sr0 - 12 * (n - 1)) / n - 28;
     return '<div class="kf4" style="grid-column:span ' + kol + ';--n:' + n + '">' + l.map((r, i) => {
       const sr = srW('CMJ', r), dw = t.dni.filter(d => maW(r, d)), d = ost(dw), dn = dw.slice(-Math.max(2, Math.min(ILE_MINI, Math.floor(sz / (szer(fmt(r.v[d], r.dec), 'wb') + 9)))));
-      return wRamce('CMJ:' + r.id, esc(r.nazwa), i === l.length - 1 && l.length % n ? n : 1, '<a class="kafel maly" data-gr="' + grupaW(r) + '" href="' + adresTestu('CMJ') + '"><header><h3 data-nb>' + esc(r.nazwa) + '</h3></header><div class="wl"><div class="kv"><span class="nw">' + num(r.v[d], r.dec, sr('v', d)) + '<small>' + esc(r.j) + '</small></span></div>' + odPop(t, r, d, sr, 'kz') + '</div>' +
+      return wRamce('CMJ:' + r.id, esc(r.nazwa), i === l.length - 1 && l.length % n ? n : 1, '<a class="kafel maly" data-gr="' + grupaW(r) + '" href="' + adresTestu('CMJ') + '"><header><h3 data-nb>' + esc(r.nazwa).replace('Countermovement', 'Counter&shy;movement') + '</h3></header><div class="wl"><div class="kv"><span class="nw">' + num(r.v[d], r.dec, sr('v', d)) + '<small>' + esc(r.j) + '</small></span></div>' + odPop(t, r, d, sr, 'kz') + '</div>' +
         (dn.length ? wykres({ kl: 'mt', fn: trend, mini: true, H: 126, dni: dn, serie: serieW(r, sr), dec: r.dec, duze: { dni: dw, mini: false, zm: { v: r.zm, src: x => sr('zm', x), kier: r.kier } } }) : '') + '</a>');
     }).join('') + '</div>';
   }
@@ -2245,6 +2270,7 @@ const DANE = /*__DANE__*/null;
     menu: () => { UI.menu = !UI.menu; rysuj(); },
     pow: e => { UI.pow = { i: e.dataset.i, n: e.getAttribute('aria-label') }; duzy(); },
     zamk: () => zamknijDuzy(),
+    widok: () => { const k = STAN.T; WIDOK[k] = !kropki(k); try { localStorage.setItem('pt_panel:widok:' + k, WIDOK[k] ? 'kropki' : 'slupki'); } catch (e) {} rysuj(); },
     kdz: () => { UI.kdz = !UI.kdz; UI.kat = false; rysuj(); },
     dzienS: e => { UI.dz = e.dataset.d; UI.kdz = false; rysuj(); doSekcji('.gnd'); },
     kat: () => { UI.kat = !UI.kat; UI.kdz = false; rysuj(); const e = UI.kat && PT === 'mouse' && app.querySelector('.kat input'); if (e) e.focus({ preventScroll: true }); },

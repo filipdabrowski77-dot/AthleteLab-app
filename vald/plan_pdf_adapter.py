@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import re
 import tempfile
+from itertools import groupby
 from pathlib import Path
 
-from .exlib import film
+from .exlib import film, filmy_czesci
 from .training import (ensure_sessions, nazwa_dnia, normalize_slots,
                        plan_end, week_params)
 
@@ -78,7 +79,7 @@ _CIEZAR = ("<b>Ciężar.</b> RPE mówi, ile powtórzeń zostaje Ci w zapasie. "
 
 # Intensywność skoków — ten sam blok w każdym planie
 _INT_TYTUL = "INTENSYWNOŚĆ SKOKÓW</b> (słowo w nawiasie przy nazwie skoku)<b>"
-_INT = [("easy", "60% intencji, niskie skoki, szybki kontakt z ziemią",
+_INT = [("easy", "60% intencji, szybki kontakt z ziemią, niskie skoki",
          "#8DCA80"),
         ("medium", "80% intencji", "#E0C263"),
         ("high / max", "100% intencji, szybko od ziemi, maksymalna wysokość",
@@ -167,12 +168,44 @@ def _sec_items(items: list, section: str) -> list:
     return [it for it in items if it.get("section") == section]
 
 
+def _notka(it: dict) -> str:
+    """Uwagi bez zdania o easy / medium / high: w PDF-ie tłumaczy je legenda, a na telefonie legendy nie ma."""
+    return re.sub(r"\s*\b(?:Easy|Medium|High) intensity: [^.]*\.", "", it.get("note") or "").strip()
+
+
 def _uwagi(it: dict) -> str:
     """Uwagi ćwiczenia, a na końcu przerwa: osobnej kolumny REST nie ma, bo zwykle stała pusta (Filip 2026-12-27)."""
     rest = str(week_params(it, 1).get("rest") or "").strip()
     if re.fullmatch(r"[\d\s\-–]+", rest):          # sama liczba to sekundy
         rest += " sec"
-    return _txt(" ".join(x for x in ((it.get("note") or "").strip(), rest and f"Przerwa {rest}.") if x))
+    return _txt(" ".join(x for x in (_notka(it), rest and f"Przerwa {rest}.") if x))
+
+
+def _na_zmiane(wiersze: list) -> list:
+    """Ćwiczenia pod jednym numerem, z których w każdym tygodniu wypada dokładnie jedno: jeden wiersz, nazwa nad dawką
+    (Filip 2026-12-28: „po prostu week 1 paused bench press, potem week 2 banded”). Były dwa wiersze „2a” z kreskami."""
+    out = []
+    for nr, grupa in groupby(wiersze, key=lambda x: x["grupa"]):
+        g = list(grupa)
+        tyg = list(zip(*(["" if t == "-" else t for t in x["tyg"]] for x in g)))
+        if len(g) < 2 or not nr or any(sum(map(bool, t)) != 1 for t in tyg) or not all(any(x) for x in zip(*tyg)):
+            out += g
+            continue
+        slowa, n = [x["cw"].split() for x in g], 0          # wspólny koniec nazw: „Paused / Banded” + „bench press”
+        while n < min(map(len, slowa)) - 1 and len({s[-1 - n].lower() for s in slowa}) == 1:
+            n += 1
+        war = [" ".join(s[:len(s) - n]) for s in slowa]
+
+        def razem(pole):
+            if len({x[pole] for x in g}) == 1:
+                return g[0][pole]
+            return "<br/>".join(f"{v}: {x[pole]}" for v, x in zip(war, g) if x[pole])
+        out.append({**g[0], "cw": " ".join([" / ".join(war)] + slowa[0][len(slowa[0]) - n:]),
+                    "uw": razem("uw"), "tempo": razem("tempo"), "tyg": ["".join(t) for t in tyg],
+                    "wariant": [v for t in tyg for v, d in zip(war, t) if d],
+                    # długie nazwy („Seated calf raise”) łamały się w wąskiej kolumnie na cztery linie
+                    "link": [(v if max(map(len, war)) <= 12 else f"FILM {i}", x["url"]) for i, (v, x) in enumerate(zip(war, g), 1) if x["url"]]})
+    return out
 
 
 def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
@@ -201,7 +234,7 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
             out = []
             for it in _sec_items(items, sec):
                 dawka = _txt(_dawka(it, 1))
-                uw = _txt(it.get("note") or "")
+                uw = _txt(_notka(it))
                 out.append((_kap(_txt(it.get("exercise") or "")),
                             f"{dawka}, {uw}" if dawka and uw
                             else (dawka or uw)))
@@ -229,9 +262,12 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
                 _slot = (it.get("slot") or "").strip()
                 w = {"nr": "" if section == "Plyo & Power" else _slot,
                      "grupa": _slot,
-                     "cw": _kap(_txt(nazwa)),
-                     "uw": _txt(it.get("note") or "") if prosty else _uwagi(it),
+                     "cw": _kap(_txt(nazwa)), "url": url,
+                     "uw": _txt(_notka(it)) if prosty else _uwagi(it),
                      "tempo": _txt(it.get("tempo") or "")}
+                czesci = filmy_czesci(url_map, nazwa)
+                if czesci:                     # kompleks: film do każdej części
+                    w["link"] = [(f"FILM {i}", u) for i, (_, u) in enumerate(czesci, 1)]
                 if prosty:
                     # blok prosty: cała dawka ląduje w kolumnie „serie ×
                     # powtórzenia" (prep nie ma progresji tygodniowej),
@@ -242,7 +278,7 @@ def build_plan_pdf_green(plan: dict, url_map: dict | None = None) -> bytes:
                     w["tyg"] = [_txt(_dawka(it, k))
                                 for k in range(1, weeks_n + 1)]
                 wiersze.append(w)
-            blok = {"t": tytul, "w": wiersze}
+            blok = {"t": tytul, "w": wiersze if prosty else _na_zmiane(wiersze)}
             if prosty:
                 blok["prosty"] = True
             bloki.append(blok)
