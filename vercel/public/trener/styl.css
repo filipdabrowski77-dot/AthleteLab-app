@@ -1,0 +1,122 @@
+/* Apka trenera na telefonie: ta sama karta treningowa co strona podopiecznego (Filip 2026-12-29: „przejrzyście, bo to
+   jednak telefon”, „kafelki, żeby nie musiał przewijać całej strony, żeby znaleźć podopiecznego”) */
+:root{--tlo:#0f1011;--blok:#17191c;--blok2:#202328;--linia:#26292e;--linia2:#3a3e46;
+  --ink:#f4f2ed;--txt:#cfccc4;--dim:#8f8b83;--ziel:#43b987;--czerw:#f08a7b;--zloto:#e8c96a;--pom:#f79a3e;--alarm:#ff6a60;
+  --lewa:#8fbcff;--prawa:#f5a959;
+  --waski:'Barlow Condensed','Archivo Narrow','Arial Narrow',sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--tlo);color:var(--ink);font-family:'Archivo',-apple-system,"Segoe UI",system-ui,sans-serif;
+  -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:manipulation}
+[hidden]{display:none!important}
+#app{max-width:640px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+#app.zdolem{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+#baner{border-radius:6px;padding:9px 12px;margin:0 0 10px;font-size:13.5px;background:#2b2513;color:#f0d995}
+.hej{font-family:var(--waski);font-size:34px;font-weight:700;line-height:1;text-transform:uppercase;margin:0}
+.gora{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:4px 0 12px}
+.gora span{font-size:13.5px;color:var(--dim);white-space:nowrap}
+.pusto{padding:16px 14px;color:var(--dim);font-size:14.5px}
+
+/* wejście */
+#wejscie{max-width:360px;margin:14vh auto 0}
+#wejscie .hej{margin-bottom:26px;font-size:44px}
+#wejscie label{display:block;margin-bottom:6px;font-size:14px;color:var(--dim)}
+#haslo{width:100%;height:52px;padding:0 14px;border:1px solid var(--linia2);border-radius:6px;background:var(--blok);color:var(--ink);font:500 17px 'Archivo',sans-serif}
+.cta{width:100%;min-height:52px;margin-top:12px;border:0;border-radius:6px;background:var(--ink);color:#0f1011;font-family:var(--waski);
+  font-size:22px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.cta:disabled{opacity:.6}
+#zle{min-height:22px;margin:12px 0 0;color:var(--czerw);font-size:14.5px}
+
+/* powiadomienia i lista zadań: dwa kafelki, treść po dotknięciu */
+.dwa{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.kaf{display:block;min-width:0;text-align:left;border:0;border-radius:6px;background:var(--blok);padding:10px 12px 11px}
+.kaf.on{background:var(--blok2);box-shadow:inset 0 -3px 0 var(--ink)}
+.et{display:block;font-family:var(--waski);font-size:15.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+.on .et{color:var(--ink)}
+.ile{display:flex;align-items:baseline;gap:9px;margin-top:3px;font-family:var(--waski);font-size:28px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.ile em{font-style:normal;font-size:16.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+.ile .nowe,.ile.nowe{color:var(--zloto)} .ile .pilne{color:var(--alarm)}
+.lista{margin:-4px 0 14px;border-radius:6px;background:var(--blok);overflow:hidden}
+.w{display:flex;align-items:center;gap:10px;width:100%;min-height:54px;padding:8px 12px;border:0;border-top:1px solid var(--linia);background:transparent;text-align:left}
+.w:first-child{border-top:0}
+.w .t{flex:1;min-width:0}
+.w b{display:block;font-size:15.5px;font-weight:700;overflow-wrap:anywhere}
+.w .co{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:2px;font-size:13px;line-height:18px;color:var(--dim);overflow-wrap:anywhere}
+.w.nowe{--tlo-zn:color-mix(in srgb,var(--zloto) 10%,var(--blok));background:var(--tlo-zn)}
+.w.nowe b{color:var(--zloto)}
+.w .kiedy{flex:none;font-size:13px;font-weight:600;color:var(--dim);white-space:nowrap}
+.kiedy.zle{color:var(--alarm)} .kiedy.dzis{color:var(--zloto)}
+.zn{display:inline-flex;align-items:center;gap:4px;font-size:13.5px;font-weight:700;color:var(--alarm)}
+.zn.uwg{color:var(--pom)} .zn svg{width:16px;height:16px;fill:none}
+.lh{padding:12px 12px 6px;border-top:1px solid var(--linia);font-family:var(--waski);font-size:14.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.wiecej{width:100%;min-height:46px;border:0;border-top:1px solid var(--linia);background:transparent;color:var(--txt);font-size:14px;font-weight:600}
+
+/* przełącznik i kafelki osób: trzy w rzędzie, żeby wszyscy byli na jednym ekranie */
+.prz{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;margin-bottom:9px;border-radius:7px;background:var(--blok)}
+.prz button{height:40px;border:0;border-radius:5px;background:transparent;color:var(--dim);font-family:var(--waski);font-size:17.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+.prz .on{background:#343840;color:var(--ink)}
+.siatka{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.os{position:relative;display:flex;flex-direction:column;min-width:0;min-height:52px;padding:8px 9px 8px;border:0;border-radius:6px;background:var(--blok);text-align:left}
+.os .im{font-size:12.5px;line-height:1.2;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.os .nz{font-family:var(--waski);font-size:19.5px;font-weight:700;line-height:1.1;letter-spacing:.005em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.os.bez{background:#131416} .os.bez .nz{color:var(--dim)} .os.bez .im{color:#75726b}
+.os .td{display:flex;align-items:baseline;justify-content:space-between;gap:4px;margin-top:auto;padding-top:6px;font-size:12px;color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+.os .dn{display:flex;gap:6px}
+.dn b{font-family:var(--waski);font-size:16px;font-weight:700;line-height:1;color:#6b6861}
+.dn .ok{color:var(--ziel)} .dn .tok{color:var(--zloto)}
+.os.nowa::after{content:"";position:absolute;top:9px;right:9px;width:9px;height:9px;border-radius:50%;background:var(--zloto)}
+.os.nowa .im{padding-right:14px}
+.stopka{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;font-size:12.5px;color:#75726b}
+.stopka button{min-height:40px;padding:0 4px;border:0;background:transparent;color:var(--dim);font-size:13px}
+
+/* osoba */
+.glowa{display:flex;align-items:center;gap:0;padding:0 0 10px}
+.wroc{flex:none;display:grid;place-items:center;width:40px;height:44px;margin-left:-14px;padding:0 0 4px;border:0;background:transparent;font-size:30px;line-height:1;color:var(--txt)}
+.gtxt{flex:1;min-width:0}
+.gtyt{margin:0;font-family:var(--waski);font-size:27px;font-weight:700;line-height:1;letter-spacing:.01em;text-transform:uppercase;overflow-wrap:anywhere}
+.gsub{margin-top:4px;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.gsub:empty{display:none}
+#ramka{display:block;width:calc(100% + 28px);margin:0 -14px;border:0;background:var(--tlo);color-scheme:dark}
+#dol{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;gap:4px;padding:7px 10px calc(7px + env(safe-area-inset-bottom));
+  background:var(--blok);border-top:1px solid var(--linia)}
+#dol button{flex:1 1 0;max-width:150px;height:46px;border:0;border-radius:6px;background:transparent;color:var(--dim);
+  font-family:var(--waski);font-size:18px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+#dol .on{background:#343840;color:var(--ink)}
+
+/* lista planów */
+.pl{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;margin-bottom:8px;padding:11px 14px;border:0;border-radius:6px;background:var(--blok);text-align:left}
+.pl .t{flex:1;min-width:0}
+.pl b{display:block;font-size:16.5px;font-weight:700;overflow-wrap:anywhere}
+.pl .co{display:block;margin-top:3px;font-size:13px;color:var(--dim)}
+.pl .p{flex:none;font-family:var(--waski);font-size:16px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--dim)}
+.pl .teraz{color:#8fbcff} .pl .potem{color:var(--zloto)}
+
+/* testy: lista z głównym wynikiem, wykres i asymetrie po dotknięciu */
+.ts{margin-bottom:8px;border-radius:6px;background:var(--blok)}
+.th{display:grid;grid-template-columns:minmax(0,1fr) auto 9px;align-items:center;gap:10px;width:100%;min-height:58px;padding:9px 12px;border:0;background:transparent;text-align:left}
+.th .n b{display:block;font-family:var(--waski);font-size:22px;font-weight:700;line-height:1.02;letter-spacing:.02em;text-transform:uppercase}
+.th .n span{display:block;margin-top:3px;font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+.wy{display:grid;grid-template-columns:auto auto;align-items:baseline;justify-content:end;gap:2px 9px;text-align:right;font-variant-numeric:tabular-nums}
+.wy .v{font-family:var(--waski);font-size:20px;font-weight:700;line-height:1.1;white-space:nowrap}
+.wy .v small{margin-left:4px;font-family:'Archivo',sans-serif;font-size:11.5px;font-weight:500;color:var(--dim)}
+.wy .v i{font-style:normal;color:var(--lewa)} .wy .v i+i{margin-left:8px;color:var(--prawa)}
+.wy .zm{font-size:13px;min-width:46px} .wy .zm.l{color:var(--lewa)} .wy .zm.p{color:var(--prawa)}
+.wy .dop{grid-column:1 / -1;font-size:12px;color:var(--dim)}
+.th .st{grid-column:3;font-style:normal;font-size:12px;color:var(--dim)}
+.th[aria-expanded=true] .wy{display:none}      /* te same liczby stoją niżej, nad wykresem */
+.ts .tr{padding:0 14px 4px;border-top:1px solid var(--linia)}
+.ts .met:last-child{border-bottom:0}
+.asb{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0;border:0;border-top:1px solid var(--linia);background:transparent;
+  font-family:var(--waski);font-size:18px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--txt)}
+.asb i{font:600 13px 'Archivo',sans-serif;color:var(--dim)}
+.as{width:100%;margin:0 0 12px;border-collapse:separate;border-spacing:3px 3px;table-layout:fixed;font-variant-numeric:tabular-nums}
+.as th{padding:0 0 3px;font-size:11.5px;font-weight:500;color:var(--dim);text-align:right}
+.as th:last-child{font-weight:700;color:var(--ink)}
+.as th:first-child{width:var(--naz,42%);text-align:left}
+.as td{padding:6px 5px;border-radius:4px;font-size:14px;font-weight:600;text-align:right;white-space:nowrap}
+.as td:first-child{padding:6px 4px 6px 0;font-size:13px;font-weight:500;line-height:1.2;color:var(--txt);text-align:left;white-space:normal;overflow-wrap:break-word}
+.as .l{color:var(--lewa)} .as .p{color:var(--prawa)}
+.as .duza{background:#3d2220}
+@media (max-width:360px){.os .nz{font-size:17px}.prz button{font-size:15px}.et{font-size:14px}}
+@media (max-width:400px){.lp .mv small{display:block;margin:4px 0 0}}
+@media (min-width:560px){.siatka{grid-template-columns:repeat(4,minmax(0,1fr))}}

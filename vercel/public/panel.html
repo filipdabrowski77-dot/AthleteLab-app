@@ -2236,6 +2236,8 @@ function kolejkujEd(op) {
   SEND();
 }
 window.addEventListener("message", (ev) => {
+  // tylko własna strona: obca podsuwała tu swój skrypt (przegląd 2026-12-29); wprost z pliku otwierają panel testy
+  if (ev.origin !== location.origin && location.protocol !== "file:") return;
   const d = ev.data;
   if (!d || d.type !== "streamlit:render") return;
   const a = d.args || {};

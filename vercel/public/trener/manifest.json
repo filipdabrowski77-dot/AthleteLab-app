@@ -1,0 +1,14 @@
+{
+  "name": "APH Coach",
+  "short_name": "APH Coach",
+  "id": "/trener/",
+  "start_url": "/trener/",
+  "scope": "/trener/",
+  "display": "standalone",
+  "background_color": "#0f1011",
+  "theme_color": "#0f1011",
+  "icons": [
+    { "src": "/trener/ikona-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/trener/ikona-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
