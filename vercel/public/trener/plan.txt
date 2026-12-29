@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!--skrypt sha256-juixIqj+e1eYtBcuX0oeejC8X50kyK6Vc0yBaJatVB4=-->
+<!--skrypt sha256-filQzb9SQKC0nf4BuQLRAvguU8KAF7j4+twnVPqs89I=-->
 <html lang="pl" data-tryb="ciemny">
 <head>
 <meta charset="utf-8">
@@ -2849,7 +2849,7 @@ document.addEventListener("click", e=>{
       const d = b.dataset, w = wyborP(D.plan), jak = (x, y) => x === undefined ? y : +x;
       S.cw = {plan:D.plan.id, sid:d.sid === undefined ? (w.dz || {}).sid : d.sid, wk:jak(d.wk, w.tyg.wk), raz:jak(d.raz, w.tyg.raz),
               wtw:d.wtw === undefined ? w.wtw : d.wtw === "1", od:d.od === undefined ? undefined : +d.od};
-      if(S.cw.sid && !S.cw.wtw) obejrzany(S.cw.plan, S.cw.sid, S.cw.wk, S.cw.raz);
+      parent.postMessage({type:"aph:wybrane", sid:S.cw.sid || "", wk:S.cw.wk}, "*"); if(S.cw.sid && !S.cw.wtw) obejrzany(S.cw.plan, S.cw.sid, S.cw.wk, S.cw.raz);
       render();
       if(d.od === undefined && !b.closest(".wxd")) scrollTo(0, 0);      // z przewiniętej treści na nową od góry
       break; }

@@ -51,6 +51,14 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .lh{padding:12px 12px 6px;border-top:1px solid var(--linia);font-family:var(--waski);font-size:14.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .wiecej{width:100%;min-height:46px;border:0;border-top:1px solid var(--linia);background:transparent;color:var(--txt);font-size:14px;font-weight:600}
 
+.pwl{display:flex;align-items:center;gap:8px;min-height:50px;margin:-4px 0 12px;padding:6px 6px 6px 12px;border-radius:6px;background:var(--blok);font-size:14px;line-height:1.3;color:var(--txt)}
+.lista .pwl{margin:0;border-top:1px solid var(--linia);border-radius:0;background:transparent;color:var(--dim)}
+.pwl span{flex:1;min-width:0}
+.pwl button{flex:none;min-height:38px;padding:0 14px;border:0;border-radius:5px;background:var(--ink);color:#0f1011;font-size:14px;font-weight:700}
+.lista .pwl button{background:var(--blok2);color:var(--ink);font-weight:600}
+.pwl button:disabled{opacity:.6}
+.pwl .nie{width:38px;padding:0;background:transparent;color:var(--dim);font-size:22px;font-weight:400}
+
 /* przełącznik i kafelki osób: trzy w rzędzie, żeby wszyscy byli na jednym ekranie */
 .prz{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;margin-bottom:9px;border-radius:7px;background:var(--blok)}
 .prz button{height:40px;border:0;border-radius:5px;background:transparent;color:var(--dim);font-family:var(--waski);font-size:17.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
@@ -82,6 +90,62 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 #dol button{flex:1 1 0;max-width:150px;height:46px;border:0;border-radius:6px;background:transparent;color:var(--dim);
   font-family:var(--waski);font-size:18px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
 #dol .on{background:#343840;color:var(--ink)}
+
+/* „Zmień”: dzień i tydzień, lista ćwiczeń, a po dotknięciu dawki tydzień po tygodniu */
+#zmien{flex:none;height:44px;padding:0 15px;border:0;border-radius:6px;background:var(--blok2);color:var(--ink);font-family:var(--waski);font-size:18.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase}
+#zmien.ma{color:var(--zloto)}
+#wiesc,.zinfo{display:flex;align-items:center;gap:12px;margin:0 0 10px;padding:10px 12px;border-radius:6px;background:var(--blok);font-size:14px;line-height:1.35;color:var(--txt)}
+#wiesc{background:#16281f;color:#bfe6d1}
+#wiesc span{flex:1}
+#wiesc button,.zo button{flex:none;min-height:40px;padding:0 14px;border:0;border-radius:6px;background:#2b3a32;color:var(--ink);font-size:14.5px;font-weight:700}
+.zinfo.zle{background:#33201d;color:#f6c3ba}
+.zch{position:sticky;top:0;z-index:2;margin:0 -14px 4px;padding:0 14px 8px;background:var(--tlo)}
+.zch div{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-top:4px}
+.zch button{position:relative;flex:1 0 auto;height:42px;padding:0 12px;border:0;border-radius:6px;background:var(--blok);color:var(--dim);font-family:var(--waski);font-size:17.5px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
+.zch .ok{color:var(--ziel)} .zch .on{background:#343840;color:var(--ink)}
+.zch .ma::after{content:"";position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--zloto)}
+.zs{margin-bottom:10px;border-radius:6px;background:var(--blok);overflow:hidden}
+.zs h2,.zsh{margin:0;padding:11px 12px 7px;font-family:var(--waski);font-size:15.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+.zsh{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:0 12px;border:0;background:transparent;text-align:left}
+.s-Prep h2,.s-Prep .zsh{color:var(--ziel)} .s-Plyo h2{color:var(--pom)} .s-Main h2{color:var(--lewa)}
+.zsh em{flex:1;color:var(--dim);font-style:normal;font-weight:500;letter-spacing:.02em;text-transform:none;text-align:right}
+.zw{display:grid;grid-template-columns:30px minmax(0,1fr) minmax(0,auto);align-items:center;gap:2px 8px;width:100%;min-height:52px;padding:7px 12px;border:0;border-top:1px solid var(--linia);background:transparent;text-align:left}
+.zw i{font-family:var(--waski);font-style:normal;font-size:18px;font-weight:700;color:var(--dim)}
+.zw .t b{display:block;font-size:15px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
+.zw .d{max-width:46vw;font-size:14px;line-height:1.3;color:var(--txt);text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.zw s,.zw small{display:block;font-size:12.5px;font-weight:400;color:var(--dim)}
+.os .szkic{color:var(--zloto)}
+.zw.inne{background:color-mix(in srgb,var(--zloto) 9%,var(--blok))} .zw.inne .d,.zw.inne i{color:var(--zloto)}
+.zw.nie b{color:var(--dim);font-weight:500} .zw.nie .d{color:var(--dim);font-size:12.5px} .zw.nie.inne b{text-decoration:line-through} .zw.nie.inne .d{color:var(--alarm)}
+.zd{width:100%;min-height:46px;border:0;border-top:1px solid var(--linia);background:transparent;color:var(--dim);font-size:14.5px;font-weight:600}
+.zo{display:flex;align-items:center;gap:12px;margin:16px 0 4px;padding:11px 12px;border-radius:6px;background:var(--blok);font-size:13px;line-height:1.45;color:var(--dim)}
+.zo span{flex:1;overflow-wrap:anywhere} .zo b{color:var(--txt)}
+.znz h2{margin:2px 0 0;font-size:20px;font-weight:700;line-height:1.2;overflow-wrap:anywhere} .znz span{display:block;margin-top:3px;font-size:13.5px;color:var(--dim)}
+.zsz{margin-top:12px}
+.zsz input,.zp textarea,.zu textarea{display:block;width:100%;border:1px solid var(--linia2);border-radius:6px;background:var(--tlo);color:var(--ink);font:500 16.5px 'Archivo',sans-serif}
+.zsz input{height:50px;padding:0 13px}
+#zpod button{display:block;width:100%;min-height:46px;padding:9px 13px;border:0;border-top:1px solid var(--linia);background:var(--blok);font-size:15px;text-align:left}
+#zpod button:first-child{border-top:0;border-radius:6px 6px 0 0;margin-top:6px} #zpod button:last-child{border-radius:0 0 6px 6px}
+#zpod .spoza{color:var(--txt)} #zpod .spoza span{color:var(--dim);font-size:13px}
+.zk{position:sticky;top:0;z-index:2;padding:4px 0;background:var(--tlo);display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:14px 0 8px}
+.zk button{height:44px;padding:0;border:0;border-radius:6px;background:var(--blok2);color:var(--ink);font-size:15px;font-weight:700;white-space:nowrap}
+.zp{display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:8px;padding:5px 8px 5px 10px;border-radius:6px}
+.zp label{font-family:var(--waski);font-size:18px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--dim)}
+.zp em{display:block;font:500 12px/1.2 'Archivo',sans-serif;letter-spacing:0;text-transform:none;color:var(--dim)} .zp em.in{color:var(--zloto)}
+.zp textarea{min-height:48px;padding:12px 11px;line-height:1.35;overflow:hidden;resize:none}
+.zsz input:focus,.zp textarea:focus,.zu textarea:focus{outline:2px solid var(--lewa);outline-offset:-1px}
+.zp textarea::placeholder{color:#75726b}
+.zp.on{background:var(--blok)} .zp.on label{color:var(--ink)}
+.zp.inne textarea{border-color:var(--zloto);color:var(--zloto)}
+.zst{padding:12px 0;font-size:16px;color:var(--dim)}
+.zt{display:flex;align-items:center;gap:12px;min-height:50px;margin-top:6px;padding:6px 10px;border-radius:6px;background:var(--blok);font-size:14.5px;line-height:1.3;color:var(--txt)}
+.zt input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--ziel)}
+.zu{display:block;margin-top:14px} .zu span{display:block;margin-bottom:6px;font-size:13.5px;color:var(--dim)}
+.zu textarea{min-height:64px;padding:10px 13px;line-height:1.35;overflow:hidden;resize:none}
+.za{display:grid;gap:8px;margin-top:14px}
+.za button{min-height:50px;border:0;border-radius:6px;background:var(--blok2);color:var(--ink);font-size:15.5px;font-weight:600}
+.za .us{color:var(--alarm)}
+#dol .odrz{flex:0 0 auto;padding:0 16px;font-size:16.5px} #dol .zap{max-width:none;background:var(--ziel);color:#08130d} #dol .zap:disabled{opacity:.6}
 
 /* lista planów */
 .pl{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;margin-bottom:8px;padding:11px 14px;border:0;border-radius:6px;background:var(--blok);text-align:left}
