@@ -1,7 +1,7 @@
 /* Apka trenera otwiera się także bez zasięgu: strona z pamięci telefonu, a w niej ostatnio pobrane plany i testy.
    Najpierw sieć (świeża wersja), pamięć dopiero gdy sieć nie odpowiada. Danych (/api/) nie dotyka. */
-const PAMIEC = "aph-trener-2";
-const PLIKI = ["/trener/", "/trener/plan.txt", "/trener/app.js", "/trener/zmien.js", "/trener/powiadom.js", "/trener/testy.js", "/trener/testy.css", "/trener/styl.css", "/trener/manifest.json", "/trener/ikona-180.png"];
+const PAMIEC = "aph-trener-3";
+const PLIKI = ["/trener/", "/trener/plan.txt", "/trener/app.js", "/trener/zmien.js", "/trener/powiadom.js", "/trener/metryki.js", "/trener/testy.js", "/trener/testy.css", "/trener/styl.css", "/trener/manifest.json", "/trener/ikona-180.png"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(PAMIEC).then((c) => c.addAll(PLIKI)).catch(() => {})); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then((ks) => Promise.all(ks.filter((k) => k.startsWith("aph-trener-") && k !== PAMIEC).map((k) => caches.delete(k))))

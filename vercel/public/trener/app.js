@@ -1,19 +1,19 @@
 /* Apka trenera na telefonie (Filip 2026-12-29): główny ekran = powiadomienia i lista do zrobienia, pod nimi kafelki
    podopiecznych i Performance testing; kafelek osoby od razu otwiera jej plan z wykonaniem, „Zmień” poprawia plan (zmien.js).
    Dane: /api/trener (vercel/trener/trener_api.py). Plan rysuje ten sam widok co na laptopie (plan.txt = views/app_shell),
-   wykresy testów ten sam kod co na stronie podopiecznego (testy.js). */
+   testy metryki.js, a ich wykresy ten sam kod co na stronie podopiecznego (testy.js). */
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const liczba = (v, dec) => (v == null ? "—" : Number(v).toFixed(dec).replace(".", ","));
+  const liczba = (v, dec) => (v == null ? "—" : Number(v).toFixed(dec).replace(".", ",").replace("-", "−"));
   const dm = (iso) => (iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) : "");
   const ROK = String(new Date().getFullYear());
   const data = (iso) => dm(iso) + (iso && iso.slice(0, 4) !== ROK ? "." + iso.slice(0, 4) : "");
   const odm = (n, a, b, c) => (n === 1 ? a : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? b : c);
 
   /* S.d, S.kropka, S.opis czyta testy.js; reszta to stan ekranu */
-  const S = { d: { testy: null }, kropka: {}, opis: "", start: null, testy: null, plany: {}, lista: "osoby", otw: "", wsz: {}, tOtw: {}, aOtw: {}, w: null, offline: false };
+  const S = { d: { testy: null }, kropka: {}, opis: "", start: null, testy: null, plany: {}, lista: "osoby", otw: "", wsz: {}, aOtw: {}, w: null, offline: false };
   const T = window.APH_TESTY(S, esc, liczba, dm);
   const API = "/api/trener", PAM = "aph.trener.";
 
@@ -21,8 +21,9 @@
   const pam = (k) => { try { return JSON.parse(localStorage.getItem(PAM + k)); } catch (e) { return null; } };
   const zapam = (k, v) => { try { localStorage.setItem(PAM + k, JSON.stringify(v)); } catch (e) { /* bez pamięci */ } };
   const usunPam = (k) => { try { localStorage.removeItem(PAM + k); } catch (e) { /* bez pamięci */ } };
-  // po wygaśnięciu hasła niezapisane zmiany planu i zgoda na powiadomienia czekają na ponowne wejście; „Wyloguj” czyści wszystko
-  const zapomnij = (wszystko) => { try { Object.keys(localStorage).filter((k) => k.startsWith(PAM) && (wszystko || !(k.startsWith(PAM + "szkic.") || k === PAM + "push"))).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* bez pamięci */ } };
+  // po wygaśnięciu hasła niezapisane zmiany planu, zgoda na powiadomienia i wybrane metryki czekają na ponowne wejście; „Wyloguj” czyści wszystko
+  const ZOSTAJE = /^(szkic\..*|push|metryki|zwiniete)$/;
+  const zapomnij = (wszystko) => { try { Object.keys(localStorage).filter((k) => k.startsWith(PAM) && (wszystko || !ZOSTAJE.test(k.slice(PAM.length)))).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* bez pamięci */ } };
   const ILE_PLANOW = 15;
   function schowajPlan(p) {
     S.plany[p.id] = p;
@@ -44,7 +45,7 @@
 
   /* ── wejście ── */
   function doHasla(wyloguj) {
-    zapomnij(wyloguj === true); S.wiesc = null;
+    zapomnij(wyloguj === true); if (Mt) Mt.zapomnij(wyloguj === true); S.wiesc = null;
     Object.assign(S, { start: null, testy: null, plany: {}, w: null, otw: "" });
     try { history.replaceState({ w: null }, ""); } catch (e) { /* bez historii */ }      // po ponownym wejściu „wstecz” prowadzi na Start
     pokaz("wejscie");
@@ -88,6 +89,7 @@
     const d = S.start; if (!d || S.offline || document.hidden) return;
     const ids = [...new Set([...d.powiadomienia.map((n) => n.plan_id), ...d.osoby.filter((o) => o.teraz).map((o) => o.plan)])].filter((id) => id && !aktualny(id));
     for (const id of ids.slice(0, 15)) { if (document.hidden || S.offline) return; await wezPlan(id, true); }
+    if (Mt) Mt.wez();
   }
   async function wezPlan(id, cicho) {
     try {
@@ -285,31 +287,13 @@
     setTimeout(() => poWstecz && poWstecz(), 500);
   }
 
-  /* testy: jeden wiersz na test z głównym wynikiem i zmianą; po dotknięciu wykresy, też reszty wybranych metryk, i zwinięte asymetrie */
+  const Mt = window.APH_METRYKI && window.APH_METRYKI(S, T, { $, esc, liczba, dm, data, pam, zapam, pobierz, rysuj: () => { if (S.start && S.w) rysujOsobe(); } });
   function rysujTesty(vald) {
     const t = S.testy && S.testy.osoby[vald];
-    if (!t) { $("tresc").innerHTML = `<div class="pusto">${S.testy ? "Brak testów" : "Wczytuję testy…"}</div>`; return; }
-    S.d.testy = t;
+    if (!t || !Mt) { $("tresc").innerHTML = `<div class="pusto">${!Mt ? "Otwórz apkę jeszcze raz" : S.testy ? "Brak testów" : "Wczytuję testy…"}</div>`; return; }
     $("ksub").textContent = "Ostatni dzień testowy: " + dm(t.ostatni) + "." + t.ostatni.slice(0, 4);
-    $("tresc").innerHTML = t.testy.map((k) => { const otw = !!S.tOtw[k.test];
-      return `<div class="ts"><button type="button" class="th" data-act="test" data-v="${esc(k.test)}" aria-expanded="${otw}"><span class="n"><b>${esc(k.test)}</b><span>${esc(data(k.ostatni))}</span></span><span class="wy">${T.metryki(k).map(glowny).join("")}</span><i class="st">${otw ? "▾" : "▸"}</i></button>${
-        otw ? `<div class="tr">${[...T.metryki(k), ...(k.wiecej || [])].map((m) => T.htmlMetryka(m, k.test)).join("")}${asymetrie(k)}</div>` : ""}</div>`; }).join("");
-  }
-  const jedn = (m) => (m.j ? `<small>${esc(m.j)}</small>` : "");
-  function glowny(m) {
-    const ost = (l) => l && l[l.length - 1];
-    if (m.typ !== "lp") { const p = ost(m.pkt); return `<span class="v">${liczba(p.v, m.dec)}${jedn(m)}</span>${T.zmiana(p.zm, m.kier) || `<span class="zm"></span>`}${p.dop ? `<span class="dop">${esc(p.dop)}</span>` : ""}`; }
-    const d = [ost(m.L), ost(m.P)].filter(Boolean).map((p) => p.d).sort().pop(), w = (l) => (l || []).find((p) => p.d === d), L = w(m.L), P = w(m.P);
-    const r = L && P ? Math.abs(P.v - L.v) / Math.max(P.v, L.v) * 100 : null;
-    return `<span class="v">${L ? `<i>${liczba(L.v, m.dec)}</i>` : "<i>—</i>"}${P ? `<i>${liczba(P.v, m.dec)}</i>` : "<i>—</i>"}${jedn(m)}</span><span class="zm${!r ? "" : P.v > L.v ? " p" : " l"}">${r == null ? "" : liczba(r, 0) + " %"}</span>`;
-  }
-  function asymetrie(k) {
-    if (!k.asym.length) return "";
-    const kl = S.d.testy.ostatni + "|" + k.test, otw = !!S.aOtw[k.test], dni = [...new Set(k.asym.flatMap((a) => a.v.map((x) => x.d)))].sort().slice(-4), wiele = new Set(k.asym.map((a) => a.test)).size > 1;
-    const kom = (a, d) => { const x = a.v.find((y) => y.d === d); if (!x) return "<td>–</td>";
-      const b = Math.abs(x.v); return `<td class="${x.v < 0 ? "l" : x.v > 0 ? "p" : ""}${b > a.prog ? " duza" : ""}">${liczba(b, 1)}</td>`; };
-    return `<button type="button" class="asb" data-act="asym" data-v="${esc(k.test)}" aria-expanded="${otw}">Asymetrie<i>${otw ? "▾" : "▸"}</i></button>` + (!otw ? "" : `<table class="as" data-k="${esc(kl)}" style="--naz:${[0, 74, 60, 50, 42][dni.length]}%"><tr><th>%</th>${dni.map((d) => `<th>${esc(dm(d))}</th>`).join("")}</tr>${
-      k.asym.map((a) => `<tr><td>${esc(wiele ? a.test + ": " + a.nazwa : a.nazwa)}</td>${dni.map((d) => kom(a, d)).join("")}</tr>`).join("")}</table>`);
+    $("tresc").innerHTML = Mt.html(t, vald); Mt.podpisy();
+    Mt.wez();
   }
 
   /* ── nawigacja: każde wejście w osobę i w starszy plan to krok, z którego wraca gest „wstecz” ── */
@@ -322,7 +306,7 @@
     rysuj(); scrollTo(0, w ? 0 : przewDom);
     if (w && w.tab === "plan" && w.plan && !aktualny(w.plan)) wezPlan(w.plan);
   }
-  addEventListener("popstate", (e) => { if (poWstecz) return poWstecz(); S.w = (e.state && e.state.w) || null; if (!S.start) return; rysuj(); scrollTo(0, S.w ? 0 : przewDom); if (S.w && S.w.tab === "plan" && S.w.plan && !aktualny(S.w.plan)) wezPlan(S.w.plan); });
+  addEventListener("popstate", (e) => { if (Mt && Mt.wstecz()) return; if (poWstecz) return poWstecz(); S.w = (e.state && e.state.w) || null; if (!S.start) return; rysuj(); scrollTo(0, S.w ? 0 : przewDom); if (S.w && S.w.tab === "plan" && S.w.plan && !aktualny(S.w.plan)) wezPlan(S.w.plan); });
 
   function otworzOsobe(n, plan, cw) {
     const o = osobaPo(n); if (!o && !plan) return;
@@ -341,6 +325,7 @@
     const a = b.dataset.act, v = b.dataset.v;
     if (a.startsWith("z_")) return Zm.akcja(a, v);
     if (a.startsWith("p_")) return Pw.akcja(a);
+    if (a.startsWith("m_")) return Mt.akcja(a, v);
     if (a === "zmien") zmienPlan();
     else if (a === "cofnij_zmiane") { b.disabled = true; Zm.cofnij(S.w.plan, v); }
     else if (a === "otw") { S.otw = S.otw === v ? "" : v; rysujDom(); }
@@ -349,14 +334,14 @@
     else if (a === "pow") otworzPow(v);
     else if (a === "osoba") otworzOsobe(v, b.dataset.plan);
     else if (a === "testy_osoby") { const o = S.start.osoby.find((x) => x.testy === v); idz({ n: o ? o.n : v, vald: v, tab: "testy", plan: o ? o.plan : "" }); }
-    else if (a === "tab") { const w = S.w, o = osobaPo(w.n) || {};
+    else if (a === "tab") { const w = S.w; if (!w) return; const o = osobaPo(w.n) || {};          // drugie dotknięcie „Start”
       if (v === "start") doStartu();
       else if (v !== w.tab) idz({ n: w.n, vald: w.vald, tab: v, plan: w.plan || o.plan, wroc: true }, true);
       else if (v === "plan" && o.plan && w.plan !== o.plan) idz({ n: w.n, vald: w.vald, tab: v, plan: o.plan }, true); }      // „Plan” ze starszego planu: na bieżący
     else if (a === "plan") idz({ n: S.w.n, vald: S.w.vald, tab: "plan", plan: v });
     else if (a === "wstecz") { if (history.state && history.state.w) history.back(); else idz(null, true); }
-    else if (a === "test") { S.tOtw[v] = !S.tOtw[v]; rysujOsobe(); }
-    else if (a === "asym") { S.aOtw[v] = !S.aOtw[v]; rysujOsobe(); }
+    else if (a === "test") Mt.test(v);
+    else if (a === "asym") Mt.asymetria(v);
     else if (a === "kropka") { const [t, d] = v.split("|"); S.kropka[t] = d; rysujOsobe(); }
     else if (a === "opis") { S.opis = S.opis === v ? "" : v; rysujOsobe(); }
     else if (a === "wyloguj" && confirm("Wylogować ten telefon?")) { pobierz("", { wyloguj: true, e: Pw ? Pw.adres() : "" }).catch(() => {}); if (Pw) Pw.wyloguj(); doHasla(true); }
@@ -367,6 +352,8 @@
   const cz = document.createElement("link");           // czcionka w tle: bez zasięgu strona i tak rusza od razu
   cz.rel = "stylesheet"; cz.href = "https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Barlow+Condensed:wght@500;600;700&display=swap";
   document.head.append(cz);
+  // świeżo wgrana apka: strona z pamięci bez nowego pliku, więc raz się przeładowuję
+  if (!Mt && !sessionStorage.getItem(PAM + "od_nowa")) { sessionStorage.setItem(PAM + "od_nowa", "1"); location.reload(); }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/trener/sw.js", { scope: "/trener/" }).catch(() => {});
   S.start = pam("start"); S.testy = pam("testy");
   if (!(S.start && S.start.osoby && S.start.powiadomienia)) S.start = null;

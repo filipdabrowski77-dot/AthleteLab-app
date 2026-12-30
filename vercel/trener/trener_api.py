@@ -192,7 +192,7 @@ def start(k: dict) -> dict:
             o["teraz"] = _tydzien(biezacy)
         osoby.append(o)
         czyje[vald] = r["name"]
-    return {"kiedy": time.strftime("%d.%m, %H:%M"), "testy_kiedy": dok.get("kiedy") or "", "imie": d["imie"], "powiadomienia": d["powiadomienia"], "zadania": d["zadania"], "osoby": osoby, "push": _push(k),
+    return {"kiedy": time.strftime("%d.%m, %H:%M"), "testy_kiedy": dok.get("kiedy") or "", "metryki": dok.get("metryki") or "", "imie": d["imie"], "powiadomienia": d["powiadomienia"], "zadania": d["zadania"], "osoby": osoby, "push": _push(k),
             "testy": [{"n": czyje.get(n, n), "vald": n, "d": w["ostatni"]} for n, w in testy.items()]}
 
 
@@ -413,6 +413,8 @@ def _get(h) -> None:
     if wszedl is None:
         return odpowiedz(h, 401, {"blad": "Wpisz hasło"})
     store.invalidate()
+    if "metryki" in q:                                       # „Wybierz metrykę”: cały katalog, raz po nowych testach
+        return odpowiedz(h, 200, store.kv_get(telefon_trenera.KLUCZ_M) or {})
     store.kv_get_many(["konta", telefon_trenera.KLUCZ, PUSH, *(() if "testy" in q else shell._KLUCZE), *([zmiany_tel.DZIENNIK] if "zmien" in q else [])])
     k, waznosc = wszedl
     if "testy" in q:

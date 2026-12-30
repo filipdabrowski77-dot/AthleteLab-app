@@ -114,11 +114,11 @@ def _opis_ash(testy: dict, czeka: set) -> dict:
             "litery": litery, "cel": pt_dane._CEL_RFD}
 
 
-def punkty(v: dict, zm: dict | None, dec: int, obce: set, strefa: dict | None = None) -> list:
+def punkty(v: dict, zm: dict | None, dec: int, obce: set, strefa: dict | None = None, ile: int = _ILE_DNI) -> list:
     dni = [d for d in sorted(v) if v[d] is not None and d not in obce]
     wszystkie = [d for d in sorted(v) if v[d] is not None]
     p = []
-    for d in dni[-_ILE_DNI:]:
+    for d in dni[-ile:]:
         i = wszystkie.index(d)
         # zmiana tylko do poprzedniego dnia tej samej osoby
         z = (zm or {}).get(d) if i and wszystkie[i - 1] not in obce else None
@@ -129,8 +129,8 @@ def punkty(v: dict, zm: dict | None, dec: int, obce: set, strefa: dict | None = 
     return p
 
 
-def dla_osoby(vald: str, plec: str = "", wybor: list | None = None) -> dict | None:
-    """Karty testów osoby (nazwa jak w VALD) z danych Performance testing; wybor: inne bloki (telefon trenera)."""
+def dla_osoby(vald: str, plec: str = "", wybor: list | None = None, ile: int = _ILE_DNI) -> dict | None:
+    """Karty testów osoby (nazwa jak w VALD) z danych Performance testing; wybor, ile: inne bloki i liczba dni (telefon trenera)."""
     from . import pt_dane
     rsi_tab, eur_tab = _strefy_rsi(plec), tabela_stref("EUR_ZONES")
     if not (rsi_tab and eur_tab):        # bez app.py obok strefy znikały z linku po cichu (2026-12-26)
@@ -152,6 +152,8 @@ def dla_osoby(vald: str, plec: str = "", wybor: list | None = None) -> dict | No
             # dni, w których na platformie stał ktoś inny — nie wynik tej osoby; i dni do sprawdzenia
             obce = set(t.get("inna_masa") or []) | czeka
             m = {"nazwa": nazwa or w["nazwa"], "j": w["j"], "dec": w["dec"], "kier": w["kier"]}
+            if wybor:                        # telefon trenera: z którego testu i wiersza jest metryka i jak nazywa się na laptopie
+                m.update(kod=typ, id=wid, et=w["nazwa"])
             # osadzenie w tabeli stref (RSI, ASH), od najniższej; RSI z progami — strefy są tłem wykresu
             tab = tabele.get(w.get("strefy") or "")
             # (strefy RSI są inne dla kobiet i mężczyzn: bez płci w profilu ich nie pokazuję)
@@ -164,14 +166,14 @@ def dla_osoby(vald: str, plec: str = "", wybor: list | None = None) -> dict | No
                     # progi dla kobiet nie mają publikacji (komentarz przy RSI_ZONES_FEMALE w app.py)
                     m["zr"] = "" if (plec or "").lower() in ("female", "k") else "Flanagan, 2025"
             if w["typ"] == "lp":
-                m.update(typ="lp", L=punkty(w["L"], w.get("zmL"), w["dec"], obce, w.get("strefaL")),
-                         P=punkty(w["P"], w.get("zmP"), w["dec"], obce, w.get("strefaP")))
+                m.update(typ="lp", L=punkty(w["L"], w.get("zmL"), w["dec"], obce, w.get("strefaL"), ile),
+                         P=punkty(w["P"], w.get("zmP"), w["dec"], obce, w.get("strefaP"), ile))
                 if not (m["L"] or m["P"]):
                     continue
             else:
                 # RSI: zmiana w % zawsze (Filip 2026-12-26), także gdy skrzynia w Drop Jumpie była inna
                 zm = pt_dane._zmiany(w["v"], w["dec"])[0] if wid == "rsi" else w.get("zm")
-                m.update(typ="v", pkt=punkty(w["v"], zm, w["dec"], obce, w.get("strefa")))
+                m.update(typ="v", pkt=punkty(w["v"], zm, w["dec"], obce, w.get("strefa"), ile))
                 if not m["pkt"]:
                     continue
                 # Drop Jump z różnych skrzyń: pod wykresem stoi, z jakiej skrzyni był wynik
@@ -199,7 +201,7 @@ def dla_osoby(vald: str, plec: str = "", wybor: list | None = None) -> dict | No
                         continue
                     n = f100.get("n") or {}
                     n = (n.get(noga) or {}) if noga else n
-                    w100 = {q["d"]: q for q in punkty(f100[noga or "v"], f100.get("zm" + noga), w["dec"], obce)}
+                    w100 = {q["d"]: q for q in punkty(f100[noga or "v"], f100.get("zm" + noga), w["dec"], obce, ile=ile)}
                     for p in m[k]:
                         if p["d"] in w100:
                             p.update(f=w100[p["d"]]["v"], fz=w100[p["d"]]["zm"], fn=round(n[p["d"]]) if n.get(p["d"]) else None)
