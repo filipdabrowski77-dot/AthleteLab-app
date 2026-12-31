@@ -24,7 +24,7 @@ import pandas as pd
 import streamlit as st
 
 from . import coaches
-from . import roster, exlib, todos, wyglad
+from . import library, roster, exlib, todos, wyglad
 from .library import LIBRARY_DIR, get_athletes_summary
 from .profiles import (coach_of, get_profile, hidden_names, load_profiles,
                        names_for_coach, podpiete, rename_profile, save_profile,
@@ -436,6 +436,20 @@ def _daj_plan(plan: dict, kto: str) -> None:
         zostaw_link(plan, plan["share_token"])
         plan["share_token"] = ""
     plan["athlete"] = kto
+
+
+def _przepnij_testy(stara: str, nowa: str) -> str:
+    """Testy i decyzje o próbach pod nową nazwą. Oddaje powód, gdy się nie da — wtedy nic się nie zmieniło."""
+    from . import pt_dane
+    try:
+        pt_dane._czytaj_osoby()         # uszkodzony plik decyzji wychodzi tutaj, zanim cokolwiek ruszone
+        library.rename_athlete(stara, nowa)
+    except (ValueError, OSError) as e:
+        return str(e)
+    pt_dane.zmien_nazwe(stara, nowa)
+    if st.session_state.get("loaded_from_library") == stara:       # otwarta w Performance testing
+        st.session_state["loaded_from_library"] = nowa
+    return ""
 
 
 def _przepnij_osobe(stara: str, nowa: str) -> None:
@@ -1718,10 +1732,16 @@ def handle_action(ev: dict) -> None:
             if not get_profile(stara):
                 save_profile(stara, coach=trener)
             if nowa != stara:
-                # testy zostają w bibliotece pod starą nazwą — profil ją zapamiętuje
-                vald = stara if stara in _z_testow() else ""
-                if jest not in ("", stara) or not rename_profile(stara, nowa, vald):
+                testy = _z_testow()
+                # chmura ma tylko odbitkę biblioteki: testy zostają pod starą nazwą, a profil ją pamięta
+                odbitka = library.LIBRARY_DIR != library._LOCAL_DIR
+                vald = stara if odbitka and stara in testy else ""
+                if jest not in ("", stara) or {stara, nowa} <= testy or not rename_profile(stara, nowa, vald):
                     dymek(f"Nie zmieniłem nazwy — „{nowa}” już istnieje.")
+                    nowa = stara
+                elif stara in testy and not odbitka and (powod := _przepnij_testy(stara, nowa)):
+                    rename_profile(nowa, stara)
+                    dymek(f"Nie zmieniłem nazwy — {powod}")
                     nowa = stara
                 else:
                     _przepnij_osobe(stara, nowa)

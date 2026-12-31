@@ -6,9 +6,10 @@ Dane liczą te same funkcje co na laptopie (vald/shell.py) z własnej kopii vald
 więc wgranie apki trenera nie rusza strony podopiecznych i odwrotnie.
 
 Zapisuje się stąd tylko licznik prób hasła, lista telefonów z powiadomieniami, zmiana planu z ekranu „Zmień” (vald/zmiany_tel.py:
-same wskazane tygodnie, wpisy podopiecznego nie do ruszenia) i to, co potrzebne do pracy bez laptopa: nowy plan, link, nowa osoba,
-„Do zrobienia” (vald/plany_tel.py). Każda prośba otwiera tylko swoje dokumenty; Baza ćwiczeń i cała reszta są zamknięte. Wchodzi się
-hasłem konta Filipa; ciasteczko widzi tylko serwer (HttpOnly), a zmiana hasła je unieważnia, tak samo jak powiadomienia.
+same wskazane tygodnie, wpisy podopiecznego nie do ruszenia), to, co potrzebne do pracy bez laptopa: nowy plan, link, nowa osoba,
+„Do zrobienia” i film do ćwiczenia, które go nie ma (vald/plany_tel.py), oraz kopia dnia. Każda prośba otwiera tylko swoje dokumenty,
+cała reszta jest zamknięta. Wchodzi się hasłem konta Filipa; ciasteczko widzi tylko serwer (HttpOnly), a zmiana hasła je unieważnia,
+tak samo jak powiadomienia.
 """
 from __future__ import annotations
 
@@ -178,7 +179,7 @@ def _tydzien(p: dict) -> dict:
 
 
 def start(k: dict) -> dict:
-    from vald import profiles, roster
+    from vald import plany_tel, profiles, roster
     from vald.training import get_all_plans, is_current
     shell, dok = _wejdz(k)
     d, plany, testy = shell.build_data("start"), get_all_plans(), dok.get("osoby") or {}
@@ -196,7 +197,7 @@ def start(k: dict) -> dict:
             o["teraz"] = _tydzien(biezacy)
         osoby.append(o)
         czyje[vald] = r["name"]
-    return {"kiedy": time.strftime("%d.%m, %H:%M"), "testy_kiedy": dok.get("kiedy") or "", "metryki": dok.get("metryki") or "", "imie": d["imie"], "powiadomienia": d["powiadomienia"], "zadania": d["zadania"], "osoby": osoby, "push": _push(k),
+    return {"kiedy": time.strftime("%d.%m, %H:%M"), "testy_kiedy": dok.get("kiedy") or "", "metryki": dok.get("metryki") or "", "imie": d["imie"], "powiadomienia": d["powiadomienia"], "zadania": d["zadania"], "osoby": osoby, "push": _push(k), "kopia": plany_tel.jest_kopia(),
             "testy": [{"n": czyje.get(n, n), "vald": n, "d": w["ostatni"]} for n, w in testy.items()]}
 
 
@@ -249,7 +250,7 @@ def rob(k: dict, cialo: dict) -> dict:
         raise plany_tel.Odmowa(400, "Zły format")
     with _zapis(*dokumenty):
         wynik = zrob(shell, cialo)
-    return {"ok": True, **wynik, **({} if "pytania" in wynik else {"start": start(k)})}
+    return {"ok": True, **wynik, **({} if "pytania" in wynik or cialo["rob"] == "kopia" else {"start": start(k)})}
 
 
 # ── powiadomienia na telefon (vald/push.py) ──────────────────────────────────
@@ -423,7 +424,7 @@ def odpowiedz(h, kod: int, cialo: dict, ciastka: tuple = ()) -> None:
 
 
 def _get(h) -> None:
-    from vald import shell, store, telefon_trenera, zmiany_tel
+    from vald import plany_tel, shell, store, telefon_trenera, zmiany_tel
     q = {a: b[0] for a, b in parse_qs(urlparse(h.path).query).items()}
     store.set_workspace("")
     store.invalidate("konta")
@@ -433,17 +434,17 @@ def _get(h) -> None:
     store.invalidate()
     if "metryki" in q:                                       # „Wybierz metrykę”: cały katalog, raz po nowych testach
         return odpowiedz(h, 200, store.kv_get(telefon_trenera.KLUCZ_M) or {})
-    store.kv_get_many(["konta", telefon_trenera.KLUCZ, PUSH, *(() if "testy" in q else shell._KLUCZE), *([zmiany_tel.DZIENNIK] if "zmien" in q else [])])
+    store.kv_get_many(["konta", telefon_trenera.KLUCZ, PUSH, plany_tel.KOPIE, *(() if "testy" in q else shell._KLUCZE), *([zmiany_tel.DZIENNIK] if {"zmien", "e"} & q.keys() else [])])
     k, waznosc = wszedl
     if "testy" in q:
         return odpowiedz(h, 200, testy(k))
-    if "nazwy" in q:                                         # podpowiedzi z Bazy przy zamianie i dodawaniu ćwiczenia
-        from vald.ui_training import _trk_nazwy
+    if "nazwy" in q:                                         # podpowiedzi z Bazy przy zamianie i dodawaniu ćwiczenia, z filmami
+        from vald import exlib
+        from vald.ui_training import _trk_film, _trk_nazwy
         _wejdz(k)
-        return odpowiedz(h, 200, {"nazwy": _trk_nazwy()})
+        return odpowiedz(h, 200, {"nazwy": _trk_nazwy(), "filmy": {e["name"].strip(): u for e in exlib.exercises() if e.get("name") and (u := _trk_film(e.get("url")))}})
     for co in ("nowy", "link", "instrukcja"):                # formularz nowego planu, link podopiecznego i tekst dla Claude: samo czytanie
         if co in q:
-            from vald import plany_tel
             shell, _ = _wejdz(k)
             try:
                 return odpowiedz(h, 200, {"nowy": plany_tel.formularz, "link": plany_tel.link, "instrukcja": plany_tel.instrukcja}[co](shell, q[co]))
@@ -451,6 +452,8 @@ def _get(h) -> None:
                 return odpowiedz(h, e.kod, {"blad": e.tekst})
     if "plan" in q:
         p = plan(k, q["plan"])
+        if p and "e" in q:                                   # do pamięci telefonu: „Zmień” otwiera się wtedy także bez zasięgu
+            p["edycja"] = _do_zmiany(_moj_plan(k, q["plan"]))
         return odpowiedz(h, 200, p) if p else odpowiedz(h, 404, {"blad": "Nie ma już tego planu"})
     if "zmien" in q:
         p = _moj_plan(k, q["zmien"])
@@ -488,9 +491,9 @@ def _post(h, cialo: dict | None) -> None:
         wszedl = zalogowany(h)
         if wszedl is None:
             return odpowiedz(h, 401, {"blad": "Wpisz hasło"})
-        from vald import shell, telefon_trenera, zmiany_tel
+        from vald import plany_tel, shell, telefon_trenera, zmiany_tel
         store.invalidate()
-        store.kv_get_many(["konta", telefon_trenera.KLUCZ, PUSH, *shell._KLUCZE])
+        store.kv_get_many(["konta", telefon_trenera.KLUCZ, PUSH, plany_tel.KOPIE, *shell._KLUCZE])
         try:
             return odpowiedz(h, 200, rob(wszedl[0], cialo))
         except zmiany_tel.Odmowa as e:
@@ -540,9 +543,11 @@ def obsluz_powiadom(h) -> None:
     odpowiedź jest zawsze ta sama, a błąd widać tylko w logu serwera."""
     q = {a: b[0] for a, b in parse_qs(urlparse(h.path).query).items()}
     try:
-        from vald import store
+        from vald import plany_tel, store
         if store.enabled() and q.get("plan") and not q.get("ws"):       # ?ws=: podopieczny z przestrzeni innego trenera
             powiadom(q["plan"].strip())
+            with _ZAMEK, _zapis(*plany_tel.ROBI["kopia"][1]):              # w dniu, w którym trener nie otworzył apki
+                plany_tel.kopia()
     except Exception as e:
         print("powiadomienie:", type(e).__name__, str(e)[:120], file=sys.stderr)
     odpowiedz(h, 200, {"ok": True})

@@ -1,5 +1,6 @@
 """Praca z samego telefonu (Filip 2026-12-31: „czy jestem w stanie zrobić wszystko z poziomu telefonu, gdyby na przykład laptop
-mi padł”): link podopiecznego, kolejny blok, kopia i pusty plan, plan z wklejonej rozpiski, nowa osoba i „Do zrobienia”.
+mi padł”): link podopiecznego, kolejny blok, kopia i pusty plan, plan z wklejonej rozpiski, film do ćwiczenia, nowa osoba
+i „Do zrobienia”.
 
 Liczą i zapisują te same funkcje co na laptopie (training, dyktando, profiles, todos). Każda prośba ma numer nadany przez telefon:
 wysłana drugi raz, bo odpowiedź nie dotarła, nie robi drugiego planu ani drugiego zadania. Zmiany w planie, który już jest,
@@ -261,6 +262,58 @@ def zadanie(shell, c: dict) -> dict:
     return {}
 
 
+# ── film ćwiczenia ───────────────────────────────────────────────────────────
+_YT = re.compile(r"(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:\S*&)?v=|(shorts)/|live/|embed/))([\w-]{11})(?![\w-])", re.I)
+
+
+def film(shell, c: dict) -> dict:
+    """Link z YouTube do ćwiczenia bez filmu (Filip 2026-12-31: „mam linki do ćwiczeń z tej bazy”). Nieznane ćwiczenie wchodzi z nim do Bazy
+    jako „Nieprzypisane”, tak samo jak z edytora na laptopie (exlib.sync_from_plan). Filmu, który już jest, nie podmieniam; poprawić albo
+    zdjąć (pusty link) da się tylko ten, który ten telefon sam dodał: podaje go w „zamiast”."""
+    from . import exlib
+    nazwa, link, zamiast = exlib._INTENSYWNOSC.sub("", str(c.get("nazwa") or "").strip()[:120]), str(c.get("url") or "").strip(), str(c.get("zamiast") or "")
+    m = _YT.search(link)
+    if not nazwa or not m and (link or not zamiast):
+        raise Odmowa(400, "Wpisz nazwę ćwiczenia" if not nazwa else "To nie jest link do filmu z YouTube")
+    url = f"https://www.youtube.com/{'shorts/' if m.group(1) else 'watch?v='}{m.group(2)}" if m else ""
+    jest = exlib.film(exlib.url_map(), nazwa)
+    if jest and jest != zamiast:
+        return {"nazwa": nazwa, "film": jest, "byl": True}
+    dane = exlib._load_all()
+    e = next((x for x in dane["exercises"] if (x.get("name") or "").strip().lower() == nazwa.lower()), None)
+    if e is None and url:
+        e = {"id": new_id(), "name": nazwa, "cat": "Nieprzypisane", "sub": ""}
+        dane["exercises"].append(e)
+    if e is not None and (e.get("url") or "") != url:
+        e["url"] = url
+        exlib._save_all(dane)
+    return {"nazwa": nazwa, "film": url}
+
+
+# ── kopia dnia ───────────────────────────────────────────────────────────────
+KOPIE, ILE_KOPII = "trener_telefon_kopie", 14        # spis {miejsce: data}; sama kopia leży obok, pod trener_telefon_kopie_<miejsce>
+
+
+def jest_kopia() -> bool:
+    from . import store
+    return date.today().isoformat() in (store.kv_get(KOPIE) or {}).values()
+
+
+def kopia(shell=None, c: dict | None = None) -> dict:
+    """Raz dziennie plany z wynikami, Baza i profile odłożone obok, na 14 miejsc po kolei. Kopię na dysku robi tylko laptop
+    (store.kopia_dnia), a on bywa wyłączony przez cały wyjazd (Filip 2026-12-31). Chroni przed złą zmianą, nie przed utratą samej
+    bazy; na laptop pobiera ją tools/kopie_z_chmury.py. Prosi o nią telefon po pierwszym otwarciu apki i każdy skończony trening."""
+    from . import store
+    dzis = date.today()
+    miejsce = str(dzis.toordinal() % ILE_KOPII)
+    if not jest_kopia():
+        dane = store.kv_get_many(list(store._DO_KOPII))
+        if (dane.get(_STORE_KEY) or {}).get("plans"):
+            store.kv_put(f"{KOPIE}_{miejsce}", {"dzien": dzis.isoformat(), "dane": dane})
+            store.kv_scal(KOPIE, lambda spis: {**(spis or {}), miejsce: dzis.isoformat()})
+    return {}
+
+
 # prośba z telefonu → (funkcja, dokumenty, które wolno jej zapisać)
 ROBI = {
     "link": (zrob_link, (_STORE_KEY,)),
@@ -270,4 +323,6 @@ ROBI = {
     "wklejone": (wklejone, (_STORE_KEY, "athlete_profiles", "exercise_aliases")),
     "osoba": (nowa_osoba, ("athlete_profiles",)),
     "zadanie": (zadanie, ("plan_todos",)),
+    "film": (film, ("exercise_library",)),
+    "kopia": (kopia, (KOPIE, *(f"{KOPIE}_{i}" for i in range(ILE_KOPII)))),
 }

@@ -3,7 +3,7 @@
    nowa osoba i „Do zrobienia”. Zapisuje dopiero przycisk; serwer: vald/plany_tel.py, a nazwę, daty i dni vald/zmiany_tel.py. */
 (() => {
   "use strict";
-  window.APH_PLANY = (S, { $, esc, odm, dm, pobierz, idz, rysuj, nowyStart, poUkladzie, naPlany, otworzOsobe, doHasla, Zm }) => {
+  window.APH_PLANY = (S, { $, esc, odm, dm, pam, zapam, usunPam, pobierz, idz, rysuj, nowyStart, poUkladzie, naPlany, otworzOsobe, doHasla, Zm }) => {
     /* f = formularze „Nowy plan” {osoba: …}, u = nazwa, daty i dni otwartego planu, os i zad = otwarte pola na ekranie głównym */
     const P = { f: {}, u: null, os: null, zad: null, linki: {}, wiesc: null, odh: null, leci: "", skop: "" };
     const blad = (x) => (x.kod && x.kod < 500 ? x.message : (x.kod ? "Baza nie odpowiada." : "Brak internetu.") + " Dotknij jeszcze raz za chwilę.");
@@ -53,7 +53,11 @@
     }
 
     /* ── „Nowy plan” ── */
-    const forma = () => P.f[S.w.n] = P.f[S.w.n] || { id: Zm.losowe(), idw: Zm.losowe(), d: null, skad: "", z: "", nazwa: "", swoja: false, start: "", tyg: 4, dni: 2, tekst: "", instr: "", wybory: {}, wynik: null, blad: "", leci: false };
+    /* wklejona rozpiska z odpowiedziami zostaje w telefonie, dopóki nie powstanie z niej plan: bez zasięgu zapis się odwleka, a iPhone
+       potrafi zamknąć apkę, gdy przejdzie się do Claude (Filip 2026-12-31). Ten sam numer prośby = drugi raz ten sam plan nie powstanie */
+    const schowajF = (f) => (f.tekst.trim() ? zapam("rozpiska." + S.w.n, { tekst: f.tekst, wybory: f.wybory, idw: f.idw }) : usunPam("rozpiska." + S.w.n));
+    const gotowaF = (n) => { delete P.f[n]; usunPam("rozpiska." + n); };
+    const forma = () => P.f[S.w.n] = P.f[S.w.n] || { id: Zm.losowe(), idw: Zm.losowe(), d: null, skad: "", z: "", nazwa: "", swoja: false, start: "", tyg: 4, dni: 2, tekst: "", instr: "", wybory: {}, wynik: null, blad: "", leci: false, ...pam("rozpiska." + S.w.n) };
     const lista = (f) => (f.skad === "blok" ? f.d.bloki : f.skad === "kopia" ? f.d.kopie : []);
     function wybierz(f, skad, z) {
       f.skad = skad; f.blad = "";
@@ -109,7 +113,7 @@
       const byla = f.wys; f.wys = wys;
       const j = await rob("plan", { id: f.id, kto: n, skad: f.skad, z: f.z, nazwa: f.nazwa, start: f.start, tyg: f.tyg, dni: f.dni }, f);
       if (!j) return;
-      delete P.f[n];
+      gotowaF(n);
       // poprzednia próba jednak doszła, a od niej coś zmienił w formularzu: plan jest jeden, z tamtymi ustawieniami
       if (j.byl && byla && byla !== wys) P.wiesc = { n, t: "Ten plan powstał już przy poprzedniej próbie. Sprawdź jego nazwę i daty." };
       if (S.w !== w) return;                                                 // zdążył wyjść: plan czeka na liście
@@ -120,11 +124,13 @@
     /* ── wklejona rozpiska: najpierw widać, co z niej wyjdzie ── */
     function podglad(f, gora) {
       const j = f.wynik, zostalo = j.pytania.filter((q) => f.wybory[q.t.toLowerCase()] === undefined).length, wybrana = (t) => { const v = f.wybory[t.toLowerCase()]; return v === undefined ? "" : v || t; };
+      const bez = [...new Set(j.dni.flatMap((d) => d.cw).map((c) => (c.zle ? wybrana(c.n) : c.n)))].filter((n) => n && Zm.bezFilmu(n));
       wstaw(gora + j.uwagi.map((u) => info(esc(u))).join("") + (j.dawki.length ? info("Sprawdź te dawki:<br>" + j.dawki.map((d) => esc(d.replace(/^linia \d+: /, ""))).join("<br>"), true) : "")
         + j.pytania.map((q) => { const v = f.wybory[q.t.toLowerCase()]; return `<div class="fq"><h2>„${esc(q.t)}” to:</h2>${[...q.k.map((k) => [k, k]), ["", "Nowe ćwiczenie, spoza Bazy"]].map(([k, t]) =>
           `<button type="button" class="${v === k ? "on" : ""}" data-act="l_wybor" data-t="${esc(q.t)}" data-v="${esc(k)}" aria-pressed="${v === k}">${esc(t)}</button>`).join("")}</div>`; }).join("")
         + `<div class="fh"><b>${esc(j.nazwa)}</b><span>${esc(j.k)} · ${j.tyg} tyg.</span></div>`
-        + j.dni.map((d) => `<div class="zs"><h2>${esc(d.n)}</h2>${d.cw.map((c) => `<div class="zw${c.zle && !wybrana(c.n) ? " inne" : ""}"><i>${esc(c.nr)}</i><span class="t"><b>${esc(c.zle ? wybrana(c.n) || c.n + "?" : c.n)}</b><small>${esc(c.d.join(" | "))}</small>${c.uw ? `<small>${esc(c.uw)}</small>` : ""}</span></div>`).join("")}</div>`).join(""),
+        + j.dni.map((d) => `<div class="zs"><h2>${esc(d.n)}</h2>${d.cw.map((c) => `<div class="zw${c.zle && !wybrana(c.n) ? " inne" : ""}"><i>${esc(c.nr)}</i><span class="t"><b>${esc(c.zle ? wybrana(c.n) || c.n + "?" : c.n)}</b><small>${esc(c.d.join(" | "))}</small>${c.uw ? `<small>${esc(c.uw)}</small>` : ""}</span></div>`).join("")}</div>`).join("")
+        + (bez.length ? `<div class="zs bf"><h2>Bez filmu</h2>${bez.map((n) => `<div><b>${esc(n)}</b>${Zm.film(n)}</div>`).join("")}</div>` : ""),
       `<button type="button" class="odrz" data-act="l_popraw">Popraw</button>${zapiszB("l_wklej", zostalo ? `${zostalo} ${odm(zostalo, "pytanie", "pytania", "pytań")}` : j.jest ? "Zapisz w planie" : "Utwórz plan", zostalo > 0)}`);
     }
     async function wklejone(zapisz) {
@@ -133,7 +139,7 @@
       const j = await rob("wklejone", { id: f.idw, kto: n, tekst: f.tekst, wybory: f.wybory, zapisz }, f);
       if (!j) return;
       if (j.pytania) { f.wynik = j; if (naEkranie("nowy")) { rysuj(); scrollTo(0, 0); } return; }
-      delete P.f[n];
+      gotowaF(n);
       if (S.w !== w) return;
       naPlany(n, 1, () => idz({ n, tab: "plan", plan: j.plan }));
     }
@@ -161,7 +167,7 @@
       P.leci = "uklad"; u.blad = ""; rysuj();
       try {
         const j = await pobierz("", { plan: u.pid, id: u.id, uklad: { h: u.h, nazwa: u.nazwa, start: u.start, tyg: u.tyg, dni: u.dni.map((d) => (d.sid ? { sid: d.sid, n: d.n } : { n: d.n })) } });
-        P.leci = ""; P.u = null; Zm.przyjmij(u.pid, j.edycja); poUkladzie(j.plan, S.w === w);
+        P.leci = ""; P.u = null; Zm.przyjmij(u.pid, j.edycja); poUkladzie(j.plan, S.w === w, j.edycja);
       } catch (x) {
         P.leci = "";
         if (x.kod === 401) return doHasla();
@@ -228,7 +234,7 @@
       else if (a === "l_sprawdz") wklejone(false);
       else if (a === "l_wklej") wklejone(true);
       else if (a === "l_popraw") { f.wynik = null; f.blad = ""; rysuj(); scrollTo(0, 0); }
-      else if (a === "l_wybor") { f.wybory[b.dataset.t.toLowerCase()] = v; rysuj(); }
+      else if (a === "l_wybor") { f.wybory[b.dataset.t.toLowerCase()] = v; schowajF(f); rysuj(); }
       else if (a === "l_uklad") idz({ n: S.w.n, vald: S.w.vald, tab: "uklad", plan: S.w.plan });
       else if (a === "l_dodz") { zmienU({ dni: [...u.dni, { sid: "", n: "", ile: 0, w: false }] }); rysuj(); }
       else if (a === "l_usdz") { zmienU({ dni: u.dni.filter((_, i) => i !== +v) }); rysuj(); }
@@ -249,7 +255,7 @@
       else if (k.startsWith("zad_")) Object.assign(P.zad, { [k.slice(4)]: t.value, id: Zm.losowe() });
       else if (k === "u_dzien") { P.u.dni[+t.dataset.nr].n = t.value; zmienU({}); }
       else if (k.startsWith("u_")) zmienU({ [k.slice(2)]: t.value });
-      else { const f = forma(); if (k === "z") { wybierz(f, f.skad, t.value); rysuj(); } else f[k] = t.value; if (k === "nazwa") f.swoja = !!t.value.trim(); if (k === "tekst") { f.wybory = {}; f.idw = Zm.losowe(); } }
+      else { const f = forma(); if (k === "z") { wybierz(f, f.skad, t.value); rysuj(); } else f[k] = t.value; if (k === "nazwa") f.swoja = !!t.value.trim(); if (k === "tekst") { f.wybory = {}; f.idw = Zm.losowe(); schowajF(f); } }
       const p = $("fnota");
       if (p && k === "start") p.innerHTML = nota(forma()); else if (p && k === "u_start") p.textContent = zakres(P.u.start, P.u.tyg);
       if (k.startsWith("u_")) pasek(dolU());                                 // pole zostaje pod palcem, zmienia się tylko dół ekranu

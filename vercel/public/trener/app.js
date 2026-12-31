@@ -21,14 +21,15 @@
   const zapam = (k, v) => { try { localStorage.setItem(PAM + k, JSON.stringify(v)); } catch (e) { /* bez pamięci */ } };
   const usunPam = (k) => { try { localStorage.removeItem(PAM + k); } catch (e) { /* bez pamięci */ } };
   // po wygaśnięciu hasła niezapisane zmiany planu, zgoda na powiadomienia i wybrane metryki czekają na ponowne wejście; „Wyloguj” czyści wszystko
-  const ZOSTAJE = /^(szkic\..*|push|metryki|zwiniete)$/;
+  const ZOSTAJE = /^(szkic\..*|rozpiska\..*|push|metryki|zwiniete|filmy)$/;
   const zapomnij = (wszystko) => { try { Object.keys(localStorage).filter((k) => k.startsWith(PAM) && (wszystko || !ZOSTAJE.test(k.slice(PAM.length)))).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* bez pamięci */ } };
   const ILE_PLANOW = 15;
-  function schowajPlan(p) {
+  function schowajPlan({ edycja, ...p }, e = edycja) {                     // e = dane ekranu „Zmień”: razem z planem, więc otwiera się też bez zasięgu
     S.plany[p.id] = p;
     const l = [p.id, ...(pam("plany") || []).filter((x) => x !== p.id)];
-    l.slice(ILE_PLANOW).forEach((x) => { try { localStorage.removeItem(PAM + "plan." + x); } catch (e) { /* nic */ } });
+    l.slice(ILE_PLANOW).forEach((x) => { usunPam("plan." + x); usunPam("edycja." + x); });
     zapam("plany", l.slice(0, ILE_PLANOW)); zapam("plan." + p.id, p);
+    if (e) zapam("edycja." + p.id, e); else usunPam("edycja." + p.id);
   }
   const mamPlan = (id) => S.plany[id] || (S.plany[id] = pam("plan." + id));
   // plan w telefonie jest aktualny, gdy ma ten sam odcisk co na liście z serwera
@@ -119,7 +120,7 @@
         if (byly !== ileStartow) return;                                      // w tym czasie coś zapisał: ma już nowsze dane niż ta odpowiedź
         nowyStart(d);
         if (!S.testy || S.testy.kiedy !== d.testy_kiedy) { S.testy = await pobierz("?testy=1"); zapam("testy", S.testy); }
-        rysujObok(); if (S.w && S.w.tab === "zmien") Zm.otworz();
+        rysujObok(); if (Zm && !Zm.doslij() && S.w && S.w.tab === "zmien") Zm.otworz();
         if (S.w && S.w.tab === "plan" && S.w.plan && !aktualny(S.w.plan)) await wezPlan(S.w.plan, true);
         setTimeout(naZapas, 600);
         if (Pw) Pw.pilnuj();
@@ -130,16 +131,18 @@
     })();
     return trwa;
   }
-  // plany, po które najpewniej sięgnie: z powiadomień i trwające; po jednym, gdy nic innego nie leci
+  // plany, po które najpewniej sięgnie: trwające, następne, dopiero zakładane i z powiadomień; po jednym, gdy nic innego nie leci
   async function naZapas() {
     const d = S.start; if (!d || S.offline || document.hidden) return;
-    const ids = [...new Set([...d.powiadomienia.map((n) => n.plan_id), ...d.osoby.filter((o) => o.teraz).map((o) => o.plan)])].filter((id) => id && !aktualny(id));
-    for (const id of ids.slice(0, 15)) { if (document.hidden || S.offline) return; await wezPlan(id, true); }
+    if (d.kopia === false) pobierz("", { rob: "kopia" }).then(() => { d.kopia = true; }, () => {});      // raz dziennie, bez laptopa (vald/plany_tel.py)
+    const ids = [...new Set([...d.osoby.flatMap((o) => o.plany.filter((p) => p.s || p.pusty).map((p) => p.id)), ...d.powiadomienia.map((n) => n.plan_id)])].slice(0, ILE_PLANOW);
+    for (const id of ids.filter((x) => x && !(aktualny(x) && pam("edycja." + x)))) { if (document.hidden || S.offline) return; await wezPlan(id, true); }
+    if (Zm) Zm.wezNazwy();
     if (Mt) Mt.wez();
   }
   async function wezPlan(id, cicho) {
     try {
-      const p = await pobierz("?plan=" + encodeURIComponent(id));
+      const p = await pobierz("?plan=" + encodeURIComponent(id) + "&e=1");
       schowajPlan(p);
       if (S.w && S.w.tab === "plan" && S.w.plan === id) dajPlan();
     } catch (x) {
@@ -149,10 +152,10 @@
   }
   // bez danych i bez pytania o hasło: czekam na zasięg, więc próbuję co chwilę
   const stare = (ms) => !document.hidden && (S.start ? Date.now() - tPobrano > ms : $("wejscie").hidden);
-  const wrocil = () => { if (stare(20000)) odswiez(); };
+  const wrocil = () => { if (stare(Zm && Zm.doWyslania() ? 0 : 20000)) odswiez(); };      // „Zapisz” dotknięte bez zasięgu czeka na pierwszą okazję
   document.addEventListener("visibilitychange", () => { wrocil(); nowaWersja(); });
   addEventListener("pageshow", wrocil); addEventListener("online", () => { tPobrano = 0; wrocil(); });
-  setInterval(() => { if (stare(120000)) odswiez(); }, 15000);
+  setInterval(() => { if (stare(Zm && Zm.doWyslania() ? 10000 : 120000)) odswiez(); }, 15000);
 
   /* ── ekrany ── */
   function pokaz(id) {
@@ -220,7 +223,8 @@
     const d = S.start, widz = widziane(), nowe = d.powiadomienia.filter((n) => nowa(n, widz)), zad = d.zadania.filter((z) => z.typ !== "konczy"), pilne = zad.filter((z) => z.dni != null && z.dni <= 0).length;
     const dzien = new Date().toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" });
     const gora = (k, tytul, ile, obok, kl = "") => `<button type="button" class="kaf${S.otw === k ? " on" : ""}" data-act="otw" data-v="${k}" aria-expanded="${S.otw === k}"><span class="et">${tytul}</span><span class="ile${kl}">${ile}${obok}</span></button>`;
-    const osoby = d.osoby.map((o) => kafel(o.n, Zm && o.plany.some((p) => Zm.ileSzkicu(p.id)) ? `<span class="td szkic">niezapisane zmiany</span>` : o.teraz ? `<span class="td">Week ${esc(o.teraz.w)}<span class="dn">${o.teraz.dni.slice(0, 5).map((x) => `<b class="${x.s}">${esc(x.l)}</b>`).join("")}</span></span>` : "",
+    const szkice = (o) => (Zm ? o.plany.filter((p) => Zm.ileSzkicu(p.id)) : []);
+    const osoby = d.osoby.map((o) => kafel(o.n, szkice(o).length ? `<span class="td szkic">${szkice(o).every((p) => Zm.czeka(p.id)) ? "czeka na zasięg" : "niezapisane zmiany"}</span>` : o.teraz ? `<span class="td">Week ${esc(o.teraz.w)}<span class="dn">${o.teraz.dni.slice(0, 5).map((x) => `<b class="${x.s}">${esc(x.l)}</b>`).join("")}</span></span>` : "",
       (o.teraz ? "" : " bez") + (nowe.some((n) => n.athlete === o.n) ? " nowa" : ""), `data-act="osoba" data-v="${esc(o.n)}"`));
     const testy = d.testy.map((t) => kafel(t.n, `<span class="td">${esc(data(t.d))}</span>`, "", `data-act="testy_osoby" data-v="${esc(t.vald)}"`));
     $("dom").innerHTML = `<div class="gora"><h1 class="hej">Hej${d.imie ? ", " + esc(d.imie) : ""}</h1><span>${esc(dzien)}</span></div>
@@ -308,9 +312,9 @@
   zrobRamke();
 
   /* „Zmień”: otwiera się na treningu, na który patrzy, a gdy jest już zrobiony, na najbliższym niezrobionym tygodniu tego dnia */
-  const Zm = window.APH_ZMIEN && window.APH_ZMIEN(S, { $, esc, odm, pam, zapam, usunPam, pobierz, idz, poZapisie, doHasla, wiesc: (pid, t) => { S.wiesc = { plan: pid, t }; if (S.w && S.w.tab === "plan" && S.w.plan === pid) rysujOsobe(); } });
-  const Pl = window.APH_PLANY && Zm && window.APH_PLANY(S, { $, esc, odm, dm, pobierz, idz, rysuj, nowyStart, otworzOsobe, doHasla, Zm,
-    poUkladzie: (p, naMiejscu) => { schowajPlan(p); tPobrano = 0; if (naMiejscu) history.back(); odswiez(); },
+  const Zm = window.APH_ZMIEN && window.APH_ZMIEN(S, { $, esc, odm, pam, zapam, usunPam, pobierz, idz, poZapisie, doHasla, wiesc: (pid, t) => { S.wiesc = { plan: pid, t }; if (!S.w) rysujObok(); else if (S.w.tab === "plan" && S.w.plan === pid) rysujOsobe(); } });
+  const Pl = window.APH_PLANY && Zm && window.APH_PLANY(S, { $, esc, odm, dm, pam, zapam, usunPam, pobierz, idz, rysuj, nowyStart, otworzOsobe, doHasla, Zm,
+    poUkladzie: (p, naMiejscu, e) => { schowajPlan(p, e); tPobrano = 0; if (naMiejscu) history.back(); odswiez(); },
     naPlany: (n, ile, potem) => cofnijSie(ile, () => { idz({ n, tab: "plany", plan: "" }, true); if (potem) potem(); }) });      // „wstecz” prowadzi stamtąd tak, jakby formularza nie było
   const Pw = window.APH_POWIADOM && window.APH_POWIADOM(S, { pam, zapam, pobierz, odswiez, otworz: otworzPow, doHasla, rysuj: async () => { await poDotknieciu(); if (S.start && !S.w) rysujDom(); } });
   function zmienPlan() {
@@ -323,15 +327,16 @@
   }
   let poWstecz = null;                                                    // co pokazać po cofnięciu się w historii
   const cofnijSie = (ile, potem) => { poWstecz = () => { poWstecz = null; potem(); }; history.go(-ile); setTimeout(() => poWstecz && poWstecz(), 500); };
-  function poZapisie(p, co, gdzie, ostatnia) {
-    schowajPlan(p); tPobrano = 0;
+  function poZapisie(p, co, gdzie, e) {
+    schowajPlan(p, e); tPobrano = 0;
+    S.wiesc = { plan: p.id, t: co === "zapisane" ? "Zapisane. Podopieczny zobaczy zmianę, gdy otworzy link albo do niego wróci." : "Cofnięte, plan jest jak przed zmianą.", cofnij: co === "zapisane" && e.ostatnia ? e.ostatnia.id : "" };
     const w = S.w, plan = () => {
       S.w = { n: w.n, vald: w.vald, tab: "plan", plan: p.id, cw: gdzie.sid ? { plan: p.id, sid: gdzie.sid, wk: gdzie.wk, wtw: false } : w.cw };
       try { history.replaceState({ w: S.w }, ""); } catch (e) { /* bez historii */ }
-      S.wiesc = { plan: p.id, t: co === "zapisane" ? "Zapisane. Podopieczny zobaczy zmianę, gdy otworzy link albo do niego wróci." : "Cofnięte, plan jest jak przed zmianą.", cofnij: co === "zapisane" && ostatnia ? ostatnia.id : "" };
       rysuj(); scrollTo(0, 0); odswiez();
     };
-    if (!w || w.plan !== p.id) return odswiez();
+    if (!w) rysujObok();                                                    // zapis, który czekał na zasięg, poszedł w tle: kafelek osoby wraca do zwykłego
+    if (!w || w.plan !== p.id || !["plan", "zmien"].includes(w.tab)) return odswiez();
     if (w.tab !== "zmien") return plan();
     cofnijSie(w.z.cw !== undefined ? 2 : 1, plan);                          // z powrotem na planie, a „wstecz” stamtąd prowadzi na Start
   }

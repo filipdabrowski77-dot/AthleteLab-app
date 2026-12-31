@@ -398,6 +398,13 @@ def vald_names() -> dict[str, str]:
     return {" ".join(names.get(a["name"], a["name"]).split()): a["name"] for a in get_athletes_summary()}
 
 
+def _drop_csv(name: str) -> None:
+    """Import wczytuje każdy plik z dashboard_csv, a ten ma starą nazwę w każdym wierszu:
+    zostawiony przywróciłby osobę obok nowej. Nazwa pliku jak w tools/api_to_dashboard.py i app.py."""
+    fname = "".join(c if c.isalnum() or c in " -_" else "_" for c in name) + ".csv"
+    (VALD_DATA_DIR / "dashboard_csv" / fname).unlink(missing_ok=True)
+
+
 def rename_athlete(old: str, new: str) -> int:
     """Zmień imię zawodnika we wszystkich wierszach biblioteki testów.
     Zwraca liczbę zmodyfikowanych wierszy. 0 gdy brak zmian (brak danych,
@@ -417,7 +424,12 @@ def rename_athlete(old: str, new: str) -> int:
         return 0
     df = df.copy()
     df.loc[mask, "Name"] = new_clean
-    _atomic_to_parquet(df)
+    try:
+        _drop_csv(old_clean)
+        _atomic_to_parquet(df)
+    except Exception:
+        _keep_vald_name(new_clean, old_clean)       # testy zostały pod starą nazwą, więc import też jej szuka
+        raise
     return n
 
 

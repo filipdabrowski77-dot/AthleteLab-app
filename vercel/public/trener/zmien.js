@@ -1,13 +1,14 @@
 /* Ekran „Zmień” (Filip 2026-12-29: „np 3 week chcę zedytować i to będzie w apce”, „żeby nie wywaliło podczas korzystania
    z apki przez podopiecznego”): dzień i tydzień, lista ćwiczeń, a po dotknięciu ćwiczenia dawki tydzień po tygodniu jak w edytorze.
    Zmiany leżą w telefonie i idą jednym zapisem po „Zapisz”, więc podopieczny nie widzi planu w połowie przeróbek. Zmienia się tylko
-   wskazany tydzień; dalsze dopiero po zaznaczeniu. Serwer (vald/zmiany_tel.py) nanosi to na świeży plan i pilnuje wpisów. */
+   wskazany tydzień; dalsze dopiero po zaznaczeniu. Serwer (vald/zmiany_tel.py) nanosi to na świeży plan i pilnuje wpisów.
+   Bez zasięgu (Filip 2026-12-31: „A co, jak na przykład nie ma WiFi”) plan otwiera się z pamięci telefonu, a „Zapisz” czeka i idzie samo. */
 (() => {
   "use strict";
   window.APH_ZMIEN = (S, { $, esc, odm, pam, zapam, usunPam, pobierz, idz, poZapisie, doHasla, wiesc }) => {
     /* e = plan z serwera; zm = zmienione ćwiczenia {"dzień|numer": {n, tyg: {tydzień: {d, n, u}}, uw}}; nowe = dopisane;
-       wys = zapisy, które poszły, a odpowiedź nie dotarła: nie wiadomo, czy są już w planie */
-    const Z = { pid: "", e: null, zm: {}, nowe: [], wys: [], id: "", dalej: null, szuka: false, leci: false, pobiera: false, info: "", zle: false, otw: {}, cof: {} };
+       wys = zapisy, które poszły, a odpowiedź nie dotarła: nie wiadomo, czy są już w planie; czeka = numer zapisu po „Zapisz” */
+    const Z = { pid: "", e: null, zm: {}, nowe: [], wys: [], id: "", czeka: "", dalej: null, szuka: false, leci: false, pobiera: false, info: "", zle: false, otw: {}, cof: {} };
     let nazwy = pam("nazwy") || { l: [] };
     const KRESKA = /^[-–—]$/, ta = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
     // „3x8 rpe 8” i „3 x 8 @ rpe 8” to ta sama dawka
@@ -16,13 +17,16 @@
     const losowe = () => [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
     /* ── szkic w pamięci telefonu ── */
-    const schowaj = () => (ile() ? zapam("szkic." + Z.pid, { zm: Z.zm, nowe: Z.nowe, id: Z.id, wys: Z.wys, e: Z.e }) : usunPam("szkic." + Z.pid));     // z planem: otwiera się też bez zasięgu
+    const schowaj = () => (ile() ? zapam("szkic." + Z.pid, { zm: Z.zm, nowe: Z.nowe, id: Z.id, wys: Z.wys, czeka: Z.czeka, e: Z.e }) : usunPam("szkic." + Z.pid));     // z planem: otwiera się też bez zasięgu
     const zapiszSzkic = () => { Z.id = losowe(); schowaj(); };                      // po każdej zmianie nowy numer zapisu; ponowienie idzie ze starym
+    const wczytaj = (pid) => { const s = pam("szkic." + pid) || {};
+      Object.assign(Z, { pid, e: s.e || pam("edycja." + pid), zm: s.zm || {}, nowe: s.nowe || [], wys: s.wys || [], id: s.id || losowe(), czeka: s.czeka || "", dalej: null, info: "", zle: false }); };
     const ile = () => Object.keys(Z.zm).length + Z.nowe.filter(gotowe).length;
     const gotowe = (x) => !!x.nowe.trim() && Object.keys(x.tyg).length > 0;
     const POLA = { uw: "uw", nr: "sl", tp: "tp" };                                 // uwaga, numer i tempo: jedno na wszystkie tygodnie; po prawej nazwa w planie z serwera
     const pelna = (z) => Object.keys(z.tyg).length > 0 || Object.keys(POLA).some((p) => z[p] !== undefined);
     const szkic = (pid) => (Z.pid === pid && Z.e ? Z : pam("szkic." + pid)) || { zm: {}, nowe: [] };
+    const czeka = (pid) => { const s = szkic(pid); return !!s.czeka && s.czeka === s.id; };      // „Zapisz” dotknięte, a od tamtej pory nic nie zmienił
     const ileSzkicu = (pid) => { const s = szkic(pid); return Object.keys(s.zm).length + s.nowe.filter(gotowe).length; };
     /* dzień i tydzień pierwszej niezapisanej zmiany: tam wraca „Zmień · 3” */
     const gdzieSzkic = (pid) => { const s = szkic(pid), [k, x] = Object.entries(s.zm)[0] || ["", s.nowe.find(gotowe)]; return x && { sid: k ? k.slice(0, k.lastIndexOf("|")) : x.sid, wk: +Object.keys(x.tyg)[0] || 1 }; };
@@ -63,13 +67,13 @@
     async function otworz() {
       const pid = S.w.plan;
       if (Z.pobiera === pid || Z.leci) return;
-      if (Z.pid !== pid) { const s = pam("szkic." + pid) || {}; Object.assign(Z, { pid, e: s.e || null, zm: s.zm || {}, nowe: s.nowe || [], wys: s.wys || [], id: s.id || losowe(), dalej: null, info: "", zle: false }); }
-      const dzis = new Date().toDateString();
-      if (nazwy.d !== dzis) pobierz("?nazwy=1").then((j) => { nazwy = { d: dzis, l: j.nazwy }; zapam("nazwy", nazwy); }).catch(() => {});
+      if (Z.pid !== pid) wczytaj(pid);
+      wezNazwy();
       Z.pobiera = pid;
       try {
         const e = await pobierz("?zmien=" + encodeURIComponent(pid));
         if (Z.pid !== pid || Z.leci) return;
+        if (czeka(pid)) return void doslij();                                      // jest zasięg: idzie zapis, który na niego czekał
         // to samo albo właśnie pisze: nie rysuję pod palcem (zapisu i tak pilnuje serwer)
         if (Z.e && (JSON.stringify(Z.e) === JSON.stringify(e) || (document.activeElement && document.activeElement.closest("#tresc")))) return;
         const odpadlo = przenies(e);
@@ -77,8 +81,11 @@
       } catch (x) {
         if (x.kod === 401) return doHasla();
         if (Z.pid === pid && !Z.e) { Z.info = x.kod ? x.message : "Brak internetu. Plan zmienisz, gdy wróci zasięg."; rysuj(); }
+        else if (naEkranie(pid) && !Z.leci && czeka(pid)) komunikat(poczeka(x), true);
       } finally { if (Z.pobiera === pid) Z.pobiera = false; }
     }
+    const wezNazwy = () => { const dzis = new Date().toDateString();
+      if (nazwy.d !== dzis || !nazwy.f) pobierz("?nazwy=1").then((j) => { nazwy = { d: dzis, l: j.nazwy, f: j.filmy }; zapam("nazwy", nazwy); rysujFilm(); }).catch(() => {}); };
     /* plan zmienił się po rozpoczęciu szkicu (laptop, podopieczny skończył trening): zostają zmiany, które dalej mają sens */
     function przenies(e) {
       const zm = Z.zm, nowe = Z.nowe, wys = Z.wys.filter((x) => e.ids.includes(x.id)).pop(), zrobione = new Set(), zniknelo = new Set(), dawne = Z.e ? Z.e.tyg : [], bezTyg = (w) => zniknelo.add("Week " + (dawne[w - 1] || w)), gdzie = (d, w) => `${d.nazwa} · Week ${e.tyg[w - 1]}`;
@@ -114,7 +121,8 @@
       return [zrobione.size && `${[...zrobione].join(", ")}: są tam już wyniki podopiecznego, więc te zmiany zniknęły.`, zniknelo.size && `${[...zniknelo].join(", ")}: nie ma już w planie, więc te zmiany zniknęły.`].filter(Boolean).join(" ");
     }
     const rosnie = (p) => { p.style.height = "auto"; p.style.height = p.scrollHeight + 2 + "px"; };
-    const komunikat = (t, zle, trzymaj) => { if (!S.w || S.w.tab !== "zmien" || S.w.plan !== Z.pid) return wiesc(Z.pid, t); Z.info = t; Z.zle = !!zle; Z.trzymaj = trzymaj ? Date.now() + 6000 : 0; rysuj(); scrollTo(0, 0); };
+    const naEkranie = (pid) => !!S.w && S.w.tab === "zmien" && S.w.plan === pid;
+    const komunikat = (t, zle, trzymaj) => { if (!naEkranie(Z.pid)) return wiesc(Z.pid, t); Z.info = t; Z.zle = !!zle; Z.trzymaj = trzymaj ? Date.now() + 6000 : 0; rysuj(); scrollTo(0, 0); };
 
     /* ── rysowanie ── */
     function rysuj() {
@@ -172,8 +180,7 @@
       const uwaga = u ? (Z.zm[klucz(d, c)].tyg[w] || {}).u || "" : nowe ? c.uw || "" : zm && zm.uw !== undefined ? zm.uw : c.uw;
       const reszta = (p) => (nowe ? c[p] || "" : zm && zm[p] !== undefined ? zm[p] : c[POLA[p]]), maNr = !u && !/^Prep/.test(c.sek), maTp = !u && c.sek === "Main";
       const gdzie = "z " + nazwaT(w) + (Z.dalej && dalsze.length ? " i dalszych" : "");
-      const spoza = (nowe || u) && k.n.trim() && nazwy.l.length && !nazwy.l.some((n) => ta(n, k.n));
-      return `<div class="zc"><div class="znz"><h2>${esc(k.n || "Nowe ćwiczenie")}</h2>${u ? `<span>zamiast: ${esc(c.n)}</span>` : ""}${spoza ? `<span>spoza Bazy, bez filmu</span>` : ""}</div>
+      return `<div class="zc"><div class="znz"><h2>${esc(k.n || "Nowe ćwiczenie")}</h2>${u ? `<span>zamiast: ${esc(c.n)}</span>` : ""}${film(nowe || u ? czysta(k.n) : k.n)}</div>
         ${nowe || Z.szuka ? `<div class="zsz"><input id="zszuk" type="text" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="80" placeholder="${nowe ? "Nazwa ćwiczenia" : "Na jakie ćwiczenie?"}" value="${esc(nowe ? c.nowe : "")}"><div id="zpod"></div></div>` : ""}
         <div class="zk" aria-label="Klawisze">${KLAWISZE.map(([t], i) => `<button type="button" data-klaw="${i}">${esc(t)}</button>`).join("")}<button type="button" data-klaw="abc">${S.w.z.abc ? "123" : "ABC"}</button></div>
         <div class="zpp">${pola}</div>
@@ -184,6 +191,47 @@
         <div class="za">${nowe || stoi(d, w) || KRESKA.test(k.d) ? "" : `<button type="button" data-act="z_szukaj">${Z.szuka ? "Zostaw to ćwiczenie" : "Zamień ćwiczenie"}</button>`}${
           nowe ? `<button type="button" data-act="z_dodaj" data-v="${esc(c.sek)}">+ Następne ćwiczenie</button><button type="button" class="us" data-act="z_skasuj">Usuń</button>` : stoi(d, w) ? "" : KRESKA.test(k.d) ? "" : `<button type="button" class="us" data-act="z_usun">Usuń ${esc(gdzie)}</button>`}${
           !nowe && zm ? `<button type="button" data-act="z_przywroc">Przywróć jak było</button>` : ""}</div></div>`;
+    }
+
+    /* ── film (Filip 2026-12-31: „mam linki do ćwiczeń z tej bazy”): z Bazy po nazwie, tak jak na linku podopiecznego (exlib.film), a gdy go
+       nie ma, wkleja się tu link z YouTube. Ćwiczenie spoza Bazy wchodzi z nim do Bazy. Poprawić da się tylko film dodany tym telefonem ── */
+    const F = { n: "", t: "", leci: false, info: null };                             // otwarte pole na link: ćwiczenie i co w nim jest; info = [ćwiczenie, tekst]
+    const czysta = (n) => n.trim().replace(/\s+/g, " ").slice(0, 80), rdzen = (n) => n.trim().toLowerCase().replace(/\s*\((easy|medium|high)\)$/, "");
+    const filmId = (u) => (/(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:\S*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})(?![\w-])/i.exec(u || "") || [])[1] || "";
+    const wBazie = (n) => nazwy.l.some((x) => ta(x, n)), bezFilmu = (n) => !!nazwy.f && !filmy(n).length;
+    function filmy(n) {
+      const m = Object.fromEntries(Object.entries(nazwy.f || {}).map(([k, u]) => [k.toLowerCase(), u]));
+      const jeden = (x) => [x.trim().toLowerCase(), rdzen(x), ...["easy", "medium", "high"].map((y) => `${rdzen(x)} (${y})`)].map((y) => m[y]).find(Boolean);
+      const czesci = (/\(([^()]*\s\+\s[^()]*)\)/.exec(n) || ["", ""])[1].split(" + ").map(jeden);      // kompleks „(a + b)”: film do każdej części
+      return jeden(n) ? [jeden(n)] : czesci.every(Boolean) ? czesci : [];
+    }
+    function film(n) {
+      if (!n) return "";
+      const u = filmy(n), moj = u.length && (pam("filmy") || {})[rdzen(n)] === u[0], przycisk = (t) => `<button type="button" data-act="z_film" data-v="${esc(n)}">${t}</button>`;
+      return `<div class="flm" data-n="${esc(n)}">${!nazwy.l.length ? "" : F.n && ta(F.n, n)
+        ? `<input type="text" inputmode="url" data-film="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="300" placeholder="Link z YouTube" aria-label="Link do filmu z YouTube" value="${esc(F.t)}"><button type="button" class="ok" data-act="z_filmdodaj"${F.leci ? " disabled" : ""}>${F.leci ? "Chwila…" : moj ? "Zapisz" : "Dodaj"}</button><button type="button" class="nie" data-act="z_film" data-v="" aria-label="Zamknij">×</button>`
+        : u.length ? u.map((x, i) => `<a href="${esc(x)}" target="_blank" rel="noopener">▶ Film${u.length > 1 ? " " + (i + 1) : ""}</a>`).join("") + (moj ? przycisk("Zmień") : "")
+          : `<span>${wBazie(rdzen(n)) || wBazie(n) ? "bez filmu" : "spoza Bazy, bez filmu"}</span>${nazwy.f ? przycisk("+ Film") : ""}`}${F.info && ta(F.info[0], n) ? `<em role="status">${esc(F.info[1])}</em>` : ""}</div>`;
+    }
+    const rysujFilm = () => document.querySelectorAll("#tresc .flm").forEach((x) => { x.outerHTML = film(x.dataset.n); });
+    function otworzFilm(n) { Object.assign(F, { n, t: n && filmy(n)[0] || "", info: null }); rysujFilm(); const p = n && document.querySelector("#tresc [data-film]"); if (p) p.focus(); }
+    async function dodajFilm() {
+      const n = F.n, link = F.t.trim(), id = filmId(link), moje = pam("filmy") || {}, zamiast = moje[rdzen(n)] || "";
+      if (F.leci) return;
+      if (!id && (link || !zamiast)) { F.info = [n, "Wklej link do filmu z YouTube"]; return rysujFilm(); }
+      const inne = Object.keys(nazwy.f).filter((x) => id && filmId(nazwy.f[x]) === id && rdzen(x) !== rdzen(n));
+      if (inne.length && !confirm(`Ten film ma już: ${inne.join(", ")}. Dodać go też tutaj?`)) return;
+      F.leci = true; F.info = null; rysujFilm();
+      try {
+        const j = await pobierz("", { rob: "film", nazwa: n, url: link, zamiast });
+        if (j.film) nazwy.f[j.nazwa] = j.film; else for (const x of Object.keys(nazwy.f)) if (ta(x, j.nazwa)) delete nazwy.f[x];
+        if (!wBazie(j.nazwa)) nazwy.l.push(j.nazwa);
+        zapam("nazwy", nazwy); F.n = "";
+        if (filmId(j.film) === id) zapam("filmy", { ...moje, [rdzen(n)]: j.film }); else F.info = [n, "To ćwiczenie miało już film, zostaje tamten."];
+      } catch (x) {
+        if (x.kod === 401) return doHasla();
+        F.info = [n, x.kod && x.kod < 500 ? x.message : (x.kod ? "Baza nie odpowiada." : "Brak internetu.") + " Dotknij jeszcze raz za chwilę."];
+      } finally { F.leci = false; rysujFilm(); }
     }
 
     /* ── zmiany na ekranie ćwiczenia ── */
@@ -222,7 +270,7 @@
     }
     function wybrano(nazwa) {
       const c = to(), d = dzien(); if (!c) return;
-      nazwa = nazwa.trim().replace(/\s+/g, " ").slice(0, 80); if (!nazwa) return;
+      nazwa = czysta(nazwa); if (!nazwa) return;
       if (c.nowe !== undefined) { c.nowe = nazwa; zmienione(); rysuj(); const p = $("zp" + wk()); if (p && !p.value) p.focus(); return; }
       const nie = [];
       for (const x of tygodnie(c)) {
@@ -249,30 +297,49 @@
       const pid = Z.pid;
       try {
         const j = await pobierz("", { plan: pid, ...cialo });
-        if (Z.pid !== pid) { Z.leci = false; usunPam("szkic." + pid); return poZapisie(j.plan, dobrze, {}, j.edycja.ostatnia); }
+        if (Z.pid !== pid) { Z.leci = false; usunPam("szkic." + pid); return poZapisie(j.plan, dobrze, {}, j.edycja); }
         Object.assign(Z, { leci: false, e: j.edycja, zm: {}, nowe: [], wys: [], dalej: null }); zapiszSzkic();
-        poZapisie(j.plan, dobrze, { sid: S.w && S.w.z ? dzien().sid : "", wk: S.w && S.w.z ? wk() : 0 }, j.edycja.ostatnia);
+        const tu = naEkranie(pid);
+        poZapisie(j.plan, dobrze, { sid: tu ? dzien().sid : "", wk: tu ? wk() : 0 }, j.edycja);
       } catch (x) {
         Z.leci = false;
         if (x.kod >= 400 && x.kod < 500) Z.wys = Z.wys.filter((y) => y.id !== cialo.id);        // na pewno się nie zapisało
         if (x.kod === 401) return doHasla();
+        if (x.kod >= 400 && x.kod < 500) { Z.czeka = ""; schowaj(); }                // serwer odmówił: sam już tego nie wysyłam
         if (x.dane && x.dane.edycja) {
           const odpadlo = przenies(x.dane.edycja);
           return odpadlo ? komunikat(odpadlo + (ile() ? " Reszta czeka: sprawdź i zapisz jeszcze raz." : ""), true, true)
             : komunikat(`${x.message}.${ile() ? " Twoje zmiany zostały, sprawdź je i zapisz jeszcze raz." : ""}`.replace("..", "."), true);
         }
-        komunikat(x.kod && x.kod < 500 ? x.message : (x.kod ? "Baza nie odpowiada." : "Brak internetu.") + " Zmiany czekają w telefonie, dotknij „Zapisz” jeszcze raz za chwilę.", true);
+        if (x.kod && x.kod < 500) komunikat(x.message, true);
+        else if (cialo.cofnij) komunikat((x.kod ? "Baza nie odpowiada." : "Brak internetu.") + " Dotknij „Cofnij” jeszcze raz za chwilę.", true);
+        else if (naEkranie(pid)) komunikat(poczeka(x), true);                       // gdzie indziej mówi o tym kafelek osoby
       } finally { if (S.w && S.w.plan !== pid) rysuj(); }                            // w tym czasie otworzył inny plan: teraz jego kolej
     }
     const pola = (x) => Object.fromEntries(Object.keys(POLA).filter((p) => x[p] !== undefined).map((p) => [p, x[p]]));
     const prosba = () => [...Object.entries(Z.zm).map(([k, x]) => ({ sid: k.slice(0, k.lastIndexOf("|")), i: +k.slice(k.lastIndexOf("|") + 1), n: x.n, tyg: x.tyg, ...pola(x) })),
       ...Z.nowe.filter(gotowe).map((x) => ({ sid: x.sid, nowe: x.nowe, sek: x.sek, tyg: x.tyg, ...pola({ ...x, nr: x.nr || undefined }) }))];
-    async function zapisz() {
+    const poczeka = (x) => (x.kod ? "Baza nie odpowiada." : "Brak internetu.") + " Zmiany czekają w telefonie i zapiszą się same, gdy wróci połączenie. Apka musi być wtedy otwarta.";
+    function zapisz() {
       if (Z.leci) return;
       if (document.activeElement) document.activeElement.blur();
-      const brak = Z.nowe.find((x) => !gotowe(x) && (x.nowe.trim() || Object.keys(x.tyg).length)), pid = Z.pid;
+      const brak = Z.nowe.find((x) => !gotowe(x) && (x.nowe.trim() || Object.keys(x.tyg).length));
       if (brak && S.w.z.cw !== brak.id) idz({ ...S.w, z: { ...S.w.z, sid: brak.sid, cw: brak.id, cn: "" } }, S.w.z.cw !== undefined);      // od razu przed nim: bywa w innym dniu
       if (brak) return komunikat(brak.nowe.trim() ? `„${brak.nowe}” nie ma dawki. Wpisz ją albo usuń to ćwiczenie.` : "Nowe ćwiczenie nie ma nazwy.", true);
+      poslij();
+    }
+    /* „Zapisz” dotknięte bez zasięgu idzie samo, gdy apka jest otwarta i ma połączenie. Serwer sprawdza je tak samo jak dotknięcie: gdy plan
+       zmienił się w tym czasie, odmawia, a zmiany zostają do sprawdzenia. Nie rusza, gdy otwarty jest inny plan albo właśnie ktoś pisze */
+    const doWyslania = () => (S.start ? S.start.osoby.flatMap((o) => o.plany).map((p) => p.id).find(czeka) : "");
+    function doslij() {
+      const w = S.w, a = document.activeElement, pid = w && w.tab === "zmien" && czeka(w.plan) ? w.plan : doWyslania();
+      if (!pid || Z.leci || (w && (w.tab === "uklad" || (w.tab === "zmien" && w.plan !== pid))) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return false;
+      if (Z.pid !== pid || !Z.e) wczytaj(pid);
+      poslij();
+      return true;
+    }
+    async function poslij() {
+      const pid = Z.pid;
       if (Z.wys.some((x) => x.id !== Z.id)) {                                       // poprzedni zapis bez odpowiedzi, a potem dalsze zmiany: najpierw sprawdzam, czy doszedł
         Z.leci = true; rysuj();
         const e = await pobierz("?zmien=" + encodeURIComponent(pid)).catch(() => null);
@@ -282,7 +349,7 @@
       }
       const zmiany = prosba();
       if (!zmiany.length) return rysuj();
-      Z.wys = JSON.parse(JSON.stringify([...Z.wys.filter((x) => x.id !== Z.id), { id: Z.id, zm: Z.zm, nowe: Z.nowe }].slice(-4))); schowaj();      // zapamiętane, zanim poleci
+      Z.wys = JSON.parse(JSON.stringify([...Z.wys.filter((x) => x.id !== Z.id), { id: Z.id, zm: Z.zm, nowe: Z.nowe }].slice(-4))); Z.czeka = Z.id; schowaj();      // zapamiętane, zanim poleci
       wyslij({ id: Z.id, zmiany, h: Object.fromEntries(Z.e.dni.map((d) => [d.sid, d.h])) }, "zapisane");
     }
     const cofnij = (id) => wyslij({ id: Z.cof[id] = Z.cof[id] || losowe(), cofnij: id }, "cofnięte");      // to samo id przy ponowieniu
@@ -311,6 +378,8 @@
       else if (a === "z_odrzuc") { const n = ile(); if (!confirm(`Odrzucić ${n} ${odm(n, "zmianę", "zmiany", "zmian")}?`)) return;
         Object.assign(Z, { zm: {}, nowe: [], wys: [], dalej: null, info: "" }); zapiszSzkic(); if (z.cw !== undefined && String(z.cw)[0] === "n") history.back(); else rysuj(); }
       else if (a === "z_zapisz") zapisz();
+      else if (a === "z_film") otworzFilm(v);
+      else if (a === "z_filmdodaj") dodajFilm();
       else if (a === "z_cofnij") cofnij(v);
     }
     /* ── pisanie: klawisze obok cyfr działają bez chowania klawiatury ── */
@@ -345,13 +414,14 @@
         else if (Z.zm[kl] && (Z.zm[kl].tyg[wk()] || {}).n) { const n = Z.zm[kl].tyg[wk()].n; for (const x of Object.values(Z.zm[kl].tyg)) if (x.n && ta(x.n, n)) x.u = u; }
         else ustawPole(d, c, "uw", u);
         zmienione(); }
+      else if (t.dataset && t.dataset.film !== undefined) F.t = t.value;
       else if (t.dataset && t.dataset.zpole) { const c = to(); if (!c) return; if (c.nowe !== undefined) c[t.dataset.zpole] = t.value.trim(); else ustawPole(dzien(), c, t.dataset.zpole, t.value); zmienione(); }
       else if (t.id === "zdalej") dalejTez(t.checked); });
     document.addEventListener("keydown", (e) => { if (e.key !== "Enter") return; const t = e.target;
-      if (t.dataset && (t.dataset.wk || t.dataset.zpole)) { e.preventDefault(); t.blur(); } else if (t.id === "zszuk") { e.preventDefault(); wybrano(t.value); } });
+      if (t.dataset && (t.dataset.wk || t.dataset.zpole)) { e.preventDefault(); t.blur(); } else if (t.id === "zszuk") { e.preventDefault(); wybrano(t.value); } else if (t.dataset && t.dataset.film !== undefined) { e.preventDefault(); dodajFilm(); } });
     document.addEventListener("click", (e) => { const k = e.target.closest("[data-klaw]"); if (k) klawisz(k.dataset.klaw === "abc" ? "abc" : +k.dataset.klaw); });
 
-    return { rysuj, otworz, akcja, ileSzkicu, gdzieSzkic, losowe, uklad: (pid) => (Z.pid === pid && Z.e ? Z.e.uklad : null),
+    return { rysuj, otworz, akcja, ileSzkicu, gdzieSzkic, losowe, czeka, doWyslania, doslij, wezNazwy, film, bezFilmu, uklad: (pid) => (Z.pid === pid && Z.e ? Z.e.uklad : null),
       przyjmij: (pid, e) => { if (Z.pid !== pid) return; const odpadlo = przenies(e); if (odpadlo) Object.assign(Z, { info: odpadlo, zle: true, trzymaj: Date.now() + 6000 }); },      // po zmianie nazwy, dat albo dni
       cofnij: (pid, id) => { if (Z.pid === pid) cofnij(id); } };
   };
