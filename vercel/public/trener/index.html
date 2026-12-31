@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="pl" data-wersja="a32e54eec3">
 <head>
 <meta charset="utf-8">
 <!-- skrypty tylko z tego serwera i widok planu (odcisk dopisuje tools/telefon_trenera.py): notatka wpisana przez podopiecznego nie ma jak się uruchomić -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-filQzb9SQKC0nf4BuQLRAvguU8KAF7j4+twnVPqs89I='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-filQzb9SQKC0nf4BuQLRAvguU8KAF7j4+twnVPqs89I='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1011">
 <meta name="color-scheme" content="dark">
@@ -23,10 +23,13 @@
   <div id="baner" role="status" hidden></div>
   <section id="wejscie" hidden>
     <h1 class="hej">APH Coach</h1>
-    <form id="formularz">
-      <input type="text" name="username" autocomplete="username" value="Coach Filip" hidden>
+    <!-- po sprawdzeniu hasła (app.js) formularz idzie zwykłym przejściem na tę samą stronę: tylko wtedy iPhone pyta „Zachować hasło?”, a potem sam je podstawia.
+         Pola są bez name, żeby nic z nich nie trafiło do adresu. Loginu nie zmieniać: iPhone podsuwa hasło tylko do tego samego. -->
+    <form id="formularz" action="/trener/">
+      <input type="text" autocomplete="username" value="Coach Filip" hidden>
       <label for="haslo">Hasło</label>
-      <input id="haslo" name="password" type="password" autocomplete="current-password" enterkeyhint="go" required>
+      <input id="haslo" type="password" autocomplete="current-password" enterkeyhint="go" required>
+      <input type="hidden" id="potem" name="o" disabled>
       <button type="submit" class="cta">Wejdź</button>
       <p id="zle" role="alert"></p>
     </form>
@@ -45,6 +48,7 @@
 <nav id="dol" aria-label="Menu" hidden></nav>
 <script src="/trener/testy.js"></script>
 <script src="/trener/zmien.js"></script>
+<script src="/trener/plany.js"></script>
 <script src="/trener/powiadom.js"></script>
 <script src="/trener/metryki.js"></script>
 <script src="/trener/app.js"></script>

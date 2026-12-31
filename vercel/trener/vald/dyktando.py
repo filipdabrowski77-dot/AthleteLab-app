@@ -60,6 +60,7 @@ Nazwy szukam najpierw w tym dniu planu (wystarczy początek: „Power clean comp
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
 import unicodedata
@@ -878,13 +879,20 @@ def _tylko_pewne(dane: dict, prog: float) -> list[str]:
     return nazwy
 
 
-def _nowe_dni(dane: dict) -> list[dict]:
+def _nowy_numer(dane: dict, *co) -> str:
+    """Numer nowego planu albo dnia. Rozpiska z telefonu niesie numer prośby: wysłana drugi raz, bo odpowiedź nie dotarła,
+    daje ten sam plan i te same dni, a nie drugie takie same (symulacja 2026-12-31)."""
     from .training import new_id
+    prosba = dane["plan"].get("prosba")
+    return hashlib.sha1("|".join(map(str, (prosba, *co))).encode()).hexdigest()[:10] if prosba else new_id()
+
+
+def _nowe_dni(dane: dict) -> list[dict]:
     podane = {klucz_dnia(tr["title"]) for tr in dane["treningi"] if tr["title"]}
     sesje: list = []
-    for tr in dane["treningi"]:
+    for nr, tr in enumerate(dane["treningi"]):
         _dodaj_dzien(sesje, {
-            "id": new_id(), "title": tr["title"] or nowy_tytul(sesje, podane),
+            "id": _nowy_numer(dane, nr, tr["title"]), "title": tr["title"] or nowy_tytul(sesje, podane),
             "items": zbuduj_items(tr["items"]), "done_date": "", "plan_date": ""})
     return sesje
 
@@ -984,16 +992,16 @@ def popraw_plan(plan: dict, dane: dict) -> dict:
     """„tydzien: N”: dawki od Week N wchodzą do planu, który już jest; wcześniejsze tygodnie, wpisy zawodnika
     i ćwiczenia, których nie ma w dyktandzie, zostają (2026-12-29: Week 2 po zrobionym Week 1 kończył się odmową).
     Wołać po rozstrzygnięciu nazw; ValueError = nic nie zapisywać."""
-    from .training import ensure_sessions, new_id
+    from .training import ensure_sessions
     od, sesje = dane["od_tygodnia"], ensure_sessions(plan)
     ile = max([od, int(plan.get("weeks") or 1), dane["tygodnie"]]
               + [n for t in dane["treningi"] for it in t["items"] for n, d in enumerate(it["dawki"], 1) if d])
-    for t in dane["treningi"]:
+    for nr, t in enumerate(dane["treningi"]):
         if not t["title"] and len(sesje) != 1:
             raise ValueError("dopisz nad ćwiczeniami, który to trening, np. „trening: A”")
         s = _dzien(sesje, t["title"]) if t["title"] else sesje[0]
         if s is None:
-            _dodaj_dzien(sesje, {"id": new_id(), "title": t["title"], "items": zbuduj_items(t["items"]),
+            _dodaj_dzien(sesje, {"id": _nowy_numer(dane, nr, t["title"]), "title": t["title"], "items": zbuduj_items(t["items"]),
                                  "done_date": "", "plan_date": ""})
             continue
         for it in t["items"]:
@@ -1032,7 +1040,7 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
     zakładania drugiego planu. Rzuca ValueError, gdy któraś nazwa nie jest
     rozstrzygnięta (pewność < prog) — najpierw popraw plik (`=> Nazwa` albo `!`)."""
     from .shell import _folder, _przypisz_zawodnika
-    from .training import create_plan, folder_osoby, new_id, upsert_plan
+    from .training import folder_osoby, upsert_plan
     p = dane["plan"]
     p["athlete"] = osoba(p["athlete"])
     if not (p["athlete"] and p["name"]):
@@ -1055,13 +1063,14 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
             raise ValueError(f"dyktando ma dawki na {ile} tyg., a plan „{plan['name']}” ma "
                              f"{int(plan.get('weeks') or 4)} — kolejny tydzień dopisuje linia „tydzien: {ile}”")
         sesje = ensure_sessions(plan)
-        for tr in dane["treningi"]:
+        for nr, tr in enumerate(dane["treningi"]):
             # bez nazwy = kolejny wolny dzień; litera z liczby treningów trafiała
             # w istniejący „Trening B” i podmieniała jego rozpiskę (2026-12-24)
             tytul = tr["title"] or nowy_tytul(sesje, podane)
-            stara = _dzien(sesje, tytul)
+            sid = _nowy_numer(dane, nr, tr["title"])
+            stara = _dzien(sesje, tytul) or next((s for s in sesje if s.get("id") == sid), None)
             if stara is None:
-                _dodaj_dzien(sesje, {"id": new_id(), "title": tytul, "items": zbuduj_items(tr["items"]),
+                _dodaj_dzien(sesje, {"id": sid, "title": tytul, "items": zbuduj_items(tr["items"]),
                                      "done_date": "", "plan_date": ""})
             # zakończony trening bez wpisanych serii też jest zrobiony: podmiana zostawiała datę,
             # ocenę i uwagę przy ćwiczeniach, których zawodnik nie robił (2026-12-24)
@@ -1086,14 +1095,13 @@ def zapisz_plan(dane: dict, prog: float = 0.999) -> dict:
         upsert_plan(plan)
     else:
         start = date.fromisoformat(p["start"]) if p["start"] else date.today()
-        sesje = _nowe_dni(dane)  # dni przed create_plan: ono już zapisuje, a odmowa ma nie zostawić pustego planu
+        sesje = _nowe_dni(dane)
         _wyjasnij_intensywnosc(sesje, {it["nazwa"] for tr in dane["treningi"] for it in tr["items"]})
-        plan = create_plan(p["athlete"], p["name"], start, int(p["weeks"] or 4),
-                           group=_folder(p.get("group", "")) or folder_osoby(p["athlete"]))      # „triathlon” to folder „Triathlon”
-        plan["created"] = _dt.datetime.now().isoformat(timespec="seconds")
-        plan["in_base"] = None
-        plan["sessions"] = sesje
-        upsert_plan(plan)
+        plan = {"id": _nowy_numer(dane, p["name"]), "athlete": p["athlete"], "name": p["name"],      # z nazwą: inna rozpiska nie zastąpi planu z poprzedniej próby
+                "group": _folder(p.get("group", "")) or folder_osoby(p["athlete"]),      # „triathlon” to folder „Triathlon”
+                "created": _dt.datetime.now().isoformat(timespec="seconds"), "start_date": start.isoformat(),
+                "weeks": int(p["weeks"] or 4), "sessions": sesje, "in_base": None}
+        upsert_plan(plan)                      # jednym zapisem: plan nie stoi ani chwili pusty
     # profil zawodnika — bez niego plan nie pokazuje się w Podopiecznych ani
     # w profilu, do którego zawodnik odklikuje treningi (2026-09-18:
     # plany z dyktanda były niewidoczne na liście podopiecznych)

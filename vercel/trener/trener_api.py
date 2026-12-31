@@ -5,9 +5,10 @@ Filip 2026-12-29: „mam całe APH z wszystkimi podopiecznymi i widzę wykonane 
 Dane liczą te same funkcje co na laptopie (vald/shell.py) z własnej kopii vald obok tego pliku (tools/telefon_trenera.py),
 więc wgranie apki trenera nie rusza strony podopiecznych i odwrotnie.
 
-Zapisuje się stąd tylko licznik prób hasła, zmiana planu z ekranu „Zmień” (vald/zmiany_tel.py: same wskazane tygodnie, wpisy
-podopiecznego nie do ruszenia) i lista telefonów z powiadomieniami; Baza, profile i cała reszta są zamknięte. Wchodzi się hasłem
-konta Filipa; ciasteczko widzi tylko serwer (HttpOnly), a zmiana hasła je unieważnia, tak samo jak powiadomienia.
+Zapisuje się stąd tylko licznik prób hasła, lista telefonów z powiadomieniami, zmiana planu z ekranu „Zmień” (vald/zmiany_tel.py:
+same wskazane tygodnie, wpisy podopiecznego nie do ruszenia) i to, co potrzebne do pracy bez laptopa: nowy plan, link, nowa osoba,
+„Do zrobienia” (vald/plany_tel.py). Każda prośba otwiera tylko swoje dokumenty; Baza ćwiczeń i cała reszta są zamknięte. Wchodzi się
+hasłem konta Filipa; ciasteczko widzi tylko serwer (HttpOnly), a zmiana hasła je unieważnia, tak samo jak powiadomienia.
 """
 from __future__ import annotations
 
@@ -163,7 +164,7 @@ def _plan_na_liste(shell, p: dict, biezacy: str) -> dict:
     tyg = max(int(p.get("weeks") or 4), 1)
     dni = [(s, w) for s in ensure_sessions(p) for w in range(1, tyg + 1) if ma_cwiczenia(s, w)]
     return {"id": p.get("id", ""), "h": _odcisk(p), "n": p.get("name", ""), "k": daty_planu(p), "t": tyg,
-            "z": sum(str(w) in (s.get("done_weeks") or {}) for s, w in dni), "w": len(dni),
+            "z": sum(str(w) in (s.get("done_weeks") or {}) for s, w in dni), "w": len(dni), **({} if shell._ile_treningow(p) else {"pusty": True}),
             "s": "teraz" if p.get("id") == biezacy else "potem" if (p.get("start_date") or "") > date.today().isoformat() else ""}
 
 
@@ -182,11 +183,14 @@ def start(k: dict) -> dict:
     shell, dok = _wejdz(k)
     d, plany, testy = shell.build_data("start"), get_all_plans(), dok.get("osoby") or {}
     osoby, czyje = [], {}
+    puste, pelne = [], []                                    # plan bez ćwiczeń, dopiero zakładany: podopieczny go nie widzi i nie jest „teraz”
+    for x in plany:
+        (pelne if shell._ile_treningow(x) else puste).append(x)
     for r in d["roster"]:
-        p, vald = roster.profil(r["name"], plany), (profiles.get_profile(r["name"]) or {}).get("vald") or r["name"]
+        p, vald = roster.profil(r["name"], pelne), (profiles.get_profile(r["name"]) or {}).get("vald") or r["name"]
         biezacy = p["current"] or {}
-        lista = [_plan_na_liste(shell, x, biezacy.get("id")) for x in p["plans"] if shell._ile_treningow(x)]
-        otworz = next((x["id"] for s in ("teraz", "", "potem") for x in lista if x["s"] == s), "")
+        lista = [_plan_na_liste(shell, x, biezacy.get("id")) for x in [*(x for x in puste if (x.get("athlete") or "").strip() == r["name"]), *p["plans"]]]
+        otworz = next((x["id"] for s in ("teraz", "", "potem") for x in lista if x["s"] == s and not x.get("pusty")), "")
         o = {"n": r["name"], "sport": r["sport"], "plany": lista, "plan": otworz, "testy": vald if vald in testy else ""}
         if biezacy and is_current(biezacy):
             o["teraz"] = _tydzien(biezacy)
@@ -221,17 +225,31 @@ def _do_zmiany(p: dict) -> dict:
 
 
 def zmiana_planu(k: dict, cialo: dict) -> dict:
-    """„Zapisz” albo „Cofnij” z ekranu „Zmień”."""
+    """„Zapisz” albo „Cofnij” z ekranu „Zmień”; `uklad`: nazwa, daty i dni planu."""
     from vald import store, zmiany_tel
     shell, _ = _wejdz(k)
     pid, moj = str(cialo.get("plan") or ""), lambda p: bool(shell._plany_trenera([p]))
     with _zapis("training_plans", zmiany_tel.DZIENNIK):
         if "cofnij" in cialo:
             p = zmiany_tel.cofnij(pid, cialo.get("id"), str(cialo["cofnij"]), moj)
+        elif "uklad" in cialo:
+            p = zmiany_tel.zapisz_uklad(pid, cialo.get("id"), cialo["uklad"], moj)
         else:
             p = zmiany_tel.zapisz(pid, cialo.get("id"), cialo.get("zmiany"), cialo.get("h") if isinstance(cialo.get("h"), dict) else {}, moj)
     store.invalidate(zmiany_tel.DZIENNIK)
     return {"ok": True, "plan": plan(k, pid), "edycja": _do_zmiany(p)}
+
+
+def rob(k: dict, cialo: dict) -> dict:
+    """Praca bez laptopa (vald/plany_tel.py). Po zapisie telefon dostaje od razu świeże dane ekranu głównego."""
+    from vald import plany_tel
+    shell, _ = _wejdz(k)
+    zrob, dokumenty = plany_tel.ROBI.get(str(cialo["rob"])) or (None, ())
+    if zrob is None:
+        raise plany_tel.Odmowa(400, "Zły format")
+    with _zapis(*dokumenty):
+        wynik = zrob(shell, cialo)
+    return {"ok": True, **wynik, **({} if "pytania" in wynik else {"start": start(k)})}
 
 
 # ── powiadomienia na telefon (vald/push.py) ──────────────────────────────────
@@ -423,6 +441,14 @@ def _get(h) -> None:
         from vald.ui_training import _trk_nazwy
         _wejdz(k)
         return odpowiedz(h, 200, {"nazwy": _trk_nazwy()})
+    for co in ("nowy", "link", "instrukcja"):                # formularz nowego planu, link podopiecznego i tekst dla Claude: samo czytanie
+        if co in q:
+            from vald import plany_tel
+            shell, _ = _wejdz(k)
+            try:
+                return odpowiedz(h, 200, {"nowy": plany_tel.formularz, "link": plany_tel.link, "instrukcja": plany_tel.instrukcja}[co](shell, q[co]))
+            except zmiany_tel.Odmowa as e:
+                return odpowiedz(h, e.kod, {"blad": e.tekst})
     if "plan" in q:
         p = plan(k, q["plan"])
         return odpowiedz(h, 200, p) if p else odpowiedz(h, 404, {"blad": "Nie ma już tego planu"})
@@ -458,6 +484,17 @@ def _post(h, cialo: dict | None) -> None:
             print("wylogowanie:", type(e).__name__, file=sys.stderr)
         return odpowiedz(h, 200, {"ok": True}, (_ciastko(h, CIASTKO),))
     store.invalidate("konta")
+    if "rob" in cialo:                                       # praca bez laptopa; przed „plan”, bo też go podaje
+        wszedl = zalogowany(h)
+        if wszedl is None:
+            return odpowiedz(h, 401, {"blad": "Wpisz hasło"})
+        from vald import shell, telefon_trenera, zmiany_tel
+        store.invalidate()
+        store.kv_get_many(["konta", telefon_trenera.KLUCZ, PUSH, *shell._KLUCZE])
+        try:
+            return odpowiedz(h, 200, rob(wszedl[0], cialo))
+        except zmiany_tel.Odmowa as e:
+            return odpowiedz(h, e.kod, {"blad": e.tekst})
     if "plan" in cialo:                                      # zmiana planu: tylko zalogowany telefon
         wszedl = zalogowany(h)
         if wszedl is None:

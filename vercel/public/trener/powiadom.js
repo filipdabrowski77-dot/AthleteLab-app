@@ -104,7 +104,7 @@ window.APH_POWIADOM = (S, { pam, zapam, pobierz, odswiez, otworz, doHasla, rysuj
   }
   const zAdresu = new URLSearchParams(location.search).get("o");
   if (zAdresu) history.replaceState(history.state, "", "/trener/");
-  return { wiersz, pilnuj, doczeka, start: () => { if (zAdresu) odbierz(zAdresu); }, adres: () => (sub ? sub.endpoint : ""),
+  return { wiersz, pilnuj, doczeka, zajety: () => leci || !!czeka, czeka: () => czeka, start: () => { if (zAdresu) odbierz(zAdresu); }, adres: () => (sub ? sub.endpoint : ""),
     wyloguj: () => { const s = sub; sub = null; if (s) s.unsubscribe().catch(() => {}); },
     akcja: (a) => { if (a === "p_wlacz") wlacz(); else if (a === "p_wylacz") wylacz(); else { zapam("push", 0); info = ""; rysuj(); } } };
 };

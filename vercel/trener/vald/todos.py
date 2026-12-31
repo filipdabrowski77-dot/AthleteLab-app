@@ -72,9 +72,10 @@ def list_todos(include_done: bool = False, coach: str = "") -> list[dict]:
 
 
 def add_todo(text: str = "", due: str = "", osoba: str = "",
-             plan: str = "", coach: str = "") -> dict | None:
+             plan: str = "", coach: str = "", tid: str = "") -> dict | None:
     """Wpis: kto, jaki plan, do kiedy (Filip 2026-08-29). Stare wpisy
-    trzymają samo `text` — zostaje jako fallback przy wyświetlaniu."""
+    trzymają samo `text` — zostaje jako fallback przy wyświetlaniu.
+    `tid`: numer nadany w telefonie; wysłane drugi raz nie robi drugiego zadania."""
     osoba = " ".join((osoba or "").split())
     plan = " ".join((plan or "").split())
     text = " ".join((text or "").split())
@@ -82,11 +83,13 @@ def add_todo(text: str = "", due: str = "", osoba: str = "",
         text = " — ".join(x for x in (osoba, plan) if x)
     if not text:
         return None
-    t = {"id": uuid.uuid4().hex[:10], "text": text,
+    t = {"id": tid or uuid.uuid4().hex[:10], "text": text,
          "osoba": osoba, "plan": plan, "coach": (coach or "").strip().lower(),
          "due": (due or "").strip(), "done": False,
          "created": date.today().isoformat()}
     data = _load()
+    if any(x.get("id") == t["id"] for x in data["todos"]):
+        return t
     data["todos"].append(t)
     _save(data)
     return t

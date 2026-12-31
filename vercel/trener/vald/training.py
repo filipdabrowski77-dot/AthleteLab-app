@@ -1640,11 +1640,12 @@ def next_block_name(name: str) -> str:
     return f"{(name or 'Plan').strip()} 2"
 
 
-def duplicate_as_next_block(plan: dict) -> dict:
+def duplicate_as_next_block(plan: dict, **pola) -> dict:
     """Kolejny blok wg systemu Filipa: nowy plan startuje dzień po końcu
     poprzedniego, te same treningi A/B/C i ćwiczenia; DAWKA z ostatniego
     rozpisanego tygodnia staje się tygodniem 1 (punkt wyjścia progresji);
-    Load/wyniki/done się NIE przenoszą (to wykonanie, nie plan)."""
+    Load/wyniki/done się NIE przenoszą (to wykonanie, nie plan).
+    `pola`: nazwa, daty itd. wybrane na telefonie, w tym samym jednym zapisie."""
     end = plan_end(plan)
     start = (end + timedelta(days=1)) if end else date.today()
     new = {
@@ -1675,6 +1676,7 @@ def duplicate_as_next_block(plan: dict) -> dict:
         new["sessions"].append({"id": new_id(),
                                 "title": s.get("title", ""),
                                 "items": items, "done_date": ""})
+    new.update(pola)
     upsert_plan(new)
     return new
 
@@ -1719,7 +1721,7 @@ def _tytul_dla(plan: dict, athlete: str) -> str:
     return nazwa
 
 
-def copy_plan_to_athlete(plan: dict, athlete: str, start: date) -> dict:
+def copy_plan_to_athlete(plan: dict, athlete: str, start: date, **pola) -> dict:
     """Kopia planu dla INNEGO zawodnika: pełna progresja tygodni,
     zero wyników/notatek wykonania/done_date, świeże id, BEZ share_token
     (nowy zawodnik dostaje własny link po wygenerowaniu)."""
@@ -1739,6 +1741,7 @@ def copy_plan_to_athlete(plan: dict, athlete: str, start: date) -> dict:
             for s in ensure_sessions(plan)
         ],
     }
+    new.update(pola)
     upsert_plan(new)
     return new
 

@@ -20,6 +20,8 @@
     const zapiszSzkic = () => { Z.id = losowe(); schowaj(); };                      // po każdej zmianie nowy numer zapisu; ponowienie idzie ze starym
     const ile = () => Object.keys(Z.zm).length + Z.nowe.filter(gotowe).length;
     const gotowe = (x) => !!x.nowe.trim() && Object.keys(x.tyg).length > 0;
+    const POLA = { uw: "uw", nr: "sl", tp: "tp" };                                 // uwaga, numer i tempo: jedno na wszystkie tygodnie; po prawej nazwa w planie z serwera
+    const pelna = (z) => Object.keys(z.tyg).length > 0 || Object.keys(POLA).some((p) => z[p] !== undefined);
     const szkic = (pid) => (Z.pid === pid && Z.e ? Z : pam("szkic." + pid)) || { zm: {}, nowe: [] };
     const ileSzkicu = (pid) => { const s = szkic(pid); return Object.keys(s.zm).length + s.nowe.filter(gotowe).length; };
     /* dzień i tydzień pierwszej niezapisanej zmiany: tam wraca „Zmień · 3” */
@@ -49,7 +51,12 @@
       const kl = klucz(d, c), z = Z.zm[kl] || { n: c.n, tyg: {} }, inne = !!k && !!k.n && !ta(k.n, c.n) && !KRESKA.test(k.d);
       if (!k || (!inne && rowne(k.d, c.d[w - 1]))) delete z.tyg[w];
       else z.tyg[w] = inne ? { d: k.d, n: k.n, u: k.u || "" } : { d: k.d };
-      if (Object.keys(z.tyg).length || z.uw !== undefined) Z.zm[kl] = z; else delete Z.zm[kl];
+      if (pelna(z)) Z.zm[kl] = z; else delete Z.zm[kl];
+    }
+    function ustawPole(d, c, p, v) {                                                // to samo co w planie = bez zmiany
+      const kl = klucz(d, c), z = Z.zm[kl] || { n: c.n, tyg: {} };
+      if (v.trim() === c[POLA[p]].trim()) delete z[p]; else z[p] = v;
+      if (pelna(z)) Z.zm[kl] = z; else delete Z.zm[kl];
     }
 
     /* ── wejście i świeży plan ── */
@@ -81,15 +88,16 @@
         if (!stoi(d, w) && !(c.w.includes(w) && (z.n || KRESKA.test(z.d)))) ustaw(d, c, w, z);
         else if (!rowne(z.d, c.d[w - 1]) || (z.n && !ta(z.n, c.n))) zrobione.add(gdzie(d, w));
       };
-      const uwaga = (d, c, uw) => { if (uw === undefined || uw.trim() === c.uw.trim()) return; const kl = klucz(d, c); (Z.zm[kl] = Z.zm[kl] || { n: c.n, tyg: {} }).uw = uw; };
+      const uwaga = (d, c, uw) => { if (uw !== undefined) ustawPole(d, c, "uw", uw); };
       for (const [k, x] of Object.entries(zm)) {
-        const sid = k.slice(0, k.lastIndexOf("|")), i = +k.slice(k.lastIndexOf("|") + 1), d = e.dni.find((y) => y.sid === sid), c = szukaj(d, x.n, i), poszlo = ((wys || { zm: {} }).zm[k] || {}).tyg || {};
+        const sid = k.slice(0, k.lastIndexOf("|")), i = +k.slice(k.lastIndexOf("|") + 1), d = e.dni.find((y) => y.sid === sid), c = szukaj(d, x.n, i), bylo = (wys || { zm: {} }).zm[k] || {}, poszlo = bylo.tyg || {};
         let brak = false;
         for (const [w, z] of Object.entries(x.tyg)) {
           const n = (poszlo[w] || {}).n, cel = n ? szukaj(d, n, i) : c;            // ta zamiana jest już w planie, tylko odpowiedź nie dotarła
           if (!cel) brak = true; else { nanies(d, cel, +w, n && ta(z.n, n) ? { d: z.d } : z); if (n && ta(z.n, n)) uwaga(d, cel, z.u); }
         }
-        if (c) uwaga(d, c, x.uw); else if (x.uw !== undefined) brak = true;
+        // numer, który już poszedł, serwer mógł dopasować („1” obok „1a” to „1c”), więc drugi raz go nie wysyłam
+        for (const p of Object.keys(POLA)) if (x[p] !== undefined) { if (c) { if (p !== "nr" || bylo.nr !== x.nr) ustawPole(d, c, p, x[p]); } else brak = true; }
         if (brak) zniknelo.add(x.n);
       }
       for (const x of nowe) {
@@ -111,12 +119,14 @@
     /* ── rysowanie ── */
     function rysuj() {
       if (!S.w || S.w.tab !== "zmien") return;
-      if ((Z.pid !== S.w.plan || !Z.e && !Z.info) && !Z.pobiera) otworz();
-      const w = S.w; w.z = w.z || {}; $("tresc").inert = Z.leci;
+      if ((Z.pid !== S.w.plan || !Z.e && !Z.info) && Z.pobiera !== S.w.plan) otworz();
+      const w = S.w, nieTen = Z.pid !== w.plan; w.z = w.z || {}; $("tresc").inert = Z.leci && !nieTen;
+      // zapis poprzedniego planu jeszcze leci: tamtego planu tu nie rysuję, żeby nikt nie zmienił nie tego (losowe stukanie, 31.12.2026)
+      if (nieTen) { $("kto").textContent = w.n; $("ksub").textContent = ""; $("tresc").innerHTML = `<div class="pusto">Wczytuję plan…</div>`; $("dol").hidden = true; $("app").classList.remove("zdolem"); return; }
       if (Z.e && !Z.e.dni.some((d) => d.sid === w.z.sid)) { w.z.sid = Z.e.dni.length ? dzien().sid : ""; delete w.z.cw; } $("kto").textContent = w.n; $("ksub").textContent = Z.e ? Z.e.nazwa : "";
       const cw = Z.e && to();
       if (Z.e && !cw) delete w.z.cw;
-      $("tresc").innerHTML = (Z.info ? `<div class="zinfo${Z.zle ? " zle" : ""}" role="status">${esc(Z.info)}</div>` : "") + (!Z.e ? (Z.info ? "" : `<div class="pusto">Wczytuję plan…</div>`) : !Z.e.dni.length ? `<div class="pusto">W tym planie nie ma jeszcze treningów. Dodasz je na laptopie.</div>` : cw ? cwiczenie(cw) : lista());
+      $("tresc").innerHTML = (Z.info ? `<div class="zinfo${Z.zle ? " zle" : ""}" role="status">${esc(Z.info)}</div>` : "") + (!Z.e ? (Z.info ? "" : `<div class="pusto">Wczytuję plan…</div>`) : !Z.e.dni.length ? `<div class="pusto">W tym planie nie ma jeszcze treningów.</div>${UKLAD}` : cw ? cwiczenie(cw) : lista());
       document.querySelectorAll("#tresc textarea").forEach(rosnie);
       document.querySelectorAll(".zch div").forEach((x) => { const on = x.querySelector(".on"); if (on) x.scrollLeft = on.offsetLeft - x.offsetLeft - (x.clientWidth - on.offsetWidth) / 2; });
       pasek();
@@ -129,6 +139,7 @@
         Z.leci ? "Zapisuję…" : `Zapisz · ${n} ${odm(n, "zmiana", "zmiany", "zmian")}`}</button>`;
     }
 
+    const UKLAD = `<button type="button" class="fb" data-act="l_uklad">Nazwa, daty i dni planu</button>`;
     const zmieniony = (d, w) => Object.entries(Z.zm).some(([k, x]) => k.startsWith(d.sid + "|") && (w ? x.tyg[w] : true)) || Z.nowe.some((x) => x.sid === d.sid && gotowe(x) && (!w || x.tyg[w]));
     const chipy = (d) => `<div class="zch">${Z.e.dni.length < 2 ? "" : `<div role="group" aria-label="Dzień">${Z.e.dni.map((x) => `<button type="button" class="${x === d ? "on" : ""}${zmieniony(x) ? " ma" : ""}" data-act="z_dzien" data-v="${esc(x.sid)}" aria-pressed="${x === d}">${esc(x.nazwa)}</button>`).join("")}</div>`}${
       T() < 2 ? "" : `<div role="group" aria-label="Tydzień">${Z.e.tyg.map((x, i) => `<button type="button" class="${i + 1 === wk() ? "on" : ""}${stoi(d, i + 1) ? " ok" : ""}${zmieniony(d, i + 1) ? " ma" : ""}" data-act="z_tydz" data-v="${i + 1}" aria-pressed="${i + 1 === wk()}">${stoi(d, i + 1) ? "✓ " : ""}Week ${esc(x)}</button>`).join("")}</div>`}</div>`;
@@ -137,14 +148,15 @@
       const d = dzien(), w = wk(), stop = stoi(d, w);
       const wiersz = (id, nr, k, byla, bylaN, uw) => { const nie = KRESKA.test(k.d);
         return `<button type="button" class="zw${k.zm || uw ? " inne" : ""}${nie ? " nie" : ""}" data-act="z_cw" data-v="${esc(id)}"><i>${esc(nie ? "" : nr)}</i><span class="t"><b>${esc(k.n)}</b>${
-          k.zm && bylaN && !ta(bylaN, k.n) ? `<s>${esc(bylaN)}</s>` : ""}${uw ? `<small>zmieniona uwaga</small>` : ""}</span><span class="d">${esc(nie ? (k.zm ? "usunięte" : "nie w tym tyg.") : k.d || "bez dawki")}${k.zm && byla && byla !== k.d && !KRESKA.test(byla) ? `<s>${esc(byla)}</s>` : ""}</span></button>`; };
-      const sekcja = (s) => { const prep = /^Prep/.test(s.k) && d.sekcje.length > 1, n = d.cw.filter((c) => c.sek === s.k && !KRESKA.test(kom(d, c, w).d)).length;
+          k.zm && bylaN && !ta(bylaN, k.n) ? `<s>${esc(bylaN)}</s>` : ""}${uw ? `<small>${esc(uw)}</small>` : ""}</span><span class="d">${esc(nie ? (k.zm ? "usunięte" : "nie w tym tyg.") : k.d || "bez dawki")}${k.zm && byla && byla !== k.d && !KRESKA.test(byla) ? `<s>${esc(byla)}</s>` : ""}</span></button>`; };
+      const sekcja = (s) => { const prep = /^Prep/.test(s.k) && d.sekcje.length > 1 && d.cw.some((c) => c.sek === s.k), n = d.cw.filter((c) => c.sek === s.k && !KRESKA.test(kom(d, c, w).d)).length;
         if (prep && !Z.otw[s.k]) return `<div class="zs s-${esc(s.k.slice(0, 4))}"><button type="button" class="zsh" data-act="z_sek" data-v="${esc(s.k)}" aria-expanded="false">${esc(s.t)}<em>${n} ${odm(n, "ćwiczenie", "ćwiczenia", "ćwiczeń")}</em>▸</button></div>`;
-        return `<div class="zs s-${esc(s.k.slice(0, 4))}">${prep ? `<button type="button" class="zsh" data-act="z_sek" data-v="${esc(s.k)}" aria-expanded="true">${esc(s.t)}<em></em>▾</button>` : `<h2>${esc(s.t)}</h2>`}${d.cw.filter((c) => c.sek === s.k).map((c) => wiersz(c.i, c.nr[w - 1] || c.nr.find(Boolean) || "", kom(d, c, w), c.d[w - 1], c.n, (Z.zm[klucz(d, c)] || {}).uw !== undefined)).join("")}${
+        return `<div class="zs s-${esc(s.k.slice(0, 4))}">${prep ? `<button type="button" class="zsh" data-act="z_sek" data-v="${esc(s.k)}" aria-expanded="true">${esc(s.t)}<em></em>▾</button>` : `<h2>${esc(s.t)}</h2>`}${d.cw.filter((c) => c.sek === s.k).map((c) => wiersz(c.i, c.nr[w - 1] || c.nr.find(Boolean) || "", kom(d, c, w), c.d[w - 1], c.n, inne(Z.zm[klucz(d, c)] || {}))).join("")}${
         Z.nowe.filter((x) => x.sid === d.sid && x.sek === s.k && (x.tyg[w] || (x.nowe.trim() && !Object.keys(x.tyg).length))).map((x) => wiersz(x.id, "+", { d: (x.tyg[w] || {}).d || "", n: x.nowe || "Nowe ćwiczenie", zm: true })).join("")}${
         stop ? "" : `<button type="button" class="zd" data-act="z_dodaj" data-v="${esc(s.k)}">+ Ćwiczenie</button>`}</div>`; };
+      const inne = (z) => [z.nr !== undefined && `numer ${z.nr || "–"}`, z.tp !== undefined && `tempo ${z.tp || "–"}`, z.uw !== undefined && "zmieniona uwaga"].filter(Boolean).join(" · ");
       const o = Z.e.ostatnia;
-      return chipy(d) + (stop ? `<div class="zinfo">Ten trening jest zrobiony, więc się nie zmienia. Wybierz inny tydzień.</div>` : "") + d.sekcje.map(sekcja).join("")
+      return chipy(d) + (stop ? `<div class="zinfo">Ten trening jest zrobiony, więc się nie zmienia. Wybierz inny tydzień.</div>` : "") + d.sekcje.map(sekcja).join("") + UKLAD
         + (o && !ile() ? `<div class="zo"><span><b>Ostatnia zmiana z telefonu, ${esc(kiedy(o.kiedy))}</b>${o.opis.slice(0, 6).map((x) => `<br>${esc(x)}`).join("")}${o.opis.length > 6 ? `<br>i ${o.opis.length - 6} więcej` : ""}</span><button type="button" data-act="z_cofnij" data-v="${esc(o.id)}"${Z.leci ? " disabled" : ""}>Cofnij</button></div>` : "");
     }
     const kiedy = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}, ${iso.slice(11, 16)}`;
@@ -158,6 +170,7 @@
           stop ? `<span class="zst">${esc(nie || nowe ? "–" : y.d || "bez dawki")}</span>` : `<textarea id="zp${x}" data-wk="${x}" rows="1" inputmode="${S.w.z.abc ? "text" : "decimal"}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="200" placeholder="${esc(nie ? "nie w tym tygodniu" : nowe ? "np. 3 x 8 @ rpe 7" : c.d[i] || "dawka")}">${esc(nie ? "" : y.d)}</textarea>`}</div>`; }).join("");
       const dalsze = Z.e.tyg.map((_, i) => i + 1).filter((x) => x > w && !stoi(d, x)), u = !nowe && k.zm && !ta(k.n, c.n);
       const uwaga = u ? (Z.zm[klucz(d, c)].tyg[w] || {}).u || "" : nowe ? c.uw || "" : zm && zm.uw !== undefined ? zm.uw : c.uw;
+      const reszta = (p) => (nowe ? c[p] || "" : zm && zm[p] !== undefined ? zm[p] : c[POLA[p]]), maNr = !u && !/^Prep/.test(c.sek), maTp = !u && c.sek === "Main";
       const gdzie = "z " + nazwaT(w) + (Z.dalej && dalsze.length ? " i dalszych" : "");
       const spoza = (nowe || u) && k.n.trim() && nazwy.l.length && !nazwy.l.some((n) => ta(n, k.n));
       return `<div class="zc"><div class="znz"><h2>${esc(k.n || "Nowe ćwiczenie")}</h2>${u ? `<span>zamiast: ${esc(c.n)}</span>` : ""}${spoza ? `<span>spoza Bazy, bez filmu</span>` : ""}</div>
@@ -165,9 +178,11 @@
         <div class="zk" aria-label="Klawisze">${KLAWISZE.map(([t], i) => `<button type="button" data-klaw="${i}">${esc(t)}</button>`).join("")}<button type="button" data-klaw="abc">${S.w.z.abc ? "123" : "ABC"}</button></div>
         <div class="zpp">${pola}</div>
         ${dalsze.length ? `<label class="zt"><input type="checkbox" id="zdalej"${Z.dalej ? " checked" : ""}><span>Tak samo w dalszych tygodniach (${dalsze.map((x) => esc(nazwaT(x))).join(", ")})</span></label>` : ""}
+        ${maNr ? `<div class="fdw waski"><label class="fp"><span>Numer</span><input type="text" data-zpole="nr" maxlength="4" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="${nowe ? "kolejny" : "np. 2b"}" value="${esc(reszta("nr"))}"></label>${
+          maTp ? `<label class="fp"><span>Tempo</span><input type="text" data-zpole="tp" maxlength="60" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="np. 3010" value="${esc(reszta("tp"))}"></label>` : ""}</div>` : ""}
         <label class="zu"><span>Uwaga${u ? ` do: ${esc(k.n)}` : ""}, w każdym tygodniu</span><textarea id="zuw" rows="2" maxlength="500">${esc(uwaga)}</textarea></label>
         <div class="za">${nowe || stoi(d, w) || KRESKA.test(k.d) ? "" : `<button type="button" data-act="z_szukaj">${Z.szuka ? "Zostaw to ćwiczenie" : "Zamień ćwiczenie"}</button>`}${
-          nowe ? `<button type="button" class="us" data-act="z_skasuj">Usuń</button>` : stoi(d, w) ? "" : KRESKA.test(k.d) ? "" : `<button type="button" class="us" data-act="z_usun">Usuń ${esc(gdzie)}</button>`}${
+          nowe ? `<button type="button" data-act="z_dodaj" data-v="${esc(c.sek)}">+ Następne ćwiczenie</button><button type="button" class="us" data-act="z_skasuj">Usuń</button>` : stoi(d, w) ? "" : KRESKA.test(k.d) ? "" : `<button type="button" class="us" data-act="z_usun">Usuń ${esc(gdzie)}</button>`}${
           !nowe && zm ? `<button type="button" data-act="z_przywroc">Przywróć jak było</button>` : ""}</div></div>`;
     }
 
@@ -247,10 +262,11 @@
             : komunikat(`${x.message}.${ile() ? " Twoje zmiany zostały, sprawdź je i zapisz jeszcze raz." : ""}`.replace("..", "."), true);
         }
         komunikat(x.kod && x.kod < 500 ? x.message : (x.kod ? "Baza nie odpowiada." : "Brak internetu.") + " Zmiany czekają w telefonie, dotknij „Zapisz” jeszcze raz za chwilę.", true);
-      }
+      } finally { if (S.w && S.w.plan !== pid) rysuj(); }                            // w tym czasie otworzył inny plan: teraz jego kolej
     }
-    const prosba = () => [...Object.entries(Z.zm).map(([k, x]) => ({ sid: k.slice(0, k.lastIndexOf("|")), i: +k.slice(k.lastIndexOf("|") + 1), n: x.n, tyg: x.tyg, ...(x.uw !== undefined && { uw: x.uw }) })),
-      ...Z.nowe.filter(gotowe).map((x) => ({ sid: x.sid, nowe: x.nowe, sek: x.sek, tyg: x.tyg, uw: x.uw || "" }))];
+    const pola = (x) => Object.fromEntries(Object.keys(POLA).filter((p) => x[p] !== undefined).map((p) => [p, x[p]]));
+    const prosba = () => [...Object.entries(Z.zm).map(([k, x]) => ({ sid: k.slice(0, k.lastIndexOf("|")), i: +k.slice(k.lastIndexOf("|") + 1), n: x.n, tyg: x.tyg, ...pola(x) })),
+      ...Z.nowe.filter(gotowe).map((x) => ({ sid: x.sid, nowe: x.nowe, sek: x.sek, tyg: x.tyg, ...pola({ ...x, nr: x.nr || undefined }) }))];
     async function zapisz() {
       if (Z.leci) return;
       if (document.activeElement) document.activeElement.blur();
@@ -279,7 +295,11 @@
       else if (a === "z_sek") { Z.otw[v] = !Z.otw[v]; rysuj(); }
       else if (a === "z_cw") { Z.dalej = null; Z.szuka = false; krok({ sid: dzien().sid, cw: v[0] === "n" ? v : +v, cn: v[0] === "n" ? "" : dzien().cw[+v].n }); }
       else if (a === "z_dodaj") { const x = { id: "n" + losowe().slice(0, 6), sid: dzien().sid, sek: v, nowe: "", tyg: {}, uw: "" };
-        Z.nowe = Z.nowe.filter((y) => y.nowe.trim() || Object.keys(y.tyg).length).concat(x); Z.dalej = null; krok({ sid: x.sid, cw: x.id, cn: "" }); $("zszuk").focus(); }
+        Z.nowe = Z.nowe.filter((y) => y.nowe.trim() || Object.keys(y.tyg).length).concat(x);
+        // plan dopiero rozpisywany: dawka z Week 1 idzie od razu we wszystkie tygodnie, a potem poprawia się każdy osobno
+        const od_zera = !Z.e.dni.some((d) => d.stop.length || d.cw.some((c) => c.w.length));
+        Z.dalej = od_zera ? JSON.stringify([null, {}]) : null;
+        krok({ sid: x.sid, cw: x.id, cn: "", ...(od_zera && { wk: 1 }) }, z.cw !== undefined); $("zszuk").focus(); }
       else if (a === "z_szukaj") { Z.szuka = !Z.szuka; rysuj(); if (Z.szuka) $("zszuk").focus(); }
       else if (a === "z_wybierz") wybrano(v);
       else if (a === "z_usun") { const c = to(), d = dzien(), nie = []; if (!c) return rysuj();
@@ -323,13 +343,16 @@
       else if (t.id === "zuw") { rosnie(t); const d = dzien(), c = to(); if (!c) return; const u = t.value.trim(), kl = klucz(d, c);
         if (c.nowe !== undefined) c.uw = u;
         else if (Z.zm[kl] && (Z.zm[kl].tyg[wk()] || {}).n) { const n = Z.zm[kl].tyg[wk()].n; for (const x of Object.values(Z.zm[kl].tyg)) if (x.n && ta(x.n, n)) x.u = u; }
-        else { const x = Z.zm[kl] || { n: c.n, tyg: {} }; if (u === c.uw.trim()) delete x.uw; else x.uw = u; if (Object.keys(x.tyg).length || x.uw !== undefined) Z.zm[kl] = x; else delete Z.zm[kl]; }
+        else ustawPole(d, c, "uw", u);
         zmienione(); }
+      else if (t.dataset && t.dataset.zpole) { const c = to(); if (!c) return; if (c.nowe !== undefined) c[t.dataset.zpole] = t.value.trim(); else ustawPole(dzien(), c, t.dataset.zpole, t.value); zmienione(); }
       else if (t.id === "zdalej") dalejTez(t.checked); });
     document.addEventListener("keydown", (e) => { if (e.key !== "Enter") return; const t = e.target;
-      if (t.dataset && t.dataset.wk) { e.preventDefault(); t.blur(); } else if (t.id === "zszuk") { e.preventDefault(); wybrano(t.value); } });
+      if (t.dataset && (t.dataset.wk || t.dataset.zpole)) { e.preventDefault(); t.blur(); } else if (t.id === "zszuk") { e.preventDefault(); wybrano(t.value); } });
     document.addEventListener("click", (e) => { const k = e.target.closest("[data-klaw]"); if (k) klawisz(k.dataset.klaw === "abc" ? "abc" : +k.dataset.klaw); });
 
-    return { rysuj, otworz, akcja, ileSzkicu, gdzieSzkic, cofnij: (pid, id) => { if (Z.pid === pid) cofnij(id); } };
+    return { rysuj, otworz, akcja, ileSzkicu, gdzieSzkic, losowe, uklad: (pid) => (Z.pid === pid && Z.e ? Z.e.uklad : null),
+      przyjmij: (pid, e) => { if (Z.pid !== pid) return; const odpadlo = przenies(e); if (odpadlo) Object.assign(Z, { info: odpadlo, zle: true, trzymaj: Date.now() + 6000 }); },      // po zmianie nazwy, dat albo dni
+      cofnij: (pid, id) => { if (Z.pid === pid) cofnij(id); } };
   };
 })();

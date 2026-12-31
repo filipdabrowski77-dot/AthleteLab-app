@@ -82,7 +82,7 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .wroc{flex:none;display:grid;place-items:center;width:40px;height:44px;margin-left:-14px;padding:0 0 4px;border:0;background:transparent;font-size:30px;line-height:1;color:var(--txt)}
 .gtxt{flex:1;min-width:0}
 .gtyt{margin:0;font-family:var(--waski);font-size:27px;font-weight:700;line-height:1;letter-spacing:.01em;text-transform:uppercase;overflow-wrap:anywhere}
-.gsub{margin-top:4px;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.gsub{margin-top:4px;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .gsub:empty{display:none}
 #ramka{display:block;width:calc(100% + 28px);margin:0 -14px;border:0;background:var(--tlo);color-scheme:dark}
 #dol{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;justify-content:center;gap:4px;padding:7px 10px calc(7px + env(safe-area-inset-bottom));
@@ -146,6 +146,41 @@ button{font-family:inherit;color:inherit;margin:0;cursor:pointer;touch-action:ma
 .za button{min-height:50px;border:0;border-radius:6px;background:var(--blok2);color:var(--ink);font-size:15.5px;font-weight:600}
 .za .us{color:var(--alarm)}
 #dol .odrz{flex:0 0 auto;padding:0 16px;font-size:16.5px} #dol .zap{max-width:none;background:var(--ziel);color:#08130d} #dol .zap:disabled{opacity:.6}
+
+/* „Nowy plan”, nazwa, daty i dni planu, nowa osoba, „Do zrobienia” (plany.js) */
+.zinfo span{flex:1;overflow-wrap:anywhere} .zinfo button{flex:none;min-height:40px;padding:0 14px;border:0;border-radius:6px;background:var(--blok2);color:var(--ink);font-size:14.5px;font-weight:700}
+.fp{display:block;min-width:0;margin-bottom:12px} .fp>span{display:block;margin-bottom:6px;font-size:13.5px;color:var(--dim)}
+.fp input,.fp select,.fp textarea,.fo input{display:block;width:100%;min-width:0;height:50px;margin:0;padding:0 13px;border:1px solid var(--linia2);border-radius:6px;background:var(--blok);color:var(--ink);font:500 16.5px 'Archivo',sans-serif;text-align:left;-webkit-appearance:none;appearance:none}
+.fp textarea{height:auto;min-height:220px;padding:11px 13px;line-height:1.4;resize:vertical}
+.fp select{padding-right:34px;text-overflow:ellipsis;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 13px) 50%;background-size:6px 6px;background-repeat:no-repeat}
+.fp input[type=date],.fo input[type=date]{display:flex;align-items:center} .fp ::-webkit-date-and-time-value,.fo ::-webkit-date-and-time-value{text-align:left}
+/* iPhone pokazuje pustą datę jako pustą ramkę: podpis stoi w niej, dopóki nic nie wybrane („required” tylko po to, żeby styl to widział) */
+@supports (-webkit-touch-callout:none){.fo input[type=date]:invalid::before{content:"Na kiedy";color:#75726b;white-space:nowrap}}
+.fp input:focus,.fp select:focus,.fp textarea:focus,.fo input:focus{outline:2px solid var(--lewa);outline-offset:-1px}
+.fp input::placeholder,.fp textarea::placeholder,.fo input::placeholder{color:#75726b}
+.fdw{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px} .fdw.waski{margin-top:14px} .fdw.waski .fp{margin-bottom:0}
+.krok{display:grid;grid-template-columns:50px 1fr 50px;align-items:center;height:50px;border-radius:6px;background:var(--blok);text-align:center}
+.krok b{font-family:var(--waski);font-size:23px;font-weight:700;font-variant-numeric:tabular-nums}
+.krok button{height:50px;padding:0;border:0;background:transparent;font-size:25px;line-height:1;color:var(--ink)} .krok button:disabled{color:#55524c}
+.fn{margin:2px 0 14px;font-size:14px;line-height:1.45;color:var(--dim)}
+.fb{display:block;width:100%;min-height:50px;margin-bottom:10px;border:0;border-radius:6px;background:var(--blok2);color:var(--ink);font-size:15.5px;font-weight:600} .fb:disabled{opacity:.6}
+.fb.us{margin-top:22px;color:var(--alarm)}
+.prz.zrodla{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:auto;margin-bottom:14px} .prz.zrodla button{padding:0 7px}
+.fd{display:grid;grid-template-columns:minmax(0,1fr) 80px 44px;align-items:center;gap:10px;margin-bottom:8px} .fd em{grid-column:2;font-style:normal;font-size:13px;color:var(--dim)}
+.fd button{height:44px;padding:0;border:0;background:transparent;font-size:24px;line-height:1;color:var(--dim)}
+.fq{margin-bottom:12px} .fq h2,.fh{margin:0 0 7px;font-size:15.5px;font-weight:600;overflow-wrap:anywhere}
+.fq button{display:block;width:100%;min-height:46px;margin-bottom:4px;padding:8px 13px;border:0;border-radius:6px;background:var(--blok);font-size:15px;text-align:left} .fq .on{background:var(--ink);color:#0f1011;font-weight:700}
+.fh{margin-top:16px} .fh b{display:block;font-size:18px} .fh span{display:block;margin-top:3px;font-size:13.5px;font-weight:400;color:var(--dim)}
+.zs .zw>.t{grid-column:2 / -1} .zs .zw>.t+.d{grid-column:3} .zs .zw>.t:has(+.d){grid-column:2}
+.lk{margin-bottom:10px;padding:10px 12px 12px;border-radius:6px;background:var(--blok)} .lk h2{margin:0 0 9px;font-family:var(--waski);font-size:15.5px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
+.lk div{display:flex;gap:8px;min-height:44px;align-items:center;color:var(--dim)}
+.lk button,.lk a{flex:1 1 0;display:grid;place-items:center;min-height:44px;padding:0 6px;border:0;border-radius:6px;background:var(--blok2);color:var(--ink);font-size:15px;font-weight:600;text-decoration:none}
+.nowyp{display:block;width:100%;min-height:52px;margin-bottom:14px;border:0;border-radius:6px;background:var(--ink);color:#0f1011;font-family:var(--waski);font-size:19px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.os.dod{align-items:center;justify-content:center}
+.fo{margin-top:8px} .fo.wl{padding:10px 12px;border-top:1px solid var(--linia);display:grid;gap:8px} .fo>div:not(.zinfo){display:flex;gap:8px} .fo.wl input{background:var(--tlo)} .fo .zinfo{margin:0 0 8px}
+.fo .ok,.fo .nie{flex:none;height:50px;padding:0 17px;border:0;border-radius:6px;background:var(--ink);color:#0f1011;font-size:15.5px;font-weight:700} .fo .ok:disabled{opacity:.6} .fo .nie{width:40px;padding:0;background:transparent;color:var(--dim);font-size:24px;font-weight:400}
+.wo{display:flex;align-items:center;border-top:1px solid var(--linia)} .wo:first-child{border-top:0} .wo .w{flex:1;min-width:0;border-top:0;padding-left:0}
+.odh{flex:none;display:grid;place-items:center;width:50px;height:54px;padding:0;border:0;background:transparent} .odh::before{content:"";width:22px;height:22px;border:2px solid var(--linia2);border-radius:50%} .odh:active::before{background:var(--ziel);border-color:var(--ziel)}
 
 /* lista planów */
 .pl{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;margin-bottom:8px;padding:11px 14px;border:0;border-radius:6px;background:var(--blok);text-align:left}

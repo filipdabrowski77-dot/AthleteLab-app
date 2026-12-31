@@ -1,20 +1,16 @@
-/* Apka trenera otwiera się także bez zasięgu: strona z pamięci telefonu, a w niej ostatnio pobrane plany i testy.
-   Najpierw sieć (świeża wersja), pamięć dopiero gdy sieć nie odpowiada. Danych (/api/) nie dotyka. */
-const PAMIEC = "aph-trener-3";
-const PLIKI = ["/trener/", "/trener/plan.txt", "/trener/app.js", "/trener/zmien.js", "/trener/powiadom.js", "/trener/metryki.js", "/trener/testy.js", "/trener/testy.css", "/trener/styl.css", "/trener/manifest.json", "/trener/ikona-180.png"];
-self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(PAMIEC).then((c) => c.addAll(PLIKI)).catch(() => {})); });
+/* Apka trenera otwiera się od razu, także bez zasięgu: cała strona leży w pamięci telefonu, a w niej ostatnio pobrane plany i testy.
+   Nowa wersja dochodzi sama: telefon pobiera ją w tle w komplecie, każdy plik sprawdzony odciskiem, i dopiero wtedy zamienia
+   (przechodzi na nią app.js: nowaWersja), więc plików dwóch wersji nigdy nie miesza. Danych (/api/) nie dotyka. */
+const WERSJA = "a32e54eec3", PLIKI = {"/trener/app.js": "sha256-rCTyyEGd4jzL0KinkT9jSxtii9jsb7LEGZ04DGeLCXs=", "/trener/ikona-180.png": "sha256-qoDQWFTlhL5HqSSXHcAyDmH5DLhpwv37VudZBKHS+5M=", "/trener/": "sha256-g+JeMHYWRvGQeWYbPncGuaJItVkQNz4ykj1Jfz1LfTE=", "/trener/manifest.json": "sha256-kDwiSKTMXDHgaQ3odx8DQ30GzvtlRvnLmrJjk0jPK0Y=", "/trener/metryki.js": "sha256-tXodCVgqCqe2aVXksehzkKk4ugntsJHU7wPu/FpxYBo=", "/trener/plan.txt": "sha256-2rU136hPSu1bCstkRd2wRjkGYDq4gd1E01j8OVU8Iks=", "/trener/plany.js": "sha256-fsZQBI9DrEdqRn0hGdgbMk/ahiBhqyqwhByAM76s6+g=", "/trener/powiadom.js": "sha256-xmt9+C/T+lkbB80/bhC4O90yGTieMfz4eO1i5Xi2YH4=", "/trener/styl.css": "sha256-w7kKOWt5zFr10fSB9b92aSfnzcCu6DBiOh96DU7iNYw=", "/trener/testy.css": "sha256-Z64432p0uS2Z5J6Hlo4PdzbdQHtggTwBmN1nLpJp1og=", "/trener/testy.js": "sha256-EfQb/FdBXgy37vbWFmFJHhojo/14xC1HOtjXfi7uttk=", "/trener/zmien.js": "sha256-Puy27OPAKXjhOiql8eRwAKgJEwekPrHR+c0Ax1k3YHc="};                               // adres pliku → odcisk; wpisuje tools/telefon_trenera.py
+const PAMIEC = "aph-trener-" + WERSJA;
+self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(PAMIEC).then((c) => c.addAll(Object.keys(PLIKI).map((p) => new Request(p, { cache: "reload", integrity: PLIKI[p] }))))); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()
   .then((ks) => Promise.all(ks.filter((k) => k.startsWith("aph-trener-") && k !== PAMIEC).map((k) => caches.delete(k))))
   .then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url), p = u.pathname === "/trener" || u.pathname === "/trener/index.html" ? "/trener/" : u.pathname;
-  if (e.request.method !== "GET" || u.origin !== location.origin || !PLIKI.includes(p)) return;
-  const zPamieci = () => caches.open(PAMIEC).then((c) => c.match(p));
-  e.respondWith(new Promise((ok) => {
-    const t = setTimeout(() => zPamieci().then((r) => r && ok(r)), 3000);
-    fetch(e.request).then((r) => { clearTimeout(t); if (r.ok) { const k = r.clone(); caches.open(PAMIEC).then((c) => c.put(p, k)); } ok(r); },
-      () => { clearTimeout(t); zPamieci().then((r) => ok(r || Response.error())); });
-  }));
+  if (e.request.method !== "GET" || u.origin !== location.origin || !PLIKI[p]) return;
+  e.respondWith(caches.open(PAMIEC).then(async (c) => await c.match(p) || fetch(e.request).then((r) => { if (r.ok) c.put(p, r.clone()); return r; })).catch(() => fetch(e.request)));
 });
 
 /* Powiadomienia (/api/powiadom). Dla telefonu bez internetu Apple trzyma tylko jedno, zwykle ostatnie, więc każde niesie też
